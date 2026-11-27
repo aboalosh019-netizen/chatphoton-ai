@@ -1,0 +1,312 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+/*
+ * NEXA AI design system
+ * ---------------------------------------------------------------------------
+ * - Tailwind CSS v4 (CSS-first config): all tokens live here, no JS config.
+ * - Dark (deep charcoal) is the default theme; `.dark` is applied by
+ *   next-themes on <html>. `:root` holds the clean light theme.
+ * - Accents are used sparingly: violet = primary actions / focus,
+ *   electric blue = secondary highlights (links, info, active indicators).
+ * - Colors are OKLCH, hue ~270 tints neutrals slightly cool.
+ */
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  /* Colors ---------------------------------------------------------------- */
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent-blue: var(--accent-blue);
+  --color-accent-blue-foreground: var(--accent-blue-foreground);
+  --color-destructive: var(--destructive);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+
+  /* Typography ------------------------------------------------------------ */
+  --font-sans:
+    var(--font-geist-sans), var(--font-plex-arabic), ui-sans-serif, system-ui,
+    sans-serif;
+  --font-heading: var(--font-sans);
+  --font-arabic:
+    var(--font-plex-arabic), var(--font-geist-sans), ui-sans-serif, system-ui,
+    sans-serif;
+  --font-mono:
+    var(--font-geist-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Radius ---------------------------------------------------------------- */
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+
+  /* Elevation ------------------------------------------------------------- */
+  --shadow-subtle: var(--elevation-1);
+  --shadow-raised: var(--elevation-2);
+  --shadow-overlay: var(--elevation-3);
+
+  /* Motion ---------------------------------------------------------------- */
+  --ease-smooth: cubic-bezier(0.22, 1, 0.36, 1);
+  --duration-fast: 150ms;
+  --duration-base: 200ms;
+  --duration-slow: 300ms;
+}
+
+/* Light theme -------------------------------------------------------------- */
+:root {
+  color-scheme: light;
+  --radius: 0.75rem;
+
+  --background: oklch(0.99 0.002 270);
+  --foreground: oklch(0.18 0.01 270);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.18 0.01 270);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.18 0.01 270);
+
+  --primary: oklch(0.55 0.2 290);
+  --primary-foreground: oklch(0.99 0.005 290);
+  --secondary: oklch(0.96 0.004 270);
+  --secondary-foreground: oklch(0.24 0.012 270);
+  --muted: oklch(0.96 0.004 270);
+  --muted-foreground: oklch(0.5 0.012 270);
+  --accent: oklch(0.95 0.012 285);
+  --accent-foreground: oklch(0.24 0.04 285);
+  --accent-blue: oklch(0.58 0.18 245);
+  --accent-blue-foreground: oklch(0.99 0.005 245);
+
+  --destructive: oklch(0.577 0.215 27);
+  --success: oklch(0.6 0.14 155);
+  --warning: oklch(0.74 0.15 75);
+
+  --border: oklch(0.91 0.005 270);
+  --input: oklch(0.89 0.006 270);
+  --ring: oklch(0.55 0.2 290 / 55%);
+
+  --chart-1: oklch(0.55 0.2 290);
+  --chart-2: oklch(0.58 0.18 245);
+  --chart-3: oklch(0.6 0.14 155);
+  --chart-4: oklch(0.74 0.15 75);
+  --chart-5: oklch(0.6 0.19 340);
+
+  --sidebar: oklch(0.975 0.003 270);
+  --sidebar-foreground: oklch(0.2 0.01 270);
+  --sidebar-primary: oklch(0.55 0.2 290);
+  --sidebar-primary-foreground: oklch(0.99 0.005 290);
+  --sidebar-accent: oklch(0.94 0.006 270);
+  --sidebar-accent-foreground: oklch(0.2 0.01 270);
+  --sidebar-border: oklch(0.91 0.005 270);
+  --sidebar-ring: oklch(0.55 0.2 290 / 55%);
+
+  --elevation-1: 0 1px 2px oklch(0.2 0.01 270 / 6%);
+  --elevation-2:
+    0 1px 2px oklch(0.2 0.01 270 / 6%), 0 4px 12px oklch(0.2 0.01 270 / 6%);
+  --elevation-3:
+    0 2px 4px oklch(0.2 0.01 270 / 6%), 0 12px 32px oklch(0.2 0.01 270 / 12%);
+}
+
+/* Dark theme (default) — deep charcoal, never pure black ------------------- */
+.dark {
+  color-scheme: dark;
+
+  --background: oklch(0.16 0.006 270);
+  --foreground: oklch(0.95 0.004 270);
+  --card: oklch(0.2 0.007 270);
+  --card-foreground: oklch(0.95 0.004 270);
+  --popover: oklch(0.21 0.008 270);
+  --popover-foreground: oklch(0.95 0.004 270);
+
+  --primary: oklch(0.68 0.17 290);
+  --primary-foreground: oklch(0.16 0.02 290);
+  --secondary: oklch(0.24 0.008 270);
+  --secondary-foreground: oklch(0.93 0.004 270);
+  --muted: oklch(0.24 0.008 270);
+  --muted-foreground: oklch(0.7 0.01 270);
+  --accent: oklch(0.26 0.02 285);
+  --accent-foreground: oklch(0.95 0.01 285);
+  --accent-blue: oklch(0.72 0.15 245);
+  --accent-blue-foreground: oklch(0.16 0.02 245);
+
+  --destructive: oklch(0.68 0.19 22);
+  --success: oklch(0.72 0.14 155);
+  --warning: oklch(0.8 0.14 75);
+
+  --border: oklch(1 0 0 / 8%);
+  --input: oklch(1 0 0 / 11%);
+  --ring: oklch(0.68 0.17 290 / 60%);
+
+  --chart-1: oklch(0.68 0.17 290);
+  --chart-2: oklch(0.72 0.15 245);
+  --chart-3: oklch(0.72 0.14 155);
+  --chart-4: oklch(0.8 0.14 75);
+  --chart-5: oklch(0.7 0.17 340);
+
+  --sidebar: oklch(0.18 0.006 270);
+  --sidebar-foreground: oklch(0.93 0.004 270);
+  --sidebar-primary: oklch(0.68 0.17 290);
+  --sidebar-primary-foreground: oklch(0.16 0.02 290);
+  --sidebar-accent: oklch(0.24 0.008 270);
+  --sidebar-accent-foreground: oklch(0.95 0.004 270);
+  --sidebar-border: oklch(1 0 0 / 7%);
+  --sidebar-ring: oklch(0.68 0.17 290 / 60%);
+
+  /* In dark mode depth comes mostly from borders and surface steps. */
+  --elevation-1: 0 1px 2px oklch(0 0 0 / 30%);
+  --elevation-2: 0 1px 2px oklch(0 0 0 / 30%), 0 6px 16px oklch(0 0 0 / 30%);
+  --elevation-3: 0 2px 6px oklch(0 0 0 / 35%), 0 16px 40px oklch(0 0 0 / 45%);
+}
+
+/* Base --------------------------------------------------------------------- */
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+
+  html {
+    @apply font-sans;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  html[dir="rtl"] {
+    font-family: var(--font-arabic);
+  }
+
+  body {
+    @apply bg-background text-foreground antialiased;
+    font-size: 0.9375rem; /* 15px — comfortable on small Android screens */
+    line-height: 1.6;
+    text-rendering: optimizeLegibility;
+    font-feature-settings:
+      "cv11" 1,
+      "ss01" 1;
+  }
+
+  @media (min-width: 768px) {
+    body {
+      font-size: 1rem;
+    }
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: var(--font-heading);
+    letter-spacing: -0.02em;
+    line-height: 1.2;
+    text-wrap: balance;
+  }
+
+  html[dir="rtl"] :is(h1, h2, h3, h4) {
+    /* Negative tracking breaks Arabic letter joining. */
+    letter-spacing: 0;
+  }
+
+  p {
+    text-wrap: pretty;
+  }
+
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+
+  ::selection {
+    background-color: oklch(from var(--primary) l c h / 30%);
+  }
+
+  /* Smooth color transitions on interactive elements only. */
+  a,
+  button,
+  input,
+  textarea,
+  select,
+  [role="button"],
+  [role="tab"],
+  [role="menuitem"],
+  [role="switch"] {
+    transition-property:
+      color, background-color, border-color, outline-color,
+      text-decoration-color, fill, stroke, box-shadow;
+    transition-timing-function: var(--ease-smooth);
+    transition-duration: var(--duration-fast);
+  }
+
+  /* Thin, theme-aware scrollbars. */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: oklch(from var(--foreground) l c h / 18%) transparent;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Utilities ---------------------------------------------------------------- */
+@utility pt-safe {
+  padding-top: env(safe-area-inset-top);
+}
+@utility pb-safe {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+@utility ps-safe {
+  padding-inline-start: max(env(safe-area-inset-left), env(safe-area-inset-right));
+}
+@utility pe-safe {
+  padding-inline-end: max(env(safe-area-inset-left), env(safe-area-inset-right));
+}
+@utility min-h-dvh-safe {
+  min-height: 100dvh;
+}
+@utility transition-smooth {
+  transition-timing-function: var(--ease-smooth);
+  transition-duration: var(--duration-base);
+}
