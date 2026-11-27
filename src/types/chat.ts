@@ -10,7 +10,7 @@ export interface ComposerAttachment {
   readonly kind: AttachmentKind;
   /** Object URL generated strictly for local image thumbnail preview; revoked on cleanup. */
   readonly previewUrl?: string;
-  /** Kept in memory during Phase 2 UI state; Phase 4/5 uploads via validated server route. */
+  /** Validated browser File handle encoded server-bound when sending a message. */
   readonly file?: File;
 }
 
@@ -66,11 +66,15 @@ export interface ConversationGroup {
 
 export type BannerTone = "info" | "warning" | "error";
 
+export type BannerActionKind = "retry-load" | "regenerate" | "sign-in";
+
 export interface WorkspaceBanner {
   readonly id: string;
   readonly tone: BannerTone;
   readonly title: string;
   readonly description: string;
+  readonly actionLabel?: string;
+  readonly actionKind?: BannerActionKind;
 }
 
 export interface UserProfileSummary {

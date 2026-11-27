@@ -14,6 +14,7 @@ const nextConfig: NextConfig = {
   partialPrefetching: true,
   poweredByHeader: false,
   reactStrictMode: true,
+  serverExternalPackages: ["@google/genai"],
   // Pin tracing to this project so stray lockfiles in parent directories
   // (e.g. the Termux home directory) are never used as the workspace root.
   outputFileTracingRoot: fileURLToPath(new URL(".", import.meta.url)),

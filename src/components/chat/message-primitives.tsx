@@ -7,6 +7,7 @@ import {
   Copy,
   Info,
   OctagonAlert,
+  RotateCcw,
   X,
 } from "lucide-react";
 import { useState } from "react";
@@ -59,9 +60,11 @@ export function MessageSkeletonList() {
 
 export function WorkspaceNoticeBanner({
   banner,
+  onAction,
   onDismiss,
 }: {
   readonly banner: WorkspaceBanner;
+  readonly onAction?: () => void;
   readonly onDismiss: () => void;
 }) {
   const { t } = useLocale();
@@ -96,11 +99,26 @@ export function WorkspaceNoticeBanner({
       )}
     >
       <Icon className={cn("mt-0.5 size-4 shrink-0", iconColor)} />
-      <div className="min-w-0 flex-1 space-y-0.5">
-        <p className="font-medium">{banner.title}</p>
-        <p className="text-muted-foreground leading-relaxed">
-          {banner.description}
-        </p>
+      <div className="min-w-0 flex-1 space-y-1.5">
+        <div className="space-y-0.5">
+          <p className="font-medium">{banner.title}</p>
+          <p className="text-muted-foreground leading-relaxed">
+            {banner.description}
+          </p>
+        </div>
+        {banner.actionLabel && onAction && (
+          <div className="pt-0.5">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={onAction}
+              className="h-7 px-2.5 text-xs"
+            >
+              {banner.actionLabel}
+            </Button>
+          </div>
+        )}
       </div>
       <Button
         type="button"
@@ -141,7 +159,15 @@ export function ScrollToBottomButton({
   );
 }
 
-export function MessageBubble({ message }: { readonly message: ChatMessage }) {
+export function MessageBubble({
+  message,
+  canRegenerate = false,
+  onRegenerate,
+}: {
+  readonly message: ChatMessage;
+  readonly canRegenerate?: boolean;
+  readonly onRegenerate?: () => void;
+}) {
   const { t } = useLocale();
   const [copied, setCopied] = useState(false);
 
@@ -211,6 +237,8 @@ export function MessageBubble({ message }: { readonly message: ChatMessage }) {
   }
 
   const model = getModelById(message.modelId);
+  const showFooterActions =
+    message.status !== "streaming" && (Boolean(message.content) || canRegenerate);
 
   return (
     <article className="group flex items-start gap-3">
@@ -238,21 +266,35 @@ export function MessageBubble({ message }: { readonly message: ChatMessage }) {
           <p className="text-destructive text-xs">{message.errorMessage}</p>
         )}
 
-        {message.content && message.status !== "streaming" && (
-          <div className="pt-0.5">
-            <button
-              type="button"
-              onClick={handleCopy}
-              aria-label={t.chat.copyMessage}
-              className="text-muted-foreground hover:text-foreground inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs transition-colors"
-            >
-              {copied ? (
-                <Check className="text-success size-3.5" />
-              ) : (
-                <Copy className="size-3.5" />
-              )}
-              <span>{t.chat.copyMessage}</span>
-            </button>
+        {showFooterActions && (
+          <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+            {message.content && (
+              <button
+                type="button"
+                onClick={handleCopy}
+                aria-label={t.chat.copyMessage}
+                className="text-muted-foreground hover:text-foreground inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs transition-colors"
+              >
+                {copied ? (
+                  <Check className="text-success size-3.5" />
+                ) : (
+                  <Copy className="size-3.5" />
+                )}
+                <span>{t.chat.copyMessage}</span>
+              </button>
+            )}
+
+            {canRegenerate && onRegenerate && (
+              <button
+                type="button"
+                onClick={onRegenerate}
+                aria-label={t.chat.regenerateResponse}
+                className="text-muted-foreground hover:text-foreground inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs transition-colors"
+              >
+                <RotateCcw className="size-3.5" />
+                <span>{t.chat.regenerateResponse}</span>
+              </button>
+            )}
           </div>
         )}
       </div>

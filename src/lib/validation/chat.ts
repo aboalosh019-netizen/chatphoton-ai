@@ -1,0 +1,88 @@
+import { z } from "zod";
+
+import { isAllowedModelId } from "@/config/models";
+
+export const MAX_CHAT_MESSAGE_CHARS = 32_000;
+export const MAX_CHAT_HISTORY_MESSAGES = 60;
+export const MAX_CHAT_TOTAL_CHARS = 240_000;
+export const MAX_SYSTEM_INSTRUCTION_CHARS = 8_000;
+
+export const chatAttachmentPayloadSchema = z
+  .object({
+    id: z.string().min(1).max(100),
+    name: z.string().min(1).max(255),
+    mimeType: z.string().min(1).max(120),
+    sizeBytes: z
+      .number()
+      .int()
+      .positive()
+      .max(10 * 1024 * 1024),
+    kind: z.enum(["image", "document", "code"]),
+    dataBase64: z
+      .string()
+      .max(14_500_000)
+      .regex(/^[A-Za-z0-9+/=\s]*$/, {
+        message: "Attachment base64 payload is malformed.",
+      })
+      .optional(),
+    textContent: z.string().max(200_000).optional(),
+  })
+  .strict();
+
+export const chatMessageInputSchema = z
+  .object({
+    role: z.enum(["user", "assistant"]),
+    content: z.string().max(MAX_CHAT_MESSAGE_CHARS),
+    attachments: z.array(chatAttachmentPayloadSchema).max(5).optional(),
+  })
+  .strict()
+  .refine(
+    (msg) =>
+      msg.content.trim().length > 0 || (msg.attachments?.length ?? 0) > 0,
+    {
+      message: "Each message must include non-empty text or an attachment.",
+    },
+  );
+
+/**
+ * Strict server-side schema for `POST /api/chat`.
+ * `.strict()` rejects any unknown keys (such as smuggled `user_id` or `id`).
+ */
+export const chatRequestSchema = z
+  .object({
+    conversationId: z.uuid().optional(),
+    model: z
+      .string()
+      .trim()
+      .min(1, { message: "Model identifier is required." })
+      .max(120)
+      .refine((id) => isAllowedModelId(id), {
+        message: "Unsupported or unverified AI model identifier.",
+      }),
+    messages: z
+      .array(chatMessageInputSchema)
+      .min(1, { message: "At least one message is required." })
+      .max(MAX_CHAT_HISTORY_MESSAGES, {
+        message: `Conversation history cannot exceed ${MAX_CHAT_HISTORY_MESSAGES} messages per request.`,
+      })
+      .refine((msgs) => msgs[msgs.length - 1]?.role === "user", {
+        message: "The final message in a chat request must have role 'user'.",
+      })
+      .refine(
+        (msgs) =>
+          msgs.reduce((sum, msg) => sum + msg.content.length, 0) <=
+          MAX_CHAT_TOTAL_CHARS,
+        {
+          message: "Total conversation text exceeds the request size limit.",
+        },
+      ),
+    systemInstruction: z
+      .string()
+      .max(MAX_SYSTEM_INSTRUCTION_CHARS)
+      .optional(),
+    locale: z.enum(["en", "ar"]).optional().default("en"),
+    regenerate: z.boolean().optional().default(false),
+  })
+  .strict();
+
+export type ValidatedChatRequest = z.infer<typeof chatRequestSchema>;

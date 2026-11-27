@@ -23,11 +23,16 @@ import {
 } from "@/config/models";
 import { useKeyboardShortcuts } from "@/hooks/use-keyboard-shortcuts";
 import {
+  encodeComposerAttachments,
+  type SerializedChatAttachment,
+} from "@/lib/chat/attachment-reader";
+import {
   deriveConversationTitle,
   groupConversations,
   MAX_ATTACHMENTS_PER_MESSAGE,
   validateAttachmentFile,
 } from "@/lib/chat/conversation-utils";
+import { parseChatSseStream } from "@/lib/chat/sse";
 import type { WorkspaceServerBootstrap } from "@/lib/supabase/server";
 import type {
   ChatMessage,
@@ -53,6 +58,13 @@ const DEFAULT_PREFERENCES: WorkspacePreferences = {
   enterToSend: true,
   systemInstruction: "",
 };
+
+interface ApiErrorPayload {
+  readonly error?: string;
+  readonly message?: string;
+  readonly missingKeys?: readonly string[];
+  readonly retryAfterSeconds?: number;
+}
 
 export interface NexaWorkspaceContextValue {
   readonly supabaseConfigured: boolean;
@@ -91,10 +103,12 @@ export interface NexaWorkspaceContextValue {
   readonly userProfile: UserProfileSummary;
   readonly startNewChat: () => void;
   readonly selectConversation: (conversationId: string) => void;
+  readonly retryLoadConversation: () => void;
   readonly renameConversation: (conversationId: string, nextTitle: string) => void;
   readonly togglePinConversation: (conversationId: string) => void;
   readonly deleteConversation: (conversationId: string) => void;
   readonly sendMessage: (overrideContent?: string) => void;
+  readonly regenerateLastResponse: () => void;
   readonly stopGeneration: () => void;
   readonly applySuggestedPrompt: (prompt: string) => void;
   readonly clearLocalWorkspace: () => void;
@@ -111,7 +125,7 @@ export function NexaWorkspaceProvider({
   readonly bootstrap?: WorkspaceServerBootstrap;
   readonly children: ReactNode;
 }) {
-  const { t, setLocale } = useLocale();
+  const { locale, t, setLocale } = useLocale();
   const { setTheme } = useTheme();
 
   const supabaseConfigured = bootstrap?.supabaseConfigured ?? false;
@@ -142,7 +156,7 @@ export function NexaWorkspaceProvider({
     [],
   );
   const [isStreaming, setIsStreaming] = useState(false);
-  const [isLoadingConversation] = useState(false);
+  const [isLoadingConversation, setIsLoadingConversation] = useState(false);
   const [banner, setBanner] = useState<WorkspaceBanner | null>(null);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
@@ -150,6 +164,14 @@ export function NexaWorkspaceProvider({
 
   const composerTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
+  const loadControllerRef = useRef<AbortController | null>(null);
+  const activeStreamTargetRef = useRef<{
+    conversationId: string;
+    assistantMessageId: string;
+  } | null>(null);
+  const persistedConversationIdsRef = useRef<Set<string>>(
+    new Set((bootstrap?.initialConversations ?? []).map((conv) => conv.id)),
+  );
   const objectUrlsRef = useRef<Set<string>>(new Set());
   const hydratedPrefsRef = useRef(false);
 
@@ -164,6 +186,8 @@ export function NexaWorkspaceProvider({
   useEffect(() => {
     const trackedUrls = objectUrlsRef.current;
     return () => {
+      abortControllerRef.current?.abort();
+      loadControllerRef.current?.abort();
       for (const url of trackedUrls) {
         URL.revokeObjectURL(url);
       }
@@ -243,10 +267,41 @@ export function NexaWorkspaceProvider({
     });
   }, []);
 
-  const startNewChat = useCallback(() => {
+  const finalizeAbortedStreamMessage = useCallback(() => {
+    const target = activeStreamTargetRef.current;
+    if (!target) return;
+    activeStreamTargetRef.current = null;
+
+    setConversations((prev) =>
+      prev.map((conv) => {
+        if (conv.id !== target.conversationId) return conv;
+        const nextMessages: ChatMessage[] = [];
+        for (const msg of conv.messages) {
+          if (msg.id !== target.assistantMessageId) {
+            nextMessages.push(msg);
+            continue;
+          }
+          if (msg.content.trim().length > 0) {
+            nextMessages.push({ ...msg, status: "complete" });
+          }
+        }
+        return { ...conv, messages: nextMessages };
+      }),
+    );
+  }, []);
+
+  const stopGeneration = useCallback(() => {
     abortControllerRef.current?.abort();
     abortControllerRef.current = null;
+    finalizeAbortedStreamMessage();
     setIsStreaming(false);
+  }, [finalizeAbortedStreamMessage]);
+
+  const startNewChat = useCallback(() => {
+    stopGeneration();
+    loadControllerRef.current?.abort();
+    loadControllerRef.current = null;
+    setIsLoadingConversation(false);
     setActiveConversationId(null);
     setSelectedModelIdState(preferences.defaultModelId);
     setComposerDraft("");
@@ -254,7 +309,7 @@ export function NexaWorkspaceProvider({
     setBanner(null);
     setMobileSidebarOpen(false);
     focusComposer();
-  }, [clearAttachments, focusComposer, preferences.defaultModelId]);
+  }, [clearAttachments, focusComposer, preferences.defaultModelId, stopGeneration]);
 
   const toggleSidebarCollapsed = useCallback(() => {
     setSidebarCollapsed((prev) => !prev);
@@ -277,7 +332,10 @@ export function NexaWorkspaceProvider({
               : conv,
           ),
         );
-        if (isAuthenticated) {
+        if (
+          isAuthenticated &&
+          persistedConversationIdsRef.current.has(activeConversationId)
+        ) {
           void fetch(`/api/conversations/${activeConversationId}`, {
             method: "PATCH",
             headers: { "Content-Type": "application/json" },
@@ -289,17 +347,108 @@ export function NexaWorkspaceProvider({
     [activeConversationId, isAuthenticated],
   );
 
+  const loadPersistedConversation = useCallback(
+    async (conversationId: string, showSkeleton: boolean) => {
+      if (
+        !isAuthenticated ||
+        !persistedConversationIdsRef.current.has(conversationId)
+      ) {
+        setIsLoadingConversation(false);
+        return;
+      }
+
+      loadControllerRef.current?.abort();
+      const controller = new AbortController();
+      loadControllerRef.current = controller;
+
+      if (showSkeleton) {
+        setIsLoadingConversation(true);
+      }
+
+      try {
+        const res = await fetch(`/api/conversations/${conversationId}`, {
+          method: "GET",
+          signal: controller.signal,
+        });
+
+        if (!res.ok) {
+          throw new Error(`HTTP_${res.status}`);
+        }
+
+        const json = (await res.json()) as { conversation?: Conversation };
+        if (controller.signal.aborted) return;
+
+        if (json.conversation) {
+          persistedConversationIdsRef.current.add(json.conversation.id);
+          setConversations((prev) =>
+            prev.map((conv) =>
+              conv.id === conversationId ? json.conversation! : conv,
+            ),
+          );
+          setSelectedModelIdState(json.conversation.modelId);
+        }
+        setBanner(null);
+      } catch (err) {
+        if (
+          controller.signal.aborted ||
+          (err instanceof Error && err.name === "AbortError")
+        ) {
+          return;
+        }
+        setBanner({
+          id: createClientId(),
+          tone: "error",
+          title: t.chat.loadConversationErrorTitle,
+          description: t.chat.loadConversationErrorDesc,
+          actionLabel: t.chat.retryAction,
+          actionKind: "retry-load",
+        });
+      } finally {
+        if (loadControllerRef.current === controller) {
+          setIsLoadingConversation(false);
+        }
+      }
+    },
+    [
+      isAuthenticated,
+      t.chat.loadConversationErrorDesc,
+      t.chat.loadConversationErrorTitle,
+      t.chat.retryAction,
+    ],
+  );
+
   const selectConversation = useCallback(
     (conversationId: string) => {
       const target = conversations.find((conv) => conv.id === conversationId);
       if (!target) return;
+
+      if (isStreaming) {
+        stopGeneration();
+      }
+
       setActiveConversationId(conversationId);
       setSelectedModelIdState(target.modelId);
       setBanner(null);
       setMobileSidebarOpen(false);
+
+      if (
+        isAuthenticated &&
+        persistedConversationIdsRef.current.has(conversationId)
+      ) {
+        void loadPersistedConversation(
+          conversationId,
+          target.messages.length === 0,
+        );
+      }
     },
-    [conversations],
+    [conversations, isAuthenticated, isStreaming, loadPersistedConversation, stopGeneration],
   );
+
+  const retryLoadConversation = useCallback(() => {
+    if (!activeConversationId) return;
+    setBanner(null);
+    void loadPersistedConversation(activeConversationId, true);
+  }, [activeConversationId, loadPersistedConversation]);
 
   const renameConversation = useCallback(
     (conversationId: string, nextTitle: string) => {
@@ -313,7 +462,10 @@ export function NexaWorkspaceProvider({
             : conv,
         ),
       );
-      if (isAuthenticated) {
+      if (
+        isAuthenticated &&
+        persistedConversationIdsRef.current.has(conversationId)
+      ) {
         void fetch(`/api/conversations/${conversationId}`, {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
@@ -335,7 +487,10 @@ export function NexaWorkspaceProvider({
           return { ...conv, pinned: nextPinned };
         }),
       );
-      if (isAuthenticated) {
+      if (
+        isAuthenticated &&
+        persistedConversationIdsRef.current.has(conversationId)
+      ) {
         void fetch(`/api/conversations/${conversationId}`, {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
@@ -351,6 +506,13 @@ export function NexaWorkspaceProvider({
 
   const deleteConversation = useCallback(
     (conversationId: string) => {
+      if (activeStreamTargetRef.current?.conversationId === conversationId) {
+        stopGeneration();
+      }
+      const wasPersisted =
+        persistedConversationIdsRef.current.has(conversationId);
+      persistedConversationIdsRef.current.delete(conversationId);
+
       setConversations((prev) => {
         const target = prev.find((c) => c.id === conversationId);
         if (target) {
@@ -369,14 +531,14 @@ export function NexaWorkspaceProvider({
         setActiveConversationId(null);
         setBanner(null);
       }
-      if (isAuthenticated) {
+      if (isAuthenticated && wasPersisted) {
         void fetch(`/api/conversations/${conversationId}`, {
           method: "DELETE",
         }).catch(() => undefined);
       }
       toast.success(t.dialogs.deletedToast);
     },
-    [activeConversationId, isAuthenticated, t.dialogs.deletedToast],
+    [activeConversationId, isAuthenticated, stopGeneration, t.dialogs.deletedToast],
   );
 
   const addAttachmentFiles = useCallback(
@@ -444,38 +606,405 @@ export function NexaWorkspaceProvider({
     });
   }, []);
 
-  const stopGeneration = useCallback(() => {
-    abortControllerRef.current?.abort();
-    abortControllerRef.current = null;
-    setIsStreaming(false);
-  }, []);
+  const executeChatStream = useCallback(
+    async (params: {
+      readonly localConversationId: string;
+      readonly assistantPlaceholderId: string;
+      readonly userMessageId: string;
+      readonly modelId: VerifiedModelId;
+      readonly historyForApi: readonly {
+        readonly role: "user" | "assistant";
+        readonly content: string;
+        readonly attachments?: readonly SerializedChatAttachment[];
+      }[];
+      readonly regenerate: boolean;
+    }) => {
+      abortControllerRef.current?.abort();
+      const controller = new AbortController();
+      abortControllerRef.current = controller;
+
+      let resolvedConvId = params.localConversationId;
+      activeStreamTargetRef.current = {
+        conversationId: resolvedConvId,
+        assistantMessageId: params.assistantPlaceholderId,
+      };
+
+      setIsStreaming(true);
+      setBanner(null);
+
+      const isAlreadyPersisted =
+        persistedConversationIdsRef.current.has(params.localConversationId);
+
+      try {
+        const res = await fetch("/api/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          signal: controller.signal,
+          body: JSON.stringify({
+            ...(isAlreadyPersisted
+              ? { conversationId: params.localConversationId }
+              : {}),
+            model: params.modelId,
+            messages: params.historyForApi.slice(-60),
+            systemInstruction: preferences.systemInstruction || undefined,
+            locale,
+            regenerate: params.regenerate,
+          }),
+        });
+
+        if (!res.ok || !res.body) {
+          let errPayload: ApiErrorPayload = {};
+          try {
+            errPayload = (await res.json()) as ApiErrorPayload;
+          } catch {
+            // Non-JSON error body.
+          }
+
+          if (controller.signal.aborted) return;
+
+          const errCode = errPayload.error ?? "";
+
+          if (errCode === "SUPABASE_NOT_CONFIGURED") {
+            setConversations((prev) =>
+              prev.map((conv) =>
+                conv.id === resolvedConvId
+                  ? {
+                      ...conv,
+                      messages: conv.messages.filter(
+                        (m) => m.id !== params.assistantPlaceholderId,
+                      ),
+                    }
+                  : conv,
+              ),
+            );
+            setBanner({
+              id: createClientId(),
+              tone: "warning",
+              title: t.chat.supabaseSetupTitle,
+              description: t.chat.supabaseSetupDesc,
+            });
+            return;
+          }
+
+          if (errCode === "PROVIDER_NOT_CONFIGURED") {
+            const missingLabel =
+              errPayload.missingKeys && errPayload.missingKeys.length > 0
+                ? `${t.chat.providerSetupDesc} (${errPayload.missingKeys.join(", ")})`
+                : t.chat.providerSetupDesc;
+
+            setConversations((prev) =>
+              prev.map((conv) =>
+                conv.id === resolvedConvId
+                  ? {
+                      ...conv,
+                      messages: conv.messages.filter(
+                        (m) => m.id !== params.assistantPlaceholderId,
+                      ),
+                    }
+                  : conv,
+              ),
+            );
+            setBanner({
+              id: createClientId(),
+              tone: "warning",
+              title: t.chat.providerSetupTitle,
+              description: missingLabel,
+            });
+            return;
+          }
+
+          if (res.status === 401 || errCode === "UNAUTHORIZED") {
+            setConversations((prev) =>
+              prev.map((conv) =>
+                conv.id === resolvedConvId
+                  ? {
+                      ...conv,
+                      messages: conv.messages.filter(
+                        (m) => m.id !== params.assistantPlaceholderId,
+                      ),
+                    }
+                  : conv,
+              ),
+            );
+            setBanner({
+              id: createClientId(),
+              tone: "info",
+              title: t.chat.signInRequiredTitle,
+              description: t.chat.signInRequiredDesc,
+              actionLabel: t.profile.signIn,
+              actionKind: "sign-in",
+            });
+            return;
+          }
+
+          if (res.status === 429 || errCode === "RATE_LIMITED") {
+            const safeMsg = errPayload.message ?? t.chat.streamErrorDefault;
+            setConversations((prev) =>
+              prev.map((conv) =>
+                conv.id === resolvedConvId
+                  ? {
+                      ...conv,
+                      messages: conv.messages.map((m) =>
+                        m.id === params.assistantPlaceholderId
+                          ? { ...m, status: "error", errorMessage: safeMsg }
+                          : m,
+                      ),
+                    }
+                  : conv,
+              ),
+            );
+            setBanner({
+              id: createClientId(),
+              tone: "warning",
+              title: t.chat.rateLimitedTitle,
+              description: safeMsg,
+              actionLabel: t.chat.regenerateResponse,
+              actionKind: "regenerate",
+            });
+            return;
+          }
+
+          const fallbackMsg = errPayload.message ?? t.chat.streamErrorDefault;
+          setConversations((prev) =>
+            prev.map((conv) =>
+              conv.id === resolvedConvId
+                ? {
+                    ...conv,
+                    messages: conv.messages.map((m) =>
+                      m.id === params.assistantPlaceholderId
+                        ? { ...m, status: "error", errorMessage: fallbackMsg }
+                        : m,
+                    ),
+                  }
+                : conv,
+            ),
+          );
+          setBanner({
+            id: createClientId(),
+            tone: "error",
+            title: t.chat.streamErrorTitle,
+            description: fallbackMsg,
+            actionLabel: t.chat.regenerateResponse,
+            actionKind: "regenerate",
+          });
+          return;
+        }
+
+        for await (const event of parseChatSseStream(
+          res.body,
+          controller.signal,
+        )) {
+          if (controller.signal.aborted) break;
+
+          if (event.type === "meta") {
+            const nextConvId = event.conversationId;
+            const prevConvId = resolvedConvId;
+            resolvedConvId = nextConvId;
+            persistedConversationIdsRef.current.add(nextConvId);
+
+            activeStreamTargetRef.current = {
+              conversationId: nextConvId,
+              assistantMessageId: params.assistantPlaceholderId,
+            };
+
+            setConversations((prev) =>
+              prev.map((conv) => {
+                if (conv.id !== prevConvId && conv.id !== nextConvId) {
+                  return conv;
+                }
+                return {
+                  ...conv,
+                  id: nextConvId,
+                  title: event.title || conv.title,
+                  modelId: event.model,
+                  messages: conv.messages.map((msg) => {
+                    const updatedMsg = {
+                      ...msg,
+                      conversationId: nextConvId,
+                    };
+                    if (
+                      event.userMessageId &&
+                      msg.id === params.userMessageId
+                    ) {
+                      return { ...updatedMsg, id: event.userMessageId };
+                    }
+                    return updatedMsg;
+                  }),
+                };
+              }),
+            );
+
+            setActiveConversationId((curr) =>
+              curr === prevConvId ? nextConvId : curr,
+            );
+          } else if (event.type === "delta") {
+            const targetConvId = resolvedConvId;
+            setConversations((prev) =>
+              prev.map((conv) => {
+                if (conv.id !== targetConvId) return conv;
+                return {
+                  ...conv,
+                  updatedAt: new Date().toISOString(),
+                  messages: conv.messages.map((msg) =>
+                    msg.id === params.assistantPlaceholderId
+                      ? { ...msg, content: msg.content + event.text }
+                      : msg,
+                  ),
+                };
+              }),
+            );
+          } else if (event.type === "done") {
+            const targetConvId = resolvedConvId;
+            const finalId =
+              event.assistantMessageId ?? params.assistantPlaceholderId;
+            activeStreamTargetRef.current = null;
+
+            setConversations((prev) =>
+              prev.map((conv) => {
+                if (conv.id !== targetConvId) return conv;
+                return {
+                  ...conv,
+                  updatedAt: new Date().toISOString(),
+                  messages: conv.messages.map((msg) =>
+                    msg.id === params.assistantPlaceholderId
+                      ? { ...msg, id: finalId, status: "complete" }
+                      : msg,
+                  ),
+                };
+              }),
+            );
+          } else if (event.type === "error") {
+            const targetConvId = resolvedConvId;
+            activeStreamTargetRef.current = null;
+
+            setConversations((prev) =>
+              prev.map((conv) => {
+                if (conv.id !== targetConvId) return conv;
+                return {
+                  ...conv,
+                  messages: conv.messages.map((msg) =>
+                    msg.id === params.assistantPlaceholderId
+                      ? {
+                          ...msg,
+                          status: "error",
+                          errorMessage: event.message,
+                        }
+                      : msg,
+                  ),
+                };
+              }),
+            );
+            setBanner({
+              id: createClientId(),
+              tone: "error",
+              title: t.chat.streamErrorTitle,
+              description: event.message,
+              actionLabel: t.chat.regenerateResponse,
+              actionKind: "regenerate",
+            });
+          }
+        }
+
+        // Ensure streaming message transitions to complete if stream closed without explicit done frame.
+        if (!controller.signal.aborted && activeStreamTargetRef.current) {
+          finalizeAbortedStreamMessage();
+        }
+      } catch (err) {
+        if (
+          controller.signal.aborted ||
+          (err instanceof Error && err.name === "AbortError")
+        ) {
+          finalizeAbortedStreamMessage();
+          return;
+        }
+
+        activeStreamTargetRef.current = null;
+        setConversations((prev) =>
+          prev.map((conv) =>
+            conv.id === resolvedConvId
+              ? {
+                  ...conv,
+                  messages: conv.messages.map((msg) =>
+                    msg.id === params.assistantPlaceholderId
+                      ? {
+                          ...msg,
+                          status: "error",
+                          errorMessage: t.chat.streamErrorDefault,
+                        }
+                      : msg,
+                  ),
+                }
+              : conv,
+          ),
+        );
+        setBanner({
+          id: createClientId(),
+          tone: "error",
+          title: t.chat.streamErrorTitle,
+          description: t.chat.streamErrorDefault,
+          actionLabel: t.chat.regenerateResponse,
+          actionKind: "regenerate",
+        });
+      } finally {
+        if (abortControllerRef.current === controller) {
+          abortControllerRef.current = null;
+          setIsStreaming(false);
+        }
+      }
+    },
+    [
+      finalizeAbortedStreamMessage,
+      locale,
+      preferences.systemInstruction,
+      t.chat.providerSetupDesc,
+      t.chat.providerSetupTitle,
+      t.chat.rateLimitedTitle,
+      t.chat.regenerateResponse,
+      t.chat.signInRequiredDesc,
+      t.chat.signInRequiredTitle,
+      t.chat.streamErrorDefault,
+      t.chat.streamErrorTitle,
+      t.chat.supabaseSetupDesc,
+      t.chat.supabaseSetupTitle,
+      t.profile.signIn,
+    ],
+  );
 
   const sendMessage = useCallback(
     (overrideContent?: string) => {
+      if (isStreaming) return;
+
       const rawContent = overrideContent ?? composerDraft;
       const trimmed = rawContent.trim();
-      if (!trimmed && attachments.length === 0) return;
+      const pendingAttachments = [...attachments];
+      if (!trimmed && pendingAttachments.length === 0) return;
 
       const nowIso = new Date().toISOString();
-      const isNewConversation = activeConversationId === null;
-      const tempConversationId = activeConversationId ?? createClientId();
+      const targetConversationId = activeConversationId ?? createClientId();
+      const existingConversation = conversations.find(
+        (c) => c.id === targetConversationId,
+      );
+
       const computedTitle = deriveConversationTitle(
-        trimmed || (attachments[0]?.name ?? ""),
+        trimmed || (pendingAttachments[0]?.name ?? ""),
         t.nav.untitledChat,
       );
 
-      const messageAttachments: MessageAttachment[] = attachments.map((att) => ({
-        id: att.id,
-        name: att.name,
-        mimeType: att.mimeType,
-        sizeBytes: att.sizeBytes,
-        kind: att.kind,
-        previewUrl: att.previewUrl,
-      }));
+      const messageAttachments: MessageAttachment[] = pendingAttachments.map(
+        (att) => ({
+          id: att.id,
+          name: att.name,
+          mimeType: att.mimeType,
+          sizeBytes: att.sizeBytes,
+          kind: att.kind,
+          previewUrl: att.previewUrl,
+        }),
+      );
 
+      const userMessageId = createClientId();
       const userMessage: ChatMessage = {
-        id: createClientId(),
-        conversationId: tempConversationId,
+        id: userMessageId,
+        conversationId: targetConversationId,
         role: "user",
         content: trimmed,
         createdAt: nowIso,
@@ -485,105 +1014,254 @@ export function NexaWorkspaceProvider({
         status: isAuthenticated ? "complete" : "queued-local",
       };
 
-      setConversations((prev) => {
-        const existing = prev.find((c) => c.id === tempConversationId);
-        if (existing) {
-          return prev.map((c) =>
-            c.id === tempConversationId
-              ? {
-                  ...c,
-                  updatedAt: nowIso,
-                  modelId: selectedModelId,
-                  messages: [...c.messages, userMessage],
-                }
-              : c,
-          );
-        }
-        const newConv: Conversation = {
-          id: tempConversationId,
-          title: computedTitle,
-          createdAt: nowIso,
-          updatedAt: nowIso,
-          pinned: false,
-          modelId: selectedModelId,
-          messages: [userMessage],
-        };
-        return [newConv, ...prev];
-      });
-
-      setActiveConversationId(tempConversationId);
       if (overrideContent === undefined) {
         setComposerDraft("");
       }
       setAttachments([]);
+      setActiveConversationId(targetConversationId);
 
-      // Persist to PostgreSQL under RLS when signed in.
-      if (isAuthenticated) {
-        const serializableAttachments = messageAttachments.map((a) => ({
-          id: a.id,
-          name: a.name,
-          mimeType: a.mimeType,
-          sizeBytes: a.sizeBytes,
-          kind: a.kind,
-        }));
-
-        if (isNewConversation) {
-          void fetch("/api/conversations", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
+      // Clear non-crashing setup guidance when Supabase or auth session isn't active yet.
+      if (!supabaseConfigured) {
+        setConversations((prev) => {
+          if (existingConversation) {
+            return prev.map((c) =>
+              c.id === targetConversationId
+                ? {
+                    ...c,
+                    updatedAt: nowIso,
+                    modelId: selectedModelId,
+                    messages: [...c.messages, userMessage],
+                  }
+                : c,
+            );
+          }
+          return [
+            {
+              id: targetConversationId,
               title: computedTitle,
-              model: selectedModelId,
-              initialMessage: {
-                content: trimmed,
-                attachments: serializableAttachments,
-              },
-            }),
-          })
-            .then(async (res) => {
-              if (!res.ok) return;
-              const json = (await res.json()) as { conversation?: Conversation };
-              const saved = json.conversation;
-              if (!saved) return;
-              setConversations((prev) =>
-                prev.map((c) => (c.id === tempConversationId ? saved : c)),
-              );
-              setActiveConversationId((curr) =>
-                curr === tempConversationId ? saved.id : curr,
-              );
-            })
-            .catch(() => undefined);
-        } else {
-          void fetch(`/api/conversations/${tempConversationId}`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              role: "user",
-              content: trimmed,
-              attachments: serializableAttachments,
-            }),
-          }).catch(() => undefined);
-        }
+              createdAt: nowIso,
+              updatedAt: nowIso,
+              pinned: false,
+              modelId: selectedModelId,
+              messages: [userMessage],
+            },
+            ...prev,
+          ];
+        });
+        setBanner({
+          id: createClientId(),
+          tone: "warning",
+          title: t.chat.supabaseSetupTitle,
+          description: t.chat.supabaseSetupDesc,
+        });
+        return;
       }
 
-      setBanner({
-        id: createClientId(),
-        tone: "info",
-        title: t.chat.phase2BackendNoticeTitle,
-        description: t.chat.phase2BackendNoticeDesc,
+      if (!isAuthenticated) {
+        setConversations((prev) => {
+          if (existingConversation) {
+            return prev.map((c) =>
+              c.id === targetConversationId
+                ? {
+                    ...c,
+                    updatedAt: nowIso,
+                    modelId: selectedModelId,
+                    messages: [...c.messages, userMessage],
+                  }
+                : c,
+            );
+          }
+          return [
+            {
+              id: targetConversationId,
+              title: computedTitle,
+              createdAt: nowIso,
+              updatedAt: nowIso,
+              pinned: false,
+              modelId: selectedModelId,
+              messages: [userMessage],
+            },
+            ...prev,
+          ];
+        });
+        setBanner({
+          id: createClientId(),
+          tone: "info",
+          title: t.chat.signInRequiredTitle,
+          description: t.chat.signInRequiredDesc,
+          actionLabel: t.profile.signIn,
+          actionKind: "sign-in",
+        });
+        return;
+      }
+
+      const assistantPlaceholderId = createClientId();
+      const assistantPlaceholder: ChatMessage = {
+        id: assistantPlaceholderId,
+        conversationId: targetConversationId,
+        role: "assistant",
+        content: "",
+        createdAt: nowIso,
+        modelId: selectedModelId,
+        status: "streaming",
+      };
+
+      const priorMessages = (existingConversation?.messages ?? []).filter(
+        (m) => m.status !== "error" && m.content.trim().length > 0,
+      );
+
+      setConversations((prev) => {
+        if (existingConversation) {
+          return prev.map((c) =>
+            c.id === targetConversationId
+              ? {
+                  ...c,
+                  updatedAt: nowIso,
+                  modelId: selectedModelId,
+                  messages: [...c.messages, userMessage, assistantPlaceholder],
+                }
+              : c,
+          );
+        }
+        return [
+          {
+            id: targetConversationId,
+            title: computedTitle,
+            createdAt: nowIso,
+            updatedAt: nowIso,
+            pinned: false,
+            modelId: selectedModelId,
+            messages: [userMessage, assistantPlaceholder],
+          },
+          ...prev,
+        ];
       });
+
+      void (async () => {
+        const encodedAttachments =
+          pendingAttachments.length > 0
+            ? await encodeComposerAttachments(pendingAttachments)
+            : undefined;
+
+        const historyForApi = [
+          ...priorMessages.map((m) => ({
+            role: m.role,
+            content: m.content,
+          })),
+          {
+            role: "user" as const,
+            content: trimmed,
+            ...(encodedAttachments && encodedAttachments.length > 0
+              ? { attachments: encodedAttachments }
+              : {}),
+          },
+        ];
+
+        await executeChatStream({
+          localConversationId: targetConversationId,
+          assistantPlaceholderId,
+          userMessageId,
+          modelId: selectedModelId,
+          historyForApi,
+          regenerate: false,
+        });
+      })();
     },
     [
       activeConversationId,
       attachments,
       composerDraft,
+      conversations,
+      executeChatStream,
       isAuthenticated,
+      isStreaming,
       selectedModelId,
-      t.chat.phase2BackendNoticeDesc,
-      t.chat.phase2BackendNoticeTitle,
+      supabaseConfigured,
+      t.chat.signInRequiredDesc,
+      t.chat.signInRequiredTitle,
+      t.chat.supabaseSetupDesc,
+      t.chat.supabaseSetupTitle,
       t.nav.untitledChat,
+      t.profile.signIn,
     ],
   );
+
+  const regenerateLastResponse = useCallback(() => {
+    if (isStreaming || !activeConversation) return;
+    if (!supabaseConfigured || !isAuthenticated) return;
+
+    const msgs = [...activeConversation.messages];
+    let lastUserIndex = -1;
+    for (let i = msgs.length - 1; i >= 0; i -= 1) {
+      if (msgs[i]?.role === "user") {
+        lastUserIndex = i;
+        break;
+      }
+    }
+    if (lastUserIndex === -1) return;
+
+    const keptMessages = msgs.slice(0, lastUserIndex + 1);
+    const lastUserMessage = keptMessages[keptMessages.length - 1]!;
+    const assistantPlaceholderId = createClientId();
+    const nowIso = new Date().toISOString();
+
+    const assistantPlaceholder: ChatMessage = {
+      id: assistantPlaceholderId,
+      conversationId: activeConversation.id,
+      role: "assistant",
+      content: "",
+      createdAt: nowIso,
+      modelId: selectedModelId,
+      status: "streaming",
+    };
+
+    setConversations((prev) =>
+      prev.map((conv) =>
+        conv.id === activeConversation.id
+          ? {
+              ...conv,
+              updatedAt: nowIso,
+              modelId: selectedModelId,
+              messages: [...keptMessages, assistantPlaceholder],
+            }
+          : conv,
+      ),
+    );
+
+    const historyForApi = keptMessages
+      .filter((m) => m.content.trim().length > 0 || (m.attachments?.length ?? 0) > 0)
+      .map((m) => ({
+        role: m.role,
+        content: m.content,
+        ...(m.attachments && m.attachments.length > 0
+          ? {
+              attachments: m.attachments.map((a) => ({
+                id: a.id,
+                name: a.name,
+                mimeType: a.mimeType,
+                sizeBytes: a.sizeBytes,
+                kind: a.kind,
+              })),
+            }
+          : {}),
+      }));
+
+    void executeChatStream({
+      localConversationId: activeConversation.id,
+      assistantPlaceholderId,
+      userMessageId: lastUserMessage.id,
+      modelId: selectedModelId,
+      historyForApi,
+      regenerate: true,
+    });
+  }, [
+    activeConversation,
+    executeChatStream,
+    isAuthenticated,
+    isStreaming,
+    selectedModelId,
+    supabaseConfigured,
+  ]);
 
   const applySuggestedPrompt = useCallback(
     (prompt: string) => {
@@ -624,9 +1302,14 @@ export function NexaWorkspaceProvider({
   );
 
   const clearLocalWorkspace = useCallback(() => {
-    abortControllerRef.current?.abort();
-    abortControllerRef.current = null;
-    const idsToDelete = conversations.map((c) => c.id);
+    stopGeneration();
+    loadControllerRef.current?.abort();
+    loadControllerRef.current = null;
+    const idsToDelete = conversations
+      .map((c) => c.id)
+      .filter((id) => persistedConversationIdsRef.current.has(id));
+    persistedConversationIdsRef.current.clear();
+
     for (const url of objectUrlsRef.current) {
       URL.revokeObjectURL(url);
     }
@@ -637,6 +1320,7 @@ export function NexaWorkspaceProvider({
     setComposerDraft("");
     setBanner(null);
     setIsStreaming(false);
+    setIsLoadingConversation(false);
 
     if (isAuthenticated) {
       for (const id of idsToDelete) {
@@ -647,7 +1331,7 @@ export function NexaWorkspaceProvider({
     }
 
     toast.success(t.settings.workspaceClearedToast);
-  }, [conversations, isAuthenticated, t.settings.workspaceClearedToast]);
+  }, [conversations, isAuthenticated, stopGeneration, t.settings.workspaceClearedToast]);
 
   const value = useMemo<NexaWorkspaceContextValue>(
     () => ({
@@ -684,10 +1368,12 @@ export function NexaWorkspaceProvider({
       userProfile,
       startNewChat,
       selectConversation,
+      retryLoadConversation,
       renameConversation,
       togglePinConversation,
       deleteConversation,
       sendMessage,
+      regenerateLastResponse,
       stopGeneration,
       applySuggestedPrompt,
       clearLocalWorkspace,
@@ -721,10 +1407,12 @@ export function NexaWorkspaceProvider({
       userProfile,
       startNewChat,
       selectConversation,
+      retryLoadConversation,
       renameConversation,
       togglePinConversation,
       deleteConversation,
       sendMessage,
+      regenerateLastResponse,
       stopGeneration,
       applySuggestedPrompt,
       clearLocalWorkspace,

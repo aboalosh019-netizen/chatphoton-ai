@@ -6,7 +6,7 @@
  * and the installed `@google/genai` SDK. Never invent model strings here.
  */
 
-export type AIProviderId = "gemini";
+export type AIProviderId = "gemini" | "openai-compatible";
 
 export type ModelTier = "fast" | "balanced" | "reasoning" | "preview";
 
@@ -117,6 +117,12 @@ const MODEL_MAP = new Map<string, VerifiedModelConfig>(
 
 export function isAllowedModelId(id: string): id is VerifiedModelId {
   return MODEL_MAP.has(id);
+}
+
+export function findVerifiedModelById(
+  id: string,
+): VerifiedModelConfig | undefined {
+  return MODEL_MAP.get(id);
 }
 
 export function getModelById(

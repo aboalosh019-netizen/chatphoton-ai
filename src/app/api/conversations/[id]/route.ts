@@ -2,7 +2,11 @@ import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 
 import { requireApiAuth } from "@/lib/supabase/auth-guard";
-import type { StoredAttachmentJson } from "@/lib/supabase/database.types";
+import type {
+  MessageRow,
+  StoredAttachmentJson,
+} from "@/lib/supabase/database.types";
+import { mapDbConversationToUi } from "@/lib/supabase/server";
 import {
   appendMessageSchema,
   updateConversationSchema,
@@ -12,6 +16,64 @@ const uuidParamSchema = z.uuid();
 
 interface RouteContext {
   readonly params: Promise<{ id: string }>;
+}
+
+export async function GET(_request: NextRequest, context: RouteContext) {
+  const auth = await requireApiAuth();
+  if (!auth.ok) return auth.response;
+
+  const { id } = await context.params;
+  if (!uuidParamSchema.safeParse(id).success) {
+    return NextResponse.json(
+      { error: "INVALID_ID", message: "Invalid conversation identifier." },
+      { status: 400 },
+    );
+  }
+
+  const { user, supabase } = auth;
+
+  const { data: convRow, error: convErr } = await supabase
+    .from("conversations")
+    .select("id, user_id, title, model, pinned, created_at, updated_at")
+    .eq("id", id)
+    .eq("user_id", user.id)
+    .maybeSingle();
+
+  if (convErr) {
+    return NextResponse.json(
+      { error: "DB_READ_FAILED", message: "Failed to load conversation." },
+      { status: 500 },
+    );
+  }
+
+  if (!convRow) {
+    return NextResponse.json(
+      { error: "NOT_FOUND", message: "Conversation not found." },
+      { status: 404 },
+    );
+  }
+
+  const { data: msgRows, error: msgErr } = await supabase
+    .from("messages")
+    .select(
+      "id, conversation_id, user_id, role, content, attachments, created_at",
+    )
+    .eq("conversation_id", id)
+    .eq("user_id", user.id)
+    .order("created_at", { ascending: true });
+
+  if (msgErr) {
+    return NextResponse.json(
+      { error: "DB_READ_FAILED", message: "Failed to load messages." },
+      { status: 500 },
+    );
+  }
+
+  const rows: MessageRow[] = msgRows ?? [];
+
+  return NextResponse.json({
+    conversation: mapDbConversationToUi(convRow, rows),
+  });
 }
 
 export async function PATCH(request: NextRequest, context: RouteContext) {

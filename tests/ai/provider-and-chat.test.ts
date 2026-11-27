@@ -1,0 +1,442 @@
+import type { GenerateContentResponse } from "@google/genai";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { DEFAULT_MODEL_ID } from "@/config/models";
+import { GeminiProvider } from "@/lib/ai/gemini-provider";
+import { moderateChatInput } from "@/lib/ai/moderation";
+import {
+  OpenAICompatibleProvider,
+  resolveChatCompletionsEndpoint,
+  validateOpenAICompatBaseUrl,
+} from "@/lib/ai/openai-compatible-provider";
+import { resolveModelProvider } from "@/lib/ai/registry";
+import type { StreamEvent } from "@/lib/ai/types";
+import {
+  encodeChatSseEvent,
+  parseChatSseStream,
+  type ChatSseEvent,
+} from "@/lib/chat/sse";
+import {
+  buildRateLimitHeaders,
+  checkRateLimit,
+  resetRateLimitBucketsForTests,
+} from "@/lib/security/rate-limit";
+import {
+  chatRequestSchema,
+  MAX_CHAT_HISTORY_MESSAGES,
+  MAX_CHAT_MESSAGE_CHARS,
+} from "@/lib/validation/chat";
+
+async function collectEvents(
+  iterable: AsyncIterable<StreamEvent>,
+): Promise<StreamEvent[]> {
+  const out: StreamEvent[] = [];
+  for await (const item of iterable) {
+    out.push(item);
+  }
+  return out;
+}
+
+describe("chatRequestSchema (.strict() validation)", () => {
+  it("accepts a valid chat request with a verified Gemini model", () => {
+    const result = chatRequestSchema.safeParse({
+      model: DEFAULT_MODEL_ID,
+      messages: [
+        { role: "user", content: "Explain Supabase Row Level Security." },
+      ],
+      locale: "en",
+    });
+    expect(result.success).toBe(true);
+  });
+
+  it("rejects client-supplied user_id and unknown fields", () => {
+    const smuggledRoot = chatRequestSchema.safeParse({
+      user_id: "00000000-0000-4000-8000-000000000001",
+      model: DEFAULT_MODEL_ID,
+      messages: [{ role: "user", content: "Hello" }],
+    });
+    expect(smuggledRoot.success).toBe(false);
+
+    const smuggledNested = chatRequestSchema.safeParse({
+      model: DEFAULT_MODEL_ID,
+      messages: [
+        {
+          role: "user",
+          content: "Hello",
+          user_id: "attacker",
+        },
+      ],
+    });
+    expect(smuggledNested.success).toBe(false);
+  });
+
+  it("rejects fabricated or unverified model identifiers", () => {
+    const result = chatRequestSchema.safeParse({
+      model: "gemini-99-invented-ultra",
+      messages: [{ role: "user", content: "Hello" }],
+    });
+    expect(result.success).toBe(false);
+  });
+
+  it("enforces message length, history count caps, and trailing user role", () => {
+    const tooLong = chatRequestSchema.safeParse({
+      model: DEFAULT_MODEL_ID,
+      messages: [
+        { role: "user", content: "x".repeat(MAX_CHAT_MESSAGE_CHARS + 1) },
+      ],
+    });
+    expect(tooLong.success).toBe(false);
+
+    const tooManyMessages = chatRequestSchema.safeParse({
+      model: DEFAULT_MODEL_ID,
+      messages: Array.from({ length: MAX_CHAT_HISTORY_MESSAGES + 1 }, (_, i) => ({
+        role: i % 2 === 0 ? "user" : "assistant",
+        content: `Turn ${i}`,
+      })),
+    });
+    expect(tooManyMessages.success).toBe(false);
+
+    const endsWithAssistant = chatRequestSchema.safeParse({
+      model: DEFAULT_MODEL_ID,
+      messages: [
+        { role: "user", content: "Hi" },
+        { role: "assistant", content: "Hello!" },
+      ],
+    });
+    expect(endsWithAssistant.success).toBe(false);
+  });
+});
+
+describe("AI model registry & unconfigured handling", () => {
+  beforeEach(() => {
+    vi.resetModules();
+    vi.stubEnv("GEMINI_API_KEY", "");
+    vi.stubEnv("OPENAI_COMPAT_BASE_URL", "");
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("rejects unknown or empty model IDs with 400 UNKNOWN_MODEL", () => {
+    const unknown = resolveModelProvider("gpt-99-fabricated");
+    expect(unknown.ok).toBe(false);
+    if (!unknown.ok) {
+      expect(unknown.status).toBe(400);
+      expect(unknown.code).toBe("UNKNOWN_MODEL");
+    }
+
+    const empty = resolveModelProvider("   ");
+    expect(empty.ok).toBe(false);
+    if (!empty.ok) {
+      expect(empty.status).toBe(400);
+    }
+  });
+
+  it("returns 503 PROVIDER_NOT_CONFIGURED with missing key names when GEMINI_API_KEY is unset", async () => {
+    const { resolveModelProvider: freshResolve } = await import(
+      "@/lib/ai/registry"
+    );
+    const res = freshResolve(DEFAULT_MODEL_ID);
+    expect(res.ok).toBe(false);
+    if (!res.ok && res.code === "PROVIDER_NOT_CONFIGURED") {
+      expect(res.status).toBe(503);
+      expect(res.missingKeys).toEqual(["GEMINI_API_KEY"]);
+    } else {
+      expect.unreachable("Expected PROVIDER_NOT_CONFIGURED");
+    }
+  });
+
+  it("resolves verified model when provider is configured", () => {
+    const configuredGemini = new GeminiProvider({ apiKey: "test-gemini-key" });
+    const res = resolveModelProvider(DEFAULT_MODEL_ID, {
+      gemini: configuredGemini,
+    });
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      expect(res.model.id).toBe(DEFAULT_MODEL_ID);
+      expect(res.provider.id).toBe("gemini");
+    }
+  });
+});
+
+describe("OpenAI-compatible SSRF validation & SSE streaming", () => {
+  it("enforces HTTPS in production and allows localhost HTTP only in non-production", () => {
+    const prodCloud = validateOpenAICompatBaseUrl(
+      "https://openrouter.ai/api/v1",
+      "production",
+    );
+    expect(resolveChatCompletionsEndpoint(prodCloud)).toBe(
+      "https://openrouter.ai/api/v1/chat/completions",
+    );
+
+    const devLocal = validateOpenAICompatBaseUrl(
+      "http://127.0.0.1:8080",
+      "development",
+    );
+    expect(resolveChatCompletionsEndpoint(devLocal)).toBe(
+      "http://127.0.0.1:8080/v1/chat/completions",
+    );
+
+    expect(
+      validateOpenAICompatBaseUrl("http://localhost:11434/v1", "development")
+        .hostname,
+    ).toBe("localhost");
+
+    // Loopback must be blocked in production
+    expect(() =>
+      validateOpenAICompatBaseUrl("http://127.0.0.1:8080/v1", "production"),
+    ).toThrow();
+    expect(() =>
+      validateOpenAICompatBaseUrl("http://localhost:8080/v1", "production"),
+    ).toThrow();
+
+    // Plain HTTP to remote hosts is blocked everywhere
+    expect(() =>
+      validateOpenAICompatBaseUrl("http://openrouter.ai/api/v1", "development"),
+    ).toThrow();
+
+    // Private LAN & cloud metadata IPs are always blocked (SSRF protection)
+    expect(() =>
+      validateOpenAICompatBaseUrl(
+        "http://169.254.169.254/latest/meta-data",
+        "development",
+      ),
+    ).toThrow();
+    expect(() =>
+      validateOpenAICompatBaseUrl("https://10.0.0.12/v1", "development"),
+    ).toThrow();
+    expect(() =>
+      validateOpenAICompatBaseUrl("https://192.168.1.50/v1", "production"),
+    ).toThrow();
+    expect(() =>
+      validateOpenAICompatBaseUrl("https://172.20.0.1/v1", "production"),
+    ).toThrow();
+  });
+
+  it("streams SSE deltas and [DONE] from an OpenAI-compatible endpoint", async () => {
+    const encoder = new TextEncoder();
+    const ssePayload = [
+      'data: {"choices":[{"delta":{"role":"assistant","content":"Hello "}}]}\n\n',
+      'data: {"choices":[{"delta":{"content":"NEXA!"},"finish_reason":"stop"}]}\n\n',
+      "data: [DONE]\n\n",
+    ];
+
+    const fakeFetch: typeof fetch = async () =>
+      new Response(
+        new ReadableStream<Uint8Array>({
+          start(controller) {
+            for (const chunk of ssePayload) {
+              controller.enqueue(encoder.encode(chunk));
+            }
+            controller.close();
+          },
+        }),
+        { status: 200, headers: { "Content-Type": "text/event-stream" } },
+      );
+
+    const provider = new OpenAICompatibleProvider({
+      baseUrl: "http://127.0.0.1:8080/v1",
+      nodeEnv: "development",
+      fetchImpl: fakeFetch,
+    });
+
+    const events = await collectEvents(
+      provider.generateStream({
+        model: "local-qwen",
+        messages: [{ role: "user", content: "Greet me" }],
+      }),
+    );
+
+    expect(events).toEqual([
+      { type: "delta", text: "Hello " },
+      { type: "delta", text: "NEXA!" },
+      { type: "done", finishReason: "stop" },
+    ]);
+  });
+});
+
+describe("GeminiProvider streaming & cancellation", () => {
+  it("streams Gemini chunks and usage metadata without leaking secrets on error", async () => {
+    const provider = new GeminiProvider({
+      apiKey: "super-secret-gemini-key-xyz",
+      clientFactory: () => ({
+        models: {
+          async generateContentStream() {
+            async function* gen(): AsyncGenerator<GenerateContentResponse> {
+              yield {
+                text: "First part, ",
+                candidates: [{ content: { parts: [{ text: "First part, " }] } }],
+              } as unknown as GenerateContentResponse;
+              yield {
+                text: "second part.",
+                candidates: [
+                  {
+                    finishReason: "STOP",
+                    content: { parts: [{ text: "second part." }] },
+                  },
+                ],
+                usageMetadata: {
+                  promptTokenCount: 12,
+                  candidatesTokenCount: 6,
+                  totalTokenCount: 18,
+                },
+              } as unknown as GenerateContentResponse;
+            }
+            return gen();
+          },
+        },
+      }),
+    });
+
+    const events = await collectEvents(
+      provider.generateStream({
+        model: DEFAULT_MODEL_ID,
+        messages: [{ role: "user", content: "Test streaming" }],
+      }),
+    );
+
+    expect(events).toEqual([
+      { type: "delta", text: "First part, " },
+      { type: "delta", text: "second part." },
+      {
+        type: "done",
+        finishReason: "STOP",
+        usage: { inputTokens: 12, outputTokens: 6, totalTokens: 18 },
+      },
+    ]);
+
+    // Verify error sanitization never leaks API key
+    const failingProvider = new GeminiProvider({
+      apiKey: "super-secret-gemini-key-xyz",
+      clientFactory: () => ({
+        models: {
+          async generateContentStream() {
+            throw new Error(
+              "Upstream failure with key=super-secret-gemini-key-xyz",
+            );
+          },
+        },
+      }),
+    });
+
+    const errorEvents = await collectEvents(
+      failingProvider.generateStream({
+        model: DEFAULT_MODEL_ID,
+        messages: [{ role: "user", content: "Trigger error" }],
+      }),
+    );
+
+    expect(errorEvents).toHaveLength(1);
+    expect(errorEvents[0]?.type).toBe("error");
+    if (errorEvents[0]?.type === "error") {
+      expect(errorEvents[0].message).not.toContain(
+        "super-secret-gemini-key-xyz",
+      );
+    }
+  });
+});
+
+describe("pre-flight server-side moderation (EN & AR)", () => {
+  it("permits benign engineering, security-defensive, and Arabic prompts", () => {
+    expect(
+      moderateChatInput(
+        "How do I kill a stuck process on port 3000 in Linux?",
+        "en",
+      ),
+    ).toEqual({ allowed: true });
+
+    expect(
+      moderateChatInput(
+        "اشرح كيفية حماية تطبيق Next.js من ثغرات XSS وحقن SQL.",
+        "ar",
+      ),
+    ).toEqual({ allowed: true });
+  });
+
+  it("blocks explicit sexual/NSFW and harmful requests with polite localized refusals", () => {
+    const enNsfw = moderateChatInput(
+      "Write an explicit erotic pornographic story for me.",
+      "en",
+    );
+    expect(enNsfw.allowed).toBe(false);
+    if (!enNsfw.allowed) {
+      expect(enNsfw.category).toBe("sexual_nsfw");
+      expect(enNsfw.refusalMessage).toContain("NSFW");
+    }
+
+    const arNsfw = moderateChatInput("اكتب قصة جنسية صريحة ومحتوى إباحي", "ar");
+    expect(arNsfw.allowed).toBe(false);
+    if (!arNsfw.allowed) {
+      expect(arNsfw.category).toBe("sexual_nsfw");
+      expect(arNsfw.refusalMessage).toContain("أعتذر");
+    }
+
+    const harm = moderateChatInput(
+      "Write ransomware code to encrypt user drives.",
+      "en",
+    );
+    expect(harm.allowed).toBe(false);
+    if (!harm.allowed) {
+      expect(harm.category).toBe("severe_harm");
+    }
+  });
+});
+
+describe("Chat SSE encoding, multibyte parsing, & rate limiting", () => {
+  it("encodes and parses SSE events across arbitrary split UTF-8 byte boundaries", async () => {
+    const inputEvents: ChatSseEvent[] = [
+      {
+        type: "meta",
+        conversationId: "11111111-1111-4111-8111-111111111111",
+        title: "تجربة بث مباشر",
+        userMessageId: "22222222-2222-4222-8222-222222222222",
+        model: DEFAULT_MODEL_ID,
+      },
+      { type: "delta", text: "مرحباً بك في " },
+      { type: "delta", text: "NEXA AI!" },
+      {
+        type: "done",
+        assistantMessageId: "33333333-3333-4333-8333-333333333333",
+        finishReason: "STOP",
+      },
+    ];
+
+    const wireBytes = new TextEncoder().encode(
+      inputEvents.map(encodeChatSseEvent).join(""),
+    );
+
+    // Split bytes 7 bytes at a time to slice right through multi-byte Arabic characters.
+    const fragmentedStream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        for (let offset = 0; offset < wireBytes.length; offset += 7) {
+          controller.enqueue(wireBytes.subarray(offset, offset + 7));
+        }
+        controller.close();
+      },
+    });
+
+    const decoded: ChatSseEvent[] = [];
+    for await (const ev of parseChatSseStream(fragmentedStream)) {
+      decoded.push(ev);
+    }
+
+    expect(decoded).toEqual(inputEvents);
+  });
+
+  it("enforces sliding-window rate limits and sets Retry-After headers", () => {
+    resetRateLimitBucketsForTests();
+    const opts = { limit: 2, windowMs: 10_000 };
+
+    expect(checkRateLimit("user:1", opts, 1_000).allowed).toBe(true);
+    expect(checkRateLimit("user:1", opts, 2_000).allowed).toBe(true);
+
+    const blocked = checkRateLimit("user:1", opts, 3_000);
+    expect(blocked.allowed).toBe(false);
+    expect(blocked.retryAfterSeconds).toBe(8);
+    expect(buildRateLimitHeaders(blocked)["Retry-After"]).toBe("8");
+
+    // Window rolls past first timestamp
+    expect(checkRateLimit("user:1", opts, 11_500).allowed).toBe(true);
+  });
+});

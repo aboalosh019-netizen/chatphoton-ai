@@ -1,7 +1,7 @@
 "use client";
 
 import { Check, Copy } from "lucide-react";
-import { useState, type ComponentPropsWithoutRef } from "react";
+import { useMemo, useState, type ComponentPropsWithoutRef } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { toast } from "sonner";
@@ -23,6 +23,173 @@ function sanitizeHref(rawHref: string | undefined): string | undefined {
   }
 }
 
+type TokenKind =
+  | "plain"
+  | "comment"
+  | "string"
+  | "keyword"
+  | "number"
+  | "type";
+
+interface CodeToken {
+  readonly kind: TokenKind;
+  readonly text: string;
+}
+
+const KEYWORDS = new Set([
+  "async",
+  "await",
+  "break",
+  "case",
+  "catch",
+  "class",
+  "const",
+  "continue",
+  "create",
+  "default",
+  "def",
+  "delete",
+  "do",
+  "elif",
+  "else",
+  "enable",
+  "enum",
+  "except",
+  "export",
+  "extends",
+  "false",
+  "finally",
+  "fn",
+  "for",
+  "from",
+  "function",
+  "if",
+  "impl",
+  "implements",
+  "import",
+  "in",
+  "insert",
+  "interface",
+  "into",
+  "is",
+  "join",
+  "let",
+  "match",
+  "new",
+  "none",
+  "not",
+  "null",
+  "on",
+  "or",
+  "order",
+  "package",
+  "policy",
+  "primary",
+  "private",
+  "protected",
+  "pub",
+  "public",
+  "readonly",
+  "references",
+  "return",
+  "returns",
+  "security",
+  "select",
+  "self",
+  "set",
+  "static",
+  "struct",
+  "switch",
+  "table",
+  "then",
+  "throw",
+  "true",
+  "try",
+  "type",
+  "typeof",
+  "undefined",
+  "union",
+  "unique",
+  "update",
+  "use",
+  "using",
+  "values",
+  "var",
+  "void",
+  "where",
+  "while",
+  "with",
+  "yield",
+]);
+
+const TOKEN_REGEX =
+  /(\/\/[^\n]*|\/\*[\s\S]*?\*\/|--[^\n]*|#[^\n]*)|("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`)|\b(0x[0-9a-fA-F]+|\d+(?:\.\d+)?)\b|\b([A-Z][A-Za-z0-9_]*)\b|\b([a-zA-Z_][a-zA-Z0-9_]*)\b/g;
+
+const MAX_HIGHLIGHT_CHARS = 24_000;
+
+/**
+ * Pure React token highlighter — produces typed token arrays rendered strictly
+ * as React `<span>` nodes (never `dangerouslySetInnerHTML`, zero XSS surface).
+ */
+function tokenizeCode(code: string, language: string): CodeToken[] {
+  if (!language || language === "text" || language === "plaintext" || code.length > MAX_HIGHLIGHT_CHARS) {
+    return [{ kind: "plain", text: code }];
+  }
+
+  const tokens: CodeToken[] = [];
+  let lastIndex = 0;
+
+  TOKEN_REGEX.lastIndex = 0;
+  let match: RegExpExecArray | null;
+
+  while ((match = TOKEN_REGEX.exec(code)) !== null) {
+    if (match.index > lastIndex) {
+      tokens.push({
+        kind: "plain",
+        text: code.slice(lastIndex, match.index),
+      });
+    }
+
+    const full = match[0];
+    const [, comment, str, num, pascalIdent, ident] = match;
+
+    if (comment !== undefined) {
+      tokens.push({ kind: "comment", text: full });
+    } else if (str !== undefined) {
+      tokens.push({ kind: "string", text: full });
+    } else if (num !== undefined) {
+      tokens.push({ kind: "number", text: full });
+    } else if (pascalIdent !== undefined) {
+      if (KEYWORDS.has(pascalIdent.toLowerCase())) {
+        tokens.push({ kind: "keyword", text: full });
+      } else {
+        tokens.push({ kind: "type", text: full });
+      }
+    } else if (ident !== undefined && KEYWORDS.has(ident.toLowerCase())) {
+      tokens.push({ kind: "keyword", text: full });
+    } else {
+      tokens.push({ kind: "plain", text: full });
+    }
+
+    lastIndex = TOKEN_REGEX.lastIndex;
+  }
+
+  if (lastIndex < code.length) {
+    tokens.push({ kind: "plain", text: code.slice(lastIndex) });
+  }
+
+  return tokens;
+}
+
+const TOKEN_CLASSES: Record<TokenKind, string> = {
+  plain: "",
+  comment: "text-muted-foreground italic",
+  string: "text-emerald-600 dark:text-emerald-400",
+  keyword: "text-primary font-medium",
+  number: "text-amber-600 dark:text-amber-400",
+  type: "text-accent-blue",
+};
+
 function CodeBlock({
   language,
   code,
@@ -32,6 +199,11 @@ function CodeBlock({
 }) {
   const { t } = useLocale();
   const [copied, setCopied] = useState(false);
+
+  const tokens = useMemo(
+    () => tokenizeCode(code, language.toLowerCase()),
+    [code, language],
+  );
 
   async function handleCopy() {
     try {
@@ -56,6 +228,7 @@ function CodeBlock({
         <button
           type="button"
           onClick={handleCopy}
+          aria-label={t.chat.copyCode}
           className="text-muted-foreground hover:text-foreground inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] transition-colors"
         >
           {copied ? (
@@ -67,7 +240,17 @@ function CodeBlock({
         </button>
       </div>
       <pre className="overflow-x-auto p-3.5 font-mono text-xs leading-relaxed text-foreground">
-        <code>{code}</code>
+        <code>
+          {tokens.map((token, idx) =>
+            token.kind === "plain" ? (
+              token.text
+            ) : (
+              <span key={idx} className={TOKEN_CLASSES[token.kind]}>
+                {token.text}
+              </span>
+            ),
+          )}
+        </code>
       </pre>
     </div>
   );
@@ -159,7 +342,7 @@ export function MarkdownRenderer({
             ...rest
           }: ComponentPropsWithoutRef<"code">) => {
             const raw = String(children ?? "").replace(/\n$/, "");
-            const langMatch = /language-([\w-]+)/.exec(codeClassName ?? "");
+            const langMatch = /language-([\w+-]+)/.exec(codeClassName ?? "");
             const isBlock = Boolean(langMatch) || raw.includes("\n");
 
             if (isBlock) {

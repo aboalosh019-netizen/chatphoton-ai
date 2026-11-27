@@ -45,6 +45,8 @@ const publicSchema = z.object({
 const serverSchema = z.object({
   SUPABASE_SERVICE_ROLE_KEY: optional(nonEmpty),
   GEMINI_API_KEY: optional(nonEmpty),
+  OPENAI_COMPAT_BASE_URL: optional(httpUrl),
+  OPENAI_COMPAT_API_KEY: optional(nonEmpty),
 });
 
 const envSchema = publicSchema.extend(serverSchema.shape);
@@ -93,6 +95,8 @@ function readRawEnv(): RawEnv {
     NEXT_PUBLIC_APP_URL: process.env.NEXT_PUBLIC_APP_URL,
     SUPABASE_SERVICE_ROLE_KEY: process.env.SUPABASE_SERVICE_ROLE_KEY,
     GEMINI_API_KEY: process.env.GEMINI_API_KEY,
+    OPENAI_COMPAT_BASE_URL: process.env.OPENAI_COMPAT_BASE_URL,
+    OPENAI_COMPAT_API_KEY: process.env.OPENAI_COMPAT_API_KEY,
   };
 }
 
@@ -130,6 +134,7 @@ const SERVICE_KEYS = {
     "SUPABASE_SERVICE_ROLE_KEY",
   ],
   gemini: ["GEMINI_API_KEY"],
+  openaiCompat: ["OPENAI_COMPAT_BASE_URL"],
 } as const satisfies Record<string, readonly EnvKey[]>;
 
 export type ConfigurableService = keyof typeof SERVICE_KEYS;
@@ -144,4 +149,5 @@ export const isConfigured = {
   supabase: (): boolean => getMissingEnvKeys("supabase").length === 0,
   supabaseAdmin: (): boolean => getMissingEnvKeys("supabaseAdmin").length === 0,
   gemini: (): boolean => getMissingEnvKeys("gemini").length === 0,
+  openaiCompat: (): boolean => getMissingEnvKeys("openaiCompat").length === 0,
 } as const satisfies Record<ConfigurableService, () => boolean>;

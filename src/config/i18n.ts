@@ -79,13 +79,24 @@ export interface Dictionary {
     readonly copyMessage: string;
     readonly copiedToast: string;
     readonly copyCode: string;
+    readonly regenerateResponse: string;
+    readonly retryAction: string;
     readonly streamingLabel: string;
     readonly queuedLocalBadge: string;
     readonly scrollToBottom: string;
     readonly emptyThread: string;
     readonly dismissBanner: string;
-    readonly phase2BackendNoticeTitle: string;
-    readonly phase2BackendNoticeDesc: string;
+    readonly signInRequiredTitle: string;
+    readonly signInRequiredDesc: string;
+    readonly supabaseSetupTitle: string;
+    readonly supabaseSetupDesc: string;
+    readonly providerSetupTitle: string;
+    readonly providerSetupDesc: string;
+    readonly rateLimitedTitle: string;
+    readonly streamErrorTitle: string;
+    readonly streamErrorDefault: string;
+    readonly loadConversationErrorTitle: string;
+    readonly loadConversationErrorDesc: string;
   };
   readonly composer: {
     readonly placeholder: string;
@@ -272,14 +283,29 @@ export const dictionaries: Record<Locale, Dictionary> = {
       copyMessage: "Copy message",
       copiedToast: "Copied to clipboard",
       copyCode: "Copy code",
+      regenerateResponse: "Regenerate",
+      retryAction: "Retry",
       streamingLabel: "Generating response…",
       queuedLocalBadge: "Saved in UI state",
       scrollToBottom: "Scroll to bottom",
       emptyThread: "Send a message below to begin this conversation.",
       dismissBanner: "Dismiss notice",
-      phase2BackendNoticeTitle: "Gemini AI streaming connects in Phase 4",
-      phase2BackendNoticeDesc:
-        "Your conversation is validated and synced when signed in. Server-side Google Gemini streaming responses connect in Phase 4.",
+      signInRequiredTitle: "Sign in to chat with NEXA AI",
+      signInRequiredDesc:
+        "Sign in with your account so responses stream securely from the server and sync to your workspace.",
+      supabaseSetupTitle: "Supabase setup required (.env.local)",
+      supabaseSetupDesc:
+        "Add NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY in .env.local (see docs/SUPABASE_SETUP.md) and restart the server.",
+      providerSetupTitle: "AI provider API key not configured (.env.local)",
+      providerSetupDesc:
+        "Add GEMINI_API_KEY in .env.local and restart the server to enable live Google Gemini streaming.",
+      rateLimitedTitle: "Too many requests",
+      streamErrorTitle: "Unable to complete response",
+      streamErrorDefault:
+        "The response could not be completed right now. Click Regenerate to try again.",
+      loadConversationErrorTitle: "Could not load conversation messages",
+      loadConversationErrorDesc:
+        "Failed to fetch persisted history for this conversation. Check your connection and retry.",
     },
     composer: {
       placeholder: "Ask NEXA AI anything…",
@@ -474,14 +500,29 @@ export const dictionaries: Record<Locale, Dictionary> = {
       copyMessage: "نسخ الرسالة",
       copiedToast: "تم النسخ إلى الحافظة",
       copyCode: "نسخ الشيفرة",
+      regenerateResponse: "إعادة التوليد",
+      retryAction: "إعادة المحاولة",
       streamingLabel: "جارٍ توليد الإجابة…",
       queuedLocalBadge: "محفوظ في حالة الواجهة",
       scrollToBottom: "الانتقال إلى الأسفل",
       emptyThread: "أرسل رسالة بالأسفل لبدء هذه المحادثة.",
       dismissBanner: "إغلاق التنبيه",
-      phase2BackendNoticeTitle: "ربط بثّ Google Gemini في المرحلة 4",
-      phase2BackendNoticeDesc:
-        "يتم حفظ محادثاتك بأمان عند تسجيل الدخول. سيتم تفعيل البثّ المباشر لإجابات Google Gemini في المرحلة 4.",
+      signInRequiredTitle: "سجّل الدخول للتحدث مع NEXA AI",
+      signInRequiredDesc:
+        "سجّل الدخول بحسابك لبثّ الإجابات بأمان من الخادم ومزامنة محادثاتك في مساحة العمل.",
+      supabaseSetupTitle: "يلزم إعداد Supabase (.env.local)",
+      supabaseSetupDesc:
+        "أضف NEXT_PUBLIC_SUPABASE_URL و NEXT_PUBLIC_SUPABASE_ANON_KEY في ملف .env.local (راجع docs/SUPABASE_SETUP.md) ثم أعد تشغيل الخادم.",
+      providerSetupTitle: "مفتاح الذكاء الاصطناعي غير مُعدّ (.env.local)",
+      providerSetupDesc:
+        "أضف GEMINI_API_KEY في ملف .env.local ثم أعد تشغيل الخادم لتفعيل البثّ المباشر لإجابات Google Gemini.",
+      rateLimitedTitle: "تم تجاوز حدّ الطلبات المؤقت",
+      streamErrorTitle: "تعذّر إكمال الإجابة",
+      streamErrorDefault:
+        "لم نتمكن من إكمال توليد هذه الإجابة الآن. اضغط على إعادة التوليد للمحاولة مرة أخرى.",
+      loadConversationErrorTitle: "تعذّر تحميل رسائل المحادثة",
+      loadConversationErrorDesc:
+        "حدث خطأ أثناء جلب سجل المحادثة من الخادم. تحقّق من اتصالك ثم أعد المحاولة.",
     },
     composer: {
       placeholder: "اسأل NEXA AI أي شيء…",
