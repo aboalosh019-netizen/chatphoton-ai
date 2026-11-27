@@ -106,11 +106,12 @@ export const AI_MODELS = [
   },
 ] as const satisfies readonly AIModelConfig[];
 
-export type VerifiedModelId = (typeof AI_MODELS)[number]["id"];
+export type VerifiedModelConfig = (typeof AI_MODELS)[number];
+export type VerifiedModelId = VerifiedModelConfig["id"];
 
 export const DEFAULT_MODEL_ID: VerifiedModelId = "gemini-2.5-flash";
 
-const MODEL_MAP = new Map<string, AIModelConfig>(
+const MODEL_MAP = new Map<string, VerifiedModelConfig>(
   AI_MODELS.map((model) => [model.id, model]),
 );
 
@@ -118,7 +119,9 @@ export function isAllowedModelId(id: string): id is VerifiedModelId {
   return MODEL_MAP.has(id);
 }
 
-export function getModelById(id: string | undefined | null): AIModelConfig {
+export function getModelById(
+  id: string | undefined | null,
+): VerifiedModelConfig {
   if (id) {
     const match = MODEL_MAP.get(id);
     if (match) return match;

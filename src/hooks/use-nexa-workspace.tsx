@@ -10,6 +10,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { useTheme } from "next-themes";
 import { toast } from "sonner";
 
 import { useLocale } from "@/components/providers/locale-provider";
@@ -27,6 +28,7 @@ import {
   MAX_ATTACHMENTS_PER_MESSAGE,
   validateAttachmentFile,
 } from "@/lib/chat/conversation-utils";
+import type { WorkspaceServerBootstrap } from "@/lib/supabase/server";
 import type {
   ChatMessage,
   ComposerAttachment,
@@ -49,9 +51,11 @@ const DEFAULT_PREFERENCES: WorkspacePreferences = {
   defaultModelId: DEFAULT_MODEL_ID,
   centeredWelcomeComposer: true,
   enterToSend: true,
+  systemInstruction: "",
 };
 
 export interface NexaWorkspaceContextValue {
+  readonly supabaseConfigured: boolean;
   readonly conversations: readonly Conversation[];
   readonly groupedConversations: readonly ConversationGroup[];
   readonly activeConversationId: string | null;
@@ -80,6 +84,10 @@ export interface NexaWorkspaceContextValue {
   readonly setSettingsOpen: (open: boolean) => void;
   readonly preferences: WorkspacePreferences;
   readonly updatePreferences: (patch: Partial<WorkspacePreferences>) => void;
+  readonly syncAppearanceToDb: (patch: {
+    readonly theme?: "dark" | "light" | "system";
+    readonly language?: "en" | "ar";
+  }) => void;
   readonly userProfile: UserProfileSummary;
   readonly startNewChat: () => void;
   readonly selectConversation: (conversationId: string) => void;
@@ -97,21 +105,38 @@ const NexaWorkspaceContext = createContext<NexaWorkspaceContextValue | null>(
 );
 
 export function NexaWorkspaceProvider({
+  bootstrap,
   children,
 }: {
+  readonly bootstrap?: WorkspaceServerBootstrap;
   readonly children: ReactNode;
 }) {
-  const { t } = useLocale();
+  const { t, setLocale } = useLocale();
+  const { setTheme } = useTheme();
 
-  const [conversations, setConversations] = useState<readonly Conversation[]>([]);
+  const supabaseConfigured = bootstrap?.supabaseConfigured ?? false;
+  const serverUserProfile = bootstrap?.userProfile ?? null;
+  const serverDbPreferences = bootstrap?.dbPreferences ?? null;
+  const isAuthenticated = Boolean(serverUserProfile?.isAuthenticated);
+
+  const initialDefaultModel = getModelById(
+    serverDbPreferences?.defaultModelId,
+  ).id;
+
+  const [conversations, setConversations] = useState<readonly Conversation[]>(
+    () => bootstrap?.initialConversations ?? [],
+  );
   const [activeConversationId, setActiveConversationId] = useState<string | null>(
     null,
   );
   const [searchQuery, setSearchQuery] = useState("");
-  const [preferences, setPreferences] =
-    useState<WorkspacePreferences>(DEFAULT_PREFERENCES);
+  const [preferences, setPreferences] = useState<WorkspacePreferences>(() => ({
+    ...DEFAULT_PREFERENCES,
+    defaultModelId: initialDefaultModel,
+    systemInstruction: serverDbPreferences?.systemInstruction ?? "",
+  }));
   const [selectedModelId, setSelectedModelIdState] =
-    useState<VerifiedModelId>(DEFAULT_MODEL_ID);
+    useState<VerifiedModelId>(initialDefaultModel);
   const [composerDraft, setComposerDraft] = useState("");
   const [attachments, setAttachments] = useState<readonly ComposerAttachment[]>(
     [],
@@ -126,8 +151,16 @@ export function NexaWorkspaceProvider({
   const composerTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
   const objectUrlsRef = useRef<Set<string>>(new Set());
+  const hydratedPrefsRef = useRef(false);
 
-  // Clean up any generated preview Object URLs when unmounting.
+  // Apply stored DB theme and language once when authenticated session boots.
+  useEffect(() => {
+    if (hydratedPrefsRef.current || !serverDbPreferences) return;
+    hydratedPrefsRef.current = true;
+    setTheme(serverDbPreferences.theme);
+    setLocale(serverDbPreferences.language);
+  }, [serverDbPreferences, setLocale, setTheme]);
+
   useEffect(() => {
     const trackedUrls = objectUrlsRef.current;
     return () => {
@@ -154,14 +187,42 @@ export function NexaWorkspaceProvider({
     [selectedModelId],
   );
 
-  const userProfile = useMemo<UserProfileSummary>(
-    () => ({
+  const userProfile = useMemo<UserProfileSummary>(() => {
+    if (serverUserProfile) {
+      return serverUserProfile;
+    }
+    return {
       displayName: t.profile.guestName,
       email: null,
       avatarUrl: null,
       isAuthenticated: false,
-    }),
-    [t.profile.guestName],
+    };
+  }, [serverUserProfile, t.profile.guestName]);
+
+  const persistPreferencesRemote = useCallback(
+    async (payload: Record<string, unknown>) => {
+      if (!isAuthenticated) return;
+      try {
+        await fetch("/api/preferences", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+      } catch {
+        // Non-blocking background sync.
+      }
+    },
+    [isAuthenticated],
+  );
+
+  const syncAppearanceToDb = useCallback(
+    (patch: {
+      readonly theme?: "dark" | "light" | "system";
+      readonly language?: "en" | "ar";
+    }) => {
+      void persistPreferencesRemote(patch);
+    },
+    [persistPreferencesRemote],
   );
 
   const focusComposer = useCallback(() => {
@@ -216,9 +277,16 @@ export function NexaWorkspaceProvider({
               : conv,
           ),
         );
+        if (isAuthenticated) {
+          void fetch(`/api/conversations/${activeConversationId}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ model: nextModelId }),
+          }).catch(() => undefined);
+        }
       }
     },
-    [activeConversationId],
+    [activeConversationId, isAuthenticated],
   );
 
   const selectConversation = useCallback(
@@ -245,9 +313,16 @@ export function NexaWorkspaceProvider({
             : conv,
         ),
       );
+      if (isAuthenticated) {
+        void fetch(`/api/conversations/${conversationId}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ title: trimmed }),
+        }).catch(() => undefined);
+      }
       toast.success(t.dialogs.renamedToast);
     },
-    [t.dialogs.renamedToast],
+    [isAuthenticated, t.dialogs.renamedToast],
   );
 
   const togglePinConversation = useCallback(
@@ -260,11 +335,18 @@ export function NexaWorkspaceProvider({
           return { ...conv, pinned: nextPinned };
         }),
       );
+      if (isAuthenticated) {
+        void fetch(`/api/conversations/${conversationId}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ pinned: nextPinned }),
+        }).catch(() => undefined);
+      }
       toast.success(
         nextPinned ? t.dialogs.pinnedToast : t.dialogs.unpinnedToast,
       );
     },
-    [t.dialogs.pinnedToast, t.dialogs.unpinnedToast],
+    [isAuthenticated, t.dialogs.pinnedToast, t.dialogs.unpinnedToast],
   );
 
   const deleteConversation = useCallback(
@@ -287,9 +369,14 @@ export function NexaWorkspaceProvider({
         setActiveConversationId(null);
         setBanner(null);
       }
+      if (isAuthenticated) {
+        void fetch(`/api/conversations/${conversationId}`, {
+          method: "DELETE",
+        }).catch(() => undefined);
+      }
       toast.success(t.dialogs.deletedToast);
     },
-    [activeConversationId, t.dialogs.deletedToast],
+    [activeConversationId, isAuthenticated, t.dialogs.deletedToast],
   );
 
   const addAttachmentFiles = useCallback(
@@ -370,7 +457,12 @@ export function NexaWorkspaceProvider({
       if (!trimmed && attachments.length === 0) return;
 
       const nowIso = new Date().toISOString();
-      const targetConversationId = activeConversationId ?? createClientId();
+      const isNewConversation = activeConversationId === null;
+      const tempConversationId = activeConversationId ?? createClientId();
+      const computedTitle = deriveConversationTitle(
+        trimmed || (attachments[0]?.name ?? ""),
+        t.nav.untitledChat,
+      );
 
       const messageAttachments: MessageAttachment[] = attachments.map((att) => ({
         id: att.id,
@@ -383,21 +475,21 @@ export function NexaWorkspaceProvider({
 
       const userMessage: ChatMessage = {
         id: createClientId(),
-        conversationId: targetConversationId,
+        conversationId: tempConversationId,
         role: "user",
         content: trimmed,
         createdAt: nowIso,
         modelId: selectedModelId,
         attachments:
           messageAttachments.length > 0 ? messageAttachments : undefined,
-        status: "queued-local",
+        status: isAuthenticated ? "complete" : "queued-local",
       };
 
       setConversations((prev) => {
-        const existing = prev.find((c) => c.id === targetConversationId);
+        const existing = prev.find((c) => c.id === tempConversationId);
         if (existing) {
           return prev.map((c) =>
-            c.id === targetConversationId
+            c.id === tempConversationId
               ? {
                   ...c,
                   updatedAt: nowIso,
@@ -408,11 +500,8 @@ export function NexaWorkspaceProvider({
           );
         }
         const newConv: Conversation = {
-          id: targetConversationId,
-          title: deriveConversationTitle(
-            trimmed || (messageAttachments[0]?.name ?? ""),
-            t.nav.untitledChat,
-          ),
+          id: tempConversationId,
+          title: computedTitle,
           createdAt: nowIso,
           updatedAt: nowIso,
           pinned: false,
@@ -422,12 +511,60 @@ export function NexaWorkspaceProvider({
         return [newConv, ...prev];
       });
 
-      setActiveConversationId(targetConversationId);
+      setActiveConversationId(tempConversationId);
       if (overrideContent === undefined) {
         setComposerDraft("");
       }
-      // Transfer ownership of previewUrls to the message so thumbnails remain visible.
       setAttachments([]);
+
+      // Persist to PostgreSQL under RLS when signed in.
+      if (isAuthenticated) {
+        const serializableAttachments = messageAttachments.map((a) => ({
+          id: a.id,
+          name: a.name,
+          mimeType: a.mimeType,
+          sizeBytes: a.sizeBytes,
+          kind: a.kind,
+        }));
+
+        if (isNewConversation) {
+          void fetch("/api/conversations", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              title: computedTitle,
+              model: selectedModelId,
+              initialMessage: {
+                content: trimmed,
+                attachments: serializableAttachments,
+              },
+            }),
+          })
+            .then(async (res) => {
+              if (!res.ok) return;
+              const json = (await res.json()) as { conversation?: Conversation };
+              const saved = json.conversation;
+              if (!saved) return;
+              setConversations((prev) =>
+                prev.map((c) => (c.id === tempConversationId ? saved : c)),
+              );
+              setActiveConversationId((curr) =>
+                curr === tempConversationId ? saved.id : curr,
+              );
+            })
+            .catch(() => undefined);
+        } else {
+          void fetch(`/api/conversations/${tempConversationId}`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              role: "user",
+              content: trimmed,
+              attachments: serializableAttachments,
+            }),
+          }).catch(() => undefined);
+        }
+      }
 
       setBanner({
         id: createClientId(),
@@ -440,6 +577,7 @@ export function NexaWorkspaceProvider({
       activeConversationId,
       attachments,
       composerDraft,
+      isAuthenticated,
       selectedModelId,
       t.chat.phase2BackendNoticeDesc,
       t.chat.phase2BackendNoticeTitle,
@@ -468,14 +606,27 @@ export function NexaWorkspaceProvider({
         }
         return next;
       });
+
+      const remotePatch: Record<string, unknown> = {};
+      if (patch.defaultModelId !== undefined) {
+        remotePatch.defaultModel = patch.defaultModelId;
+      }
+      if (patch.systemInstruction !== undefined) {
+        remotePatch.systemInstruction = patch.systemInstruction;
+      }
+      if (Object.keys(remotePatch).length > 0) {
+        void persistPreferencesRemote(remotePatch);
+      }
+
       toast.success(t.settings.settingsSavedToast);
     },
-    [activeConversationId, t.settings.settingsSavedToast],
+    [activeConversationId, persistPreferencesRemote, t.settings.settingsSavedToast],
   );
 
   const clearLocalWorkspace = useCallback(() => {
     abortControllerRef.current?.abort();
     abortControllerRef.current = null;
+    const idsToDelete = conversations.map((c) => c.id);
     for (const url of objectUrlsRef.current) {
       URL.revokeObjectURL(url);
     }
@@ -486,11 +637,21 @@ export function NexaWorkspaceProvider({
     setComposerDraft("");
     setBanner(null);
     setIsStreaming(false);
+
+    if (isAuthenticated) {
+      for (const id of idsToDelete) {
+        void fetch(`/api/conversations/${id}`, { method: "DELETE" }).catch(
+          () => undefined,
+        );
+      }
+    }
+
     toast.success(t.settings.workspaceClearedToast);
-  }, [t.settings.workspaceClearedToast]);
+  }, [conversations, isAuthenticated, t.settings.workspaceClearedToast]);
 
   const value = useMemo<NexaWorkspaceContextValue>(
     () => ({
+      supabaseConfigured,
       conversations,
       groupedConversations,
       activeConversationId,
@@ -519,6 +680,7 @@ export function NexaWorkspaceProvider({
       setSettingsOpen,
       preferences,
       updatePreferences,
+      syncAppearanceToDb,
       userProfile,
       startNewChat,
       selectConversation,
@@ -531,6 +693,7 @@ export function NexaWorkspaceProvider({
       clearLocalWorkspace,
     }),
     [
+      supabaseConfigured,
       conversations,
       groupedConversations,
       activeConversationId,
@@ -554,6 +717,7 @@ export function NexaWorkspaceProvider({
       settingsOpen,
       preferences,
       updatePreferences,
+      syncAppearanceToDb,
       userProfile,
       startNewChat,
       selectConversation,

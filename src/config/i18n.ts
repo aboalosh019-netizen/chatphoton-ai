@@ -41,7 +41,9 @@ export interface Dictionary {
   readonly profile: {
     readonly guestName: string;
     readonly guestStatus: string;
+    readonly unconfiguredStatus: string;
     readonly signIn: string;
+    readonly signOut: string;
     readonly createAccount: string;
     readonly appearance: string;
     readonly themeDark: string;
@@ -134,22 +136,40 @@ export interface Dictionary {
     readonly workspaceClearedToast: string;
     readonly settingsSavedToast: string;
     readonly backToChat: string;
+    readonly systemInstructionLabel: string;
+    readonly systemInstructionHint: string;
+    readonly systemInstructionPlaceholder: string;
+    readonly saveSystemInstruction: string;
   };
   readonly auth: {
     readonly signInTitle: string;
     readonly signInSubtitle: string;
     readonly signUpTitle: string;
     readonly signUpSubtitle: string;
+    readonly forgotTitle: string;
+    readonly forgotSubtitle: string;
+    readonly resetTitle: string;
+    readonly resetSubtitle: string;
     readonly emailLabel: string;
     readonly emailPlaceholder: string;
     readonly passwordLabel: string;
     readonly passwordPlaceholder: string;
+    readonly confirmPasswordLabel: string;
     readonly fullNameLabel: string;
     readonly fullNamePlaceholder: string;
     readonly continueButton: string;
+    readonly sendResetLinkButton: string;
+    readonly updatePasswordButton: string;
+    readonly forgotPasswordLink: string;
     readonly noAccountPrompt: string;
     readonly haveAccountPrompt: string;
-    readonly phase3AuthNotice: string;
+    readonly rememberPasswordPrompt: string;
+    readonly verificationSentTitle: string;
+    readonly verificationSentDesc: string;
+    readonly resetSentTitle: string;
+    readonly resetSentDesc: string;
+    readonly callbackErrorBanner: string;
+    readonly unconfiguredAuthNotice: string;
     readonly returnToWorkspace: string;
   };
 }
@@ -183,8 +203,10 @@ export const dictionaries: Record<Locale, Dictionary> = {
     },
     profile: {
       guestName: "Guest Session",
-      guestStatus: "Local workspace · Cloud sync in Phase 3",
+      guestStatus: "Not signed in · Local session",
+      unconfiguredStatus: "Setup mode · See docs/SUPABASE_SETUP.md",
       signIn: "Sign in",
+      signOut: "Sign out",
       createAccount: "Create account",
       appearance: "Appearance",
       themeDark: "Dark",
@@ -255,9 +277,9 @@ export const dictionaries: Record<Locale, Dictionary> = {
       scrollToBottom: "Scroll to bottom",
       emptyThread: "Send a message below to begin this conversation.",
       dismissBanner: "Dismiss notice",
-      phase2BackendNoticeTitle: "AI engine & cloud sync connect in Phases 3–4",
+      phase2BackendNoticeTitle: "Gemini AI streaming connects in Phase 4",
       phase2BackendNoticeDesc:
-        "Your message and attachments are stored in the typed workspace state. Supabase Auth/DB (Phase 3) and server-side Google Gemini streaming (Phase 4) will power live responses.",
+        "Your conversation is validated and synced when signed in. Server-side Google Gemini streaming responses connect in Phase 4.",
     },
     composer: {
       placeholder: "Ask NEXA AI anything…",
@@ -309,26 +331,49 @@ export const dictionaries: Record<Locale, Dictionary> = {
       clearWorkspaceLabel: "Clear local conversations",
       clearWorkspaceHint: "Remove all in-memory conversations from this browser session.",
       clearWorkspaceAction: "Clear conversations",
-      workspaceClearedToast: "Local conversations cleared",
+      workspaceClearedToast: "Conversations cleared",
       settingsSavedToast: "Preference updated",
       backToChat: "Back to chat",
+      systemInstructionLabel: "Custom system instruction",
+      systemInstructionHint:
+        "Optional persistent guidance applied to your assistant conversations.",
+      systemInstructionPlaceholder:
+        "e.g. Respond concisely with production-grade TypeScript examples…",
+      saveSystemInstruction: "Save instruction",
     },
     auth: {
       signInTitle: "Sign in to NEXA AI",
       signInSubtitle: "Sync your conversations securely across desktop, Android, and iOS.",
       signUpTitle: "Create your NEXA AI account",
       signUpSubtitle: "Your Intelligence. One Interface.",
+      forgotTitle: "Reset your password",
+      forgotSubtitle: "Enter your account email and we'll send a secure recovery link.",
+      resetTitle: "Choose a new password",
+      resetSubtitle: "Enter and confirm a strong password (at least 8 characters).",
       emailLabel: "Email address",
       emailPlaceholder: "you@example.com",
       passwordLabel: "Password",
       passwordPlaceholder: "••••••••••••",
+      confirmPasswordLabel: "Confirm new password",
       fullNameLabel: "Display name",
       fullNamePlaceholder: "Alex Morgan",
       continueButton: "Continue",
+      sendResetLinkButton: "Send recovery link",
+      updatePasswordButton: "Update password",
+      forgotPasswordLink: "Forgot password?",
       noAccountPrompt: "Don't have an account?",
       haveAccountPrompt: "Already have an account?",
-      phase3AuthNotice:
-        "Supabase Auth session verification and database RLS policies are wired in Phase 3. Populate NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY in .env.local.",
+      rememberPasswordPrompt: "Remembered your password?",
+      verificationSentTitle: "Check your inbox",
+      verificationSentDesc:
+        "We sent a confirmation link to your email address. Open it to activate your NEXA AI account.",
+      resetSentTitle: "Recovery email sent",
+      resetSentDesc:
+        "If an account exists for that email, a password reset link is on its way.",
+      callbackErrorBanner:
+        "The authentication link expired or could not be verified. Please request a new one.",
+      unconfiguredAuthNotice:
+        "Supabase credentials are not configured yet. Add NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY in .env.local (see docs/SUPABASE_SETUP.md).",
       returnToWorkspace: "Return to workspace",
     },
   },
@@ -360,8 +405,10 @@ export const dictionaries: Record<Locale, Dictionary> = {
     },
     profile: {
       guestName: "جلسة ضيف",
-      guestStatus: "مساحة محلية · المزامنة السحابية في المرحلة 3",
+      guestStatus: "غير مسجّل الدخول · جلسة محلية",
+      unconfiguredStatus: "وضع الإعداد · راجع docs/SUPABASE_SETUP.md",
       signIn: "تسجيل الدخول",
+      signOut: "تسجيل الخروج",
       createAccount: "إنشاء حساب",
       appearance: "المظهر",
       themeDark: "داكن",
@@ -432,9 +479,9 @@ export const dictionaries: Record<Locale, Dictionary> = {
       scrollToBottom: "الانتقال إلى الأسفل",
       emptyThread: "أرسل رسالة بالأسفل لبدء هذه المحادثة.",
       dismissBanner: "إغلاق التنبيه",
-      phase2BackendNoticeTitle: "ربط محرك الذكاء الاصطناعي والمزامنة في المرحلتين 3–4",
+      phase2BackendNoticeTitle: "ربط بثّ Google Gemini في المرحلة 4",
       phase2BackendNoticeDesc:
-        "تم حفظ رسالتك ومرفقاتك في حالة الواجهة المهيكلة. سيتم تفعيل مصادقة وقاعدة بيانات Supabase (المرحلة 3) وبثّ Google Gemini المباشر (المرحلة 4) تالياً.",
+        "يتم حفظ محادثاتك بأمان عند تسجيل الدخول. سيتم تفعيل البثّ المباشر لإجابات Google Gemini في المرحلة 4.",
     },
     composer: {
       placeholder: "اسأل NEXA AI أي شيء…",
@@ -485,26 +532,49 @@ export const dictionaries: Record<Locale, Dictionary> = {
       clearWorkspaceLabel: "مسح المحادثات المحلية",
       clearWorkspaceHint: "إزالة جميع المحادثات المحفوظة في جلسة المتصفح الحالية.",
       clearWorkspaceAction: "مسح المحادثات",
-      workspaceClearedToast: "تم مسح المحادثات المحلية",
+      workspaceClearedToast: "تم مسح المحادثات",
       settingsSavedToast: "تم تحديث التفضيلات",
       backToChat: "العودة إلى المحادثة",
+      systemInstructionLabel: "تعليمات النظام المخصّصة",
+      systemInstructionHint:
+        "توجيهات اختيارية مستمرة تُطبّق على محادثاتك مع المساعد.",
+      systemInstructionPlaceholder:
+        "مثال: أجب بإيجاز مع أمثلة برمجية دقيقة بلغة TypeScript…",
+      saveSystemInstruction: "حفظ التعليمات",
     },
     auth: {
       signInTitle: "تسجيل الدخول إلى NEXA AI",
       signInSubtitle: "زامن محادثاتك بأمان عبر الحاسوب وأجهزة Android و iOS.",
       signUpTitle: "إنشاء حساب NEXA AI",
       signUpSubtitle: "ذكاؤك الكامل. في واجهة واحدة.",
+      forgotTitle: "استعادة كلمة المرور",
+      forgotSubtitle: "أدخل بريدك الإلكتروني وسنرسل إليك رابط استعادة آمن.",
+      resetTitle: "تعيين كلمة مرور جديدة",
+      resetSubtitle: "أدخل كلمة مرور قوية ومطابقة (8 أحرف على الأقل).",
       emailLabel: "البريد الإلكتروني",
       emailPlaceholder: "you@example.com",
       passwordLabel: "كلمة المرور",
       passwordPlaceholder: "••••••••••••",
+      confirmPasswordLabel: "تأكيد كلمة المرور الجديدة",
       fullNameLabel: "الاسم المعروض",
       fullNamePlaceholder: "سارة أحمد",
       continueButton: "متابعة",
+      sendResetLinkButton: "إرسال رابط الاستعادة",
+      updatePasswordButton: "تحديث كلمة المرور",
+      forgotPasswordLink: "نسيت كلمة المرور؟",
       noAccountPrompt: "ليس لديك حساب؟",
       haveAccountPrompt: "لديك حساب بالفعل؟",
-      phase3AuthNotice:
-        "يتم ربط التحقق من جلسات Supabase Auth وسياسات RLS في المرحلة 3 بعد إضافة مفاتيح Supabase في ملف .env.local.",
+      rememberPasswordPrompt: "تذكّرت كلمة المرور؟",
+      verificationSentTitle: "تحقّق من بريدك الإلكتروني",
+      verificationSentDesc:
+        "أرسلنا رابط التفعيل إلى بريدك الإلكتروني. افتح الرابط لتفعيل حسابك في NEXA AI.",
+      resetSentTitle: "تم إرسال رابط الاستعادة",
+      resetSentDesc:
+        "إذا كان هناك حساب مرتبط بهذا البريد، فسيصلك رابط إعادة تعيين كلمة المرور قريباً.",
+      callbackErrorBanner:
+        "انتهت صلاحية رابط المصادقة أو تعذّر التحقق منه. يرجى طلب رابط جديد.",
+      unconfiguredAuthNotice:
+        "لم يتم إعداد مفاتيح Supabase بعد. أضف NEXT_PUBLIC_SUPABASE_URL و NEXT_PUBLIC_SUPABASE_ANON_KEY في ملف .env.local (راجع docs/SUPABASE_SETUP.md).",
       returnToWorkspace: "العودة إلى مساحة العمل",
     },
   },

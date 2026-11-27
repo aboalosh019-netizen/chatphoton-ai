@@ -35,6 +35,7 @@ export function AppSidebar() {
     startNewChat,
     setSettingsOpen,
     userProfile,
+    supabaseConfigured,
   } = useNexaWorkspace();
 
   const tooltipSide = dir === "rtl" ? "left" : "right";
@@ -141,6 +142,7 @@ export function AppSidebar() {
 
             <UserProfileCard
               profile={userProfile}
+              supabaseConfigured={supabaseConfigured}
               collapsed
               onOpenSettings={() => setSettingsOpen(true)}
             />

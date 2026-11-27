@@ -40,6 +40,7 @@ export function SidebarPanel({ mode, onRequestCloseMobile }: SidebarPanelProps) 
     searchQuery,
     setSearchQuery,
     userProfile,
+    supabaseConfigured,
     startNewChat,
     selectConversation,
     renameConversation,
@@ -221,6 +222,7 @@ export function SidebarPanel({ mode, onRequestCloseMobile }: SidebarPanelProps) 
 
         <UserProfileCard
           profile={userProfile}
+          supabaseConfigured={supabaseConfigured}
           onOpenSettings={() => {
             onRequestCloseMobile?.();
             setSettingsOpen(true);

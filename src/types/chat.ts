@@ -84,4 +84,5 @@ export interface WorkspacePreferences {
   readonly defaultModelId: VerifiedModelId;
   readonly centeredWelcomeComposer: boolean;
   readonly enterToSend: boolean;
+  readonly systemInstruction: string;
 }

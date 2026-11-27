@@ -2,6 +2,7 @@
 
 import { Laptop, Moon, Sun, Trash2 } from "lucide-react";
 import { useTheme } from "next-themes";
+import { useState } from "react";
 
 import { useLocale } from "@/components/providers/locale-provider";
 import { Button } from "@/components/ui/button";
@@ -14,6 +15,7 @@ import {
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Textarea } from "@/components/ui/textarea";
 import { AI_MODELS, isAllowedModelId } from "@/config/models";
 import { useNexaWorkspace } from "@/hooks/use-nexa-workspace";
 import { cn } from "@/lib/utils";
@@ -24,10 +26,12 @@ export function SettingsPanel() {
   const {
     preferences,
     updatePreferences,
+    syncAppearanceToDb,
     conversations,
     clearLocalWorkspace,
   } = useNexaWorkspace();
 
+  const [systemDraft, setSystemDraft] = useState(preferences.systemInstruction);
   const currentTheme = theme ?? "dark";
 
   return (
@@ -69,6 +73,42 @@ export function SettingsPanel() {
               ))}
             </SelectContent>
           </Select>
+        </div>
+
+        <div className="border-border space-y-2 border-t pt-4">
+          <div className="space-y-0.5">
+            <label
+              htmlFor="system-instruction-textarea"
+              className="text-sm font-medium text-foreground"
+            >
+              {t.settings.systemInstructionLabel}
+            </label>
+            <p className="text-muted-foreground text-xs">
+              {t.settings.systemInstructionHint}
+            </p>
+          </div>
+          <Textarea
+            id="system-instruction-textarea"
+            value={systemDraft}
+            onChange={(e) => setSystemDraft(e.target.value)}
+            placeholder={t.settings.systemInstructionPlaceholder}
+            maxLength={8000}
+            rows={3}
+            dir="auto"
+          />
+          <div className="flex justify-end">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={systemDraft === preferences.systemInstruction}
+              onClick={() =>
+                updatePreferences({ systemInstruction: systemDraft })
+              }
+            >
+              {t.settings.saveSystemInstruction}
+            </Button>
+          </div>
         </div>
 
         <div className="border-border flex items-center justify-between gap-4 border-t pt-4">
@@ -139,7 +179,10 @@ export function SettingsPanel() {
                 <button
                   key={id}
                   type="button"
-                  onClick={() => setTheme(id)}
+                  onClick={() => {
+                    setTheme(id);
+                    syncAppearanceToDb({ theme: id });
+                  }}
                   className={cn(
                     "border-border flex items-center justify-center gap-2 rounded-xl border px-3 py-2.5 text-xs font-medium transition-colors",
                     active
@@ -177,7 +220,10 @@ export function SettingsPanel() {
                 <button
                   key={id}
                   type="button"
-                  onClick={() => setLocale(id)}
+                  onClick={() => {
+                    setLocale(id);
+                    syncAppearanceToDb({ language: id });
+                  }}
                   className={cn(
                     "border-border flex items-center justify-center rounded-xl border px-3 py-2.5 text-xs font-medium transition-colors",
                     active

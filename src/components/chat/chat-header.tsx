@@ -4,6 +4,7 @@ import {
   Laptop,
   Languages,
   LogIn,
+  LogOut,
   Menu,
   MessageSquarePlus,
   Moon,
@@ -15,12 +16,13 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useTheme } from "next-themes";
-import { useState } from "react";
+import { useState, useTransition } from "react";
 
+import { signOutAction } from "@/app/(auth)/actions";
 import { ModelSelector } from "@/components/chat/model-selector";
 import { useLocale } from "@/components/providers/locale-provider";
 import { RenameConversationDialog } from "@/components/sidebar/conversation-dialogs";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -47,9 +49,28 @@ export function ChatHeader() {
     setMobileSidebarOpen,
     setSettingsOpen,
     userProfile,
+    supabaseConfigured,
+    syncAppearanceToDb,
   } = useNexaWorkspace();
 
   const [renamingOpen, setRenamingOpen] = useState(false);
+  const [isSigningOut, startSignOut] = useTransition();
+
+  const statusLine = userProfile.isAuthenticated
+    ? (userProfile.email ?? "")
+    : supabaseConfigured
+      ? t.profile.guestStatus
+      : t.profile.unconfiguredStatus;
+
+  const initials = userProfile.isAuthenticated
+    ? userProfile.displayName
+        .trim()
+        .split(/\s+/)
+        .slice(0, 2)
+        .map((p) => p[0] ?? "")
+        .join("")
+        .toUpperCase()
+    : "";
 
   return (
     <header className="bg-background/95 border-border pt-safe sticky top-0 z-20 flex h-14 shrink-0 items-center justify-between gap-2 border-b px-3 sm:px-5">
@@ -122,8 +143,14 @@ export function ChatHeader() {
               className="hover:ring-ring/50 rounded-full p-0.5 transition-shadow hover:ring-2 focus-visible:ring-2"
             >
               <Avatar size="default">
-                <AvatarFallback className="bg-primary/15 text-primary">
-                  <User className="size-4" />
+                {userProfile.avatarUrl && (
+                  <AvatarImage
+                    src={userProfile.avatarUrl}
+                    alt={userProfile.displayName}
+                  />
+                )}
+                <AvatarFallback className="bg-primary/15 text-primary text-xs font-semibold">
+                  {initials || <User className="size-4" />}
                 </AvatarFallback>
               </Avatar>
             </button>
@@ -135,7 +162,7 @@ export function ChatHeader() {
                 {userProfile.displayName}
               </p>
               <p className="text-muted-foreground mt-0.5 truncate text-[11px] font-normal">
-                {userProfile.email ?? t.profile.guestStatus}
+                {statusLine}
               </p>
             </DropdownMenuLabel>
 
@@ -146,7 +173,12 @@ export function ChatHeader() {
             </DropdownMenuLabel>
             <DropdownMenuRadioGroup
               value={theme ?? "dark"}
-              onValueChange={setTheme}
+              onValueChange={(next) => {
+                setTheme(next);
+                if (next === "dark" || next === "light" || next === "system") {
+                  syncAppearanceToDb({ theme: next });
+                }
+              }}
             >
               <DropdownMenuRadioItem value="dark">
                 <Moon className="size-3.5" />
@@ -170,7 +202,10 @@ export function ChatHeader() {
             <DropdownMenuRadioGroup
               value={locale}
               onValueChange={(val) => {
-                if (val === "en" || val === "ar") setLocale(val);
+                if (val === "en" || val === "ar") {
+                  setLocale(val);
+                  syncAppearanceToDb({ language: val });
+                }
               }}
             >
               <DropdownMenuRadioItem value="en">
@@ -190,9 +225,19 @@ export function ChatHeader() {
               <span>{t.nav.settings}</span>
             </DropdownMenuItem>
 
-            {!userProfile.isAuthenticated && (
+            <DropdownMenuSeparator />
+
+            {userProfile.isAuthenticated ? (
+              <DropdownMenuItem
+                variant="destructive"
+                disabled={isSigningOut}
+                onSelect={() => startSignOut(() => signOutAction())}
+              >
+                <LogOut className="size-4 rtl:rotate-180" />
+                <span>{t.profile.signOut}</span>
+              </DropdownMenuItem>
+            ) : (
               <>
-                <DropdownMenuSeparator />
                 <DropdownMenuItem asChild>
                   <Link href="/login">
                     <LogIn className="size-4 rtl:rotate-180" />
