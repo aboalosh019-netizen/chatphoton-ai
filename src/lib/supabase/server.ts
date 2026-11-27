@@ -209,7 +209,7 @@ export async function loadWorkspaceBootstrap(): Promise<WorkspaceServerBootstrap
     (typeof user.user_metadata?.display_name === "string" &&
       user.user_metadata.display_name.trim()) ||
     user.email?.split("@")[0] ||
-    "NEXA User";
+    "ChatPhoton User";
 
   const userProfile: UserProfileSummary = {
     displayName: profile?.display_name?.trim() || fallbackName,

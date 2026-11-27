@@ -29,7 +29,20 @@ const plexArabic = IBM_Plex_Sans_Arabic({
   display: "swap",
 });
 
+function resolveMetadataBase(): URL {
+  const configured = process.env.NEXT_PUBLIC_APP_URL?.trim();
+  if (configured) {
+    try {
+      return new URL(configured);
+    } catch {
+      // Fall back to canonical production domain
+    }
+  }
+  return new URL(siteConfig.url);
+}
+
 export const metadata: Metadata = {
+  metadataBase: resolveMetadataBase(),
   title: {
     default: `${siteConfig.name} — ${siteConfig.tagline}`,
     template: `%s · ${siteConfig.name}`,
@@ -40,6 +53,13 @@ export const metadata: Metadata = {
     capable: true,
     title: siteConfig.name,
     statusBarStyle: "black-translucent",
+  },
+  openGraph: {
+    title: `${siteConfig.name} — ${siteConfig.tagline}`,
+    description: siteConfig.description,
+    url: siteConfig.url,
+    siteName: siteConfig.name,
+    type: "website",
   },
   formatDetection: { telephone: false },
 };

@@ -36,10 +36,10 @@ export function NexaLogo({
           strokeLinecap="round"
           strokeLinejoin="round"
         >
-          <path d="M5 19V5l14 14V5" />
+          <path d="M7 19V5h5.5a4 4 0 0 1 0 8H7" />
           <circle
-            cx="19"
-            cy="5"
+            cx="18.5"
+            cy="6.5"
             r="2"
             fill="var(--accent-blue)"
             stroke="none"
@@ -48,7 +48,7 @@ export function NexaLogo({
       </span>
       {showWordmark && (
         <span className={cn("font-semibold tracking-tight text-foreground", textSize)}>
-          NEXA <span className="text-primary">AI</span>
+          ChatPhoton <span className="text-primary">AI</span>
         </span>
       )}
     </span>

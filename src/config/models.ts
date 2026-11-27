@@ -1,5 +1,5 @@
 /**
- * Verified Google Gemini model registry for NEXA AI.
+ * Verified Google Gemini model registry for ChatPhoton AI.
  *
  * Every `id` below is a canonical model identifier verified against the
  * official Google Gemini API documentation (`ai.google.dev/gemini-api/docs/models`)

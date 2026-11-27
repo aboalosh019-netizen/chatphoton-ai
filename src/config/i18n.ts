@@ -279,7 +279,7 @@ export const dictionaries: Record<Locale, Dictionary> = {
     },
     chat: {
       you: "You",
-      assistant: "NEXA AI",
+      assistant: "ChatPhoton AI",
       copyMessage: "Copy message",
       copiedToast: "Copied to clipboard",
       copyCode: "Copy code",
@@ -290,7 +290,7 @@ export const dictionaries: Record<Locale, Dictionary> = {
       scrollToBottom: "Scroll to bottom",
       emptyThread: "Send a message below to begin this conversation.",
       dismissBanner: "Dismiss notice",
-      signInRequiredTitle: "Sign in to chat with NEXA AI",
+      signInRequiredTitle: "Sign in to chat with ChatPhoton AI",
       signInRequiredDesc:
         "Sign in with your account so responses stream securely from the server and sync to your workspace.",
       supabaseSetupTitle: "Supabase setup required (.env.local)",
@@ -308,7 +308,7 @@ export const dictionaries: Record<Locale, Dictionary> = {
         "Failed to fetch persisted history for this conversation. Check your connection and retry.",
     },
     composer: {
-      placeholder: "Ask NEXA AI anything…",
+      placeholder: "Ask ChatPhoton AI anything…",
       send: "Send message",
       stop: "Stop generation",
       attachFile: "Attach image or document",
@@ -338,7 +338,7 @@ export const dictionaries: Record<Locale, Dictionary> = {
     },
     settings: {
       title: "Workspace Settings",
-      description: "Customize your NEXA AI interface, language direction, and model defaults.",
+      description: "Customize your ChatPhoton AI interface, language direction, and model defaults.",
       tabGeneral: "General",
       tabAppearance: "Appearance & Language",
       tabData: "Workspace",
@@ -368,9 +368,9 @@ export const dictionaries: Record<Locale, Dictionary> = {
       saveSystemInstruction: "Save instruction",
     },
     auth: {
-      signInTitle: "Sign in to NEXA AI",
+      signInTitle: "Sign in to ChatPhoton AI",
       signInSubtitle: "Sync your conversations securely across desktop, Android, and iOS.",
-      signUpTitle: "Create your NEXA AI account",
+      signUpTitle: "Create your ChatPhoton AI account",
       signUpSubtitle: "Your Intelligence. One Interface.",
       forgotTitle: "Reset your password",
       forgotSubtitle: "Enter your account email and we'll send a secure recovery link.",
@@ -392,7 +392,7 @@ export const dictionaries: Record<Locale, Dictionary> = {
       rememberPasswordPrompt: "Remembered your password?",
       verificationSentTitle: "Check your inbox",
       verificationSentDesc:
-        "We sent a confirmation link to your email address. Open it to activate your NEXA AI account.",
+        "We sent a confirmation link to your email address. Open it to activate your ChatPhoton AI account.",
       resetSentTitle: "Recovery email sent",
       resetSentDesc:
         "If an account exists for that email, a password reset link is on its way.",
@@ -496,7 +496,7 @@ export const dictionaries: Record<Locale, Dictionary> = {
     },
     chat: {
       you: "أنت",
-      assistant: "NEXA AI",
+      assistant: "ChatPhoton AI",
       copyMessage: "نسخ الرسالة",
       copiedToast: "تم النسخ إلى الحافظة",
       copyCode: "نسخ الشيفرة",
@@ -507,7 +507,7 @@ export const dictionaries: Record<Locale, Dictionary> = {
       scrollToBottom: "الانتقال إلى الأسفل",
       emptyThread: "أرسل رسالة بالأسفل لبدء هذه المحادثة.",
       dismissBanner: "إغلاق التنبيه",
-      signInRequiredTitle: "سجّل الدخول للتحدث مع NEXA AI",
+      signInRequiredTitle: "سجّل الدخول للتحدث مع ChatPhoton AI",
       signInRequiredDesc:
         "سجّل الدخول بحسابك لبثّ الإجابات بأمان من الخادم ومزامنة محادثاتك في مساحة العمل.",
       supabaseSetupTitle: "يلزم إعداد Supabase (.env.local)",
@@ -525,7 +525,7 @@ export const dictionaries: Record<Locale, Dictionary> = {
         "حدث خطأ أثناء جلب سجل المحادثة من الخادم. تحقّق من اتصالك ثم أعد المحاولة.",
     },
     composer: {
-      placeholder: "اسأل NEXA AI أي شيء…",
+      placeholder: "اسأل ChatPhoton AI أي شيء…",
       send: "إرسال الرسالة",
       stop: "إيقاف التوليد",
       attachFile: "إرفاق صورة أو مستند",
@@ -554,7 +554,7 @@ export const dictionaries: Record<Locale, Dictionary> = {
     },
     settings: {
       title: "إعدادات مساحة العمل",
-      description: "خصّص واجهة NEXA AI واتجاه اللغة والنموذج الافتراضي.",
+      description: "خصّص واجهة ChatPhoton AI واتجاه اللغة والنموذج الافتراضي.",
       tabGeneral: "عام",
       tabAppearance: "المظهر واللغة",
       tabData: "البيانات",
@@ -584,9 +584,9 @@ export const dictionaries: Record<Locale, Dictionary> = {
       saveSystemInstruction: "حفظ التعليمات",
     },
     auth: {
-      signInTitle: "تسجيل الدخول إلى NEXA AI",
+      signInTitle: "تسجيل الدخول إلى ChatPhoton AI",
       signInSubtitle: "زامن محادثاتك بأمان عبر الحاسوب وأجهزة Android و iOS.",
-      signUpTitle: "إنشاء حساب NEXA AI",
+      signUpTitle: "إنشاء حساب ChatPhoton AI",
       signUpSubtitle: "ذكاؤك الكامل. في واجهة واحدة.",
       forgotTitle: "استعادة كلمة المرور",
       forgotSubtitle: "أدخل بريدك الإلكتروني وسنرسل إليك رابط استعادة آمن.",
@@ -608,7 +608,7 @@ export const dictionaries: Record<Locale, Dictionary> = {
       rememberPasswordPrompt: "تذكّرت كلمة المرور؟",
       verificationSentTitle: "تحقّق من بريدك الإلكتروني",
       verificationSentDesc:
-        "أرسلنا رابط التفعيل إلى بريدك الإلكتروني. افتح الرابط لتفعيل حسابك في NEXA AI.",
+        "أرسلنا رابط التفعيل إلى بريدك الإلكتروني. افتح الرابط لتفعيل حسابك في ChatPhoton AI.",
       resetSentTitle: "تم إرسال رابط الاستعادة",
       resetSentDesc:
         "إذا كان هناك حساب مرتبط بهذا البريد، فسيصلك رابط إعادة تعيين كلمة المرور قريباً.",

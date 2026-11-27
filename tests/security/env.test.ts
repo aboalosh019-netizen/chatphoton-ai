@@ -43,14 +43,14 @@ describe("parseEnv", () => {
     const env = parseEnv({
       NEXT_PUBLIC_SUPABASE_URL: "https://abc.supabase.co",
       NEXT_PUBLIC_SUPABASE_ANON_KEY: "anon",
-      NEXT_PUBLIC_APP_URL: "https://nexa.example.com",
+      NEXT_PUBLIC_APP_URL: "https://chatphoton.ai",
       SUPABASE_SERVICE_ROLE_KEY: "service",
       GEMINI_API_KEY: "gemini",
     });
     expect(env).toEqual({
       NEXT_PUBLIC_SUPABASE_URL: "https://abc.supabase.co",
       NEXT_PUBLIC_SUPABASE_ANON_KEY: "anon",
-      NEXT_PUBLIC_APP_URL: "https://nexa.example.com",
+      NEXT_PUBLIC_APP_URL: "https://chatphoton.ai",
       SUPABASE_SERVICE_ROLE_KEY: "service",
       GEMINI_API_KEY: "gemini",
     });

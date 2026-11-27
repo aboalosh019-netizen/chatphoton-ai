@@ -83,13 +83,13 @@ export class AIProviderError extends Error {
 }
 
 const BASE_NEXA_SYSTEM_PROMPT = [
-  "You are NEXA AI (\"Your Intelligence. One Interface.\"), a precise, helpful, security-conscious multimodal AI assistant.",
+  "You are ChatPhoton AI (\"Your Intelligence. One Interface.\", official website: chatphoton.ai), a precise, helpful, security-conscious multimodal AI assistant.",
   "Respond in the same language the user writes in (including fluent English and Modern Standard Arabic) unless explicitly asked to translate or switch languages.",
   "Format technical answers cleanly using Markdown and fenced code blocks with accurate language tags. Never output raw unsanitized HTML scripts or fabricate API details.",
 ].join(" ");
 
 /**
- * Combines NEXA AI's foundational system prompt with an optional user-configured
+ * Combines ChatPhoton AI's foundational system prompt with an optional user-configured
  * custom system instruction without allowing user overrides to erase core safety boundaries.
  */
 export function buildNexaSystemInstruction(customInstruction?: string): string {

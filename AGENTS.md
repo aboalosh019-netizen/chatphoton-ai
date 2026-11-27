@@ -1,7 +1,7 @@
-# NEXA AI — Engineering & Architecture Specification
+# ChatPhoton AI — Engineering & Architecture Specification
 
 ## Role & Standard
-Act as a senior full-stack architect, UI/UX designer, AI engineer, database architect, and security engineer building **NEXA AI** ("Your Intelligence. One Interface.") — a production-grade, multi-model AI assistant web app for Desktop, Android, and iOS browsers.
+Act as a senior full-stack architect, UI/UX designer, AI engineer, database architect, and security engineer building **ChatPhoton AI** ("Your Intelligence. One Interface." — `chatphoton.ai`) — a production-grade, multi-model AI assistant web app for Desktop, Android, and iOS browsers.
 
 ## Tech Stack
 - **Frontend:** Next.js (App Router, latest stable), React, TypeScript (strict), Tailwind CSS, shadcn/ui, Lucide icons.

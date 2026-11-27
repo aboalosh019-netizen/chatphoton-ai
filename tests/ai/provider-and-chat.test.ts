@@ -218,7 +218,7 @@ describe("OpenAI-compatible SSRF validation & SSE streaming", () => {
     const encoder = new TextEncoder();
     const ssePayload = [
       'data: {"choices":[{"delta":{"role":"assistant","content":"Hello "}}]}\n\n',
-      'data: {"choices":[{"delta":{"content":"NEXA!"},"finish_reason":"stop"}]}\n\n',
+      'data: {"choices":[{"delta":{"content":"ChatPhoton!"},"finish_reason":"stop"}]}\n\n',
       "data: [DONE]\n\n",
     ];
 
@@ -250,7 +250,7 @@ describe("OpenAI-compatible SSRF validation & SSE streaming", () => {
 
     expect(events).toEqual([
       { type: "delta", text: "Hello " },
-      { type: "delta", text: "NEXA!" },
+      { type: "delta", text: "ChatPhoton!" },
       { type: "done", finishReason: "stop" },
     ]);
   });
@@ -394,7 +394,7 @@ describe("Chat SSE encoding, multibyte parsing, & rate limiting", () => {
         model: DEFAULT_MODEL_ID,
       },
       { type: "delta", text: "مرحباً بك في " },
-      { type: "delta", text: "NEXA AI!" },
+      { type: "delta", text: "ChatPhoton AI!" },
       {
         type: "done",
         assistantMessageId: "33333333-3333-4333-8333-333333333333",

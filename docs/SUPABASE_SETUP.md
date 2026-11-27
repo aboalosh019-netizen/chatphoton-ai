@@ -1,6 +1,6 @@
-# NEXA AI — Supabase Setup & SQL Migration Guide
+# ChatPhoton AI — Supabase Setup & SQL Migration Guide
 
-This guide walks through connecting **NEXA AI** to a hosted **Supabase** PostgreSQL + Auth project while enforcing Row Level Security (RLS) and server-side session verification.
+This guide walks through connecting **ChatPhoton AI** to a hosted **Supabase** PostgreSQL + Auth project while enforcing Row Level Security (RLS) and server-side session verification.
 
 ---
 
@@ -43,14 +43,14 @@ In the Supabase Dashboard, go to **Authentication → URL Configuration**:
 
 1. **Site URL:**
    - Local development: `http://localhost:3000`
-   - Production (Vercel): `https://<your-production-domain>`
+   - Production (Vercel): `https://chatphoton.ai`
 2. **Redirect URLs** — add all URLs below:
    - `http://localhost:3000/auth/callback`
    - `http://localhost:3000/auth/callback**`
    - `http://localhost:3000/reset-password`
-   - `https://<your-production-domain>/auth/callback`
-   - `https://<your-production-domain>/auth/callback**`
-   - `https://<your-production-domain>/reset-password`
+   - `https://chatphoton.ai/auth/callback`
+   - `https://chatphoton.ai/auth/callback**`
+   - `https://chatphoton.ai/reset-password`
 3. Under **Authentication → Providers → Email**:
    - Keep **Enable Email provider** turned ON.
    - For instant local testing without SMTP, you can optionally toggle **Confirm email** OFF in development, or inspect confirmation links in **Authentication → Users** / Supabase Inbucket.

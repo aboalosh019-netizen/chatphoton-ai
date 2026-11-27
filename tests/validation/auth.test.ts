@@ -123,7 +123,7 @@ describe("conversation & preference validation (anti-spoofing)", () => {
     expect(
       appendMessageSchema.safeParse({
         role: "user",
-        content: "Hello NEXA",
+        content: "Hello ChatPhoton",
       }).success,
     ).toBe(true);
   });

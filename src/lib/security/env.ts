@@ -3,7 +3,7 @@ import "server-only";
 import { z } from "zod";
 
 /**
- * Server-side environment validation for NEXA AI.
+ * Server-side environment validation for ChatPhoton AI.
  *
  * Design goals:
  *  - Importing this module never throws, so `next build` succeeds even when
