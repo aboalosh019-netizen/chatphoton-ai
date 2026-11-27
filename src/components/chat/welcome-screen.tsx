@@ -1,0 +1,128 @@
+"use client";
+
+import { ArrowUpRight, PanelBottom, Rows2 } from "lucide-react";
+import { useSyncExternalStore } from "react";
+
+import { ChatComposer } from "@/components/chat/chat-composer";
+import { useLocale } from "@/components/providers/locale-provider";
+import { NexaLogo } from "@/components/sidebar/nexa-logo";
+import { useNexaWorkspace } from "@/hooks/use-nexa-workspace";
+
+function subscribeNoop(): () => void {
+  return () => {};
+}
+
+function getClientDayPeriod(): "morning" | "afternoon" | "evening" {
+  if (typeof window === "undefined") return "morning";
+  const hour = new Date().getHours();
+  if (hour < 12) return "morning";
+  if (hour < 18) return "afternoon";
+  return "evening";
+}
+
+function getServerDayPeriod(): "morning" | "afternoon" | "evening" {
+  return "morning";
+}
+
+export function WelcomeScreen() {
+  const { t } = useLocale();
+  const { preferences, updatePreferences, applySuggestedPrompt } =
+    useNexaWorkspace();
+
+  const period = useSyncExternalStore(
+    subscribeNoop,
+    getClientDayPeriod,
+    getServerDayPeriod,
+  );
+
+  const greeting =
+    period === "morning"
+      ? t.welcome.greetingMorning
+      : period === "afternoon"
+        ? t.welcome.greetingAfternoon
+        : t.welcome.greetingEvening;
+
+  return (
+    <div className="flex flex-1 flex-col items-center justify-center px-4 py-8 sm:px-6">
+      <div className="flex w-full max-w-3xl flex-col items-center gap-7">
+        {/* Brand + Personalized Greeting + Tagline */}
+        <div className="flex flex-col items-center gap-3 text-center">
+          <NexaLogo showWordmark={false} size="lg" />
+
+          <div className="space-y-1.5">
+            <p className="text-accent-blue text-xs font-medium tracking-wide uppercase">
+              {greeting}
+            </p>
+            <h1 className="text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
+              {t.welcome.tagline}
+            </h1>
+            <p className="text-muted-foreground max-w-lg text-sm leading-relaxed">
+              {t.welcome.subtitle}
+            </p>
+          </div>
+
+          {/* Centered vs Bottom composer layout toggle */}
+          <button
+            type="button"
+            onClick={() =>
+              updatePreferences({
+                centeredWelcomeComposer: !preferences.centeredWelcomeComposer,
+              })
+            }
+            className="bg-muted/60 hover:bg-muted text-muted-foreground hover:text-foreground border-border mt-1 inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] transition-colors"
+          >
+            {preferences.centeredWelcomeComposer ? (
+              <>
+                <PanelBottom className="size-3" />
+                <span>{t.welcome.dockedComposerLabel}</span>
+              </>
+            ) : (
+              <>
+                <Rows2 className="size-3" />
+                <span>{t.welcome.centeredComposerLabel}</span>
+              </>
+            )}
+          </button>
+        </div>
+
+        {/* Centered composer option */}
+        {preferences.centeredWelcomeComposer && (
+          <ChatComposer layoutMode="centered" />
+        )}
+
+        {/* Clickable suggested prompt cards */}
+        <section
+          aria-label={t.welcome.promptsHeading}
+          className="w-full space-y-2.5"
+        >
+          <h2 className="text-muted-foreground px-1 text-xs font-medium">
+            {t.welcome.promptsHeading}
+          </h2>
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+            {t.welcome.suggestedPrompts.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => applySuggestedPrompt(item.prompt)}
+                className="bg-card hover:bg-accent/50 border-border group flex flex-col justify-between gap-2 rounded-xl border p-3.5 text-start transition-colors"
+              >
+                <div className="flex w-full items-center justify-between gap-2">
+                  <span className="text-primary text-[11px] font-medium">
+                    {item.category}
+                  </span>
+                  <ArrowUpRight className="text-muted-foreground group-hover:text-foreground size-3.5 shrink-0 transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5 rtl:-scale-x-100" />
+                </div>
+                <p className="text-xs font-medium text-foreground">
+                  {item.title}
+                </p>
+                <p className="text-muted-foreground line-clamp-2 text-xs leading-relaxed">
+                  {item.prompt}
+                </p>
+              </button>
+            ))}
+          </div>
+        </section>
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,221 @@
+"use client";
+
+import {
+  Laptop,
+  Languages,
+  LogIn,
+  Menu,
+  MessageSquarePlus,
+  Moon,
+  Pencil,
+  Settings,
+  Sun,
+  User,
+  UserPlus,
+} from "lucide-react";
+import Link from "next/link";
+import { useTheme } from "next-themes";
+import { useState } from "react";
+
+import { ModelSelector } from "@/components/chat/model-selector";
+import { useLocale } from "@/components/providers/locale-provider";
+import { RenameConversationDialog } from "@/components/sidebar/conversation-dialogs";
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { siteConfig } from "@/config/site";
+import { useNexaWorkspace } from "@/hooks/use-nexa-workspace";
+
+export function ChatHeader() {
+  const { locale, setLocale, t } = useLocale();
+  const { theme, setTheme } = useTheme();
+  const {
+    activeConversation,
+    selectedModelId,
+    setSelectedModelId,
+    startNewChat,
+    renameConversation,
+    setMobileSidebarOpen,
+    setSettingsOpen,
+    userProfile,
+  } = useNexaWorkspace();
+
+  const [renamingOpen, setRenamingOpen] = useState(false);
+
+  return (
+    <header className="bg-background/95 border-border pt-safe sticky top-0 z-20 flex h-14 shrink-0 items-center justify-between gap-2 border-b px-3 sm:px-5">
+      {/* Start cluster: mobile menu trigger + conversation title */}
+      <div className="flex min-w-0 flex-1 items-center gap-2">
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          onClick={() => setMobileSidebarOpen(true)}
+          aria-label={t.nav.openMenu}
+          className="size-9 shrink-0 md:hidden"
+        >
+          <Menu className="size-5" />
+        </Button>
+
+        {activeConversation ? (
+          <button
+            type="button"
+            onClick={() => setRenamingOpen(true)}
+            title={t.nav.rename}
+            className="hover:bg-muted/70 group inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-lg px-2 py-1 text-start transition-colors"
+          >
+            <span
+              dir="auto"
+              className="truncate text-sm font-medium text-foreground"
+            >
+              {activeConversation.title}
+            </span>
+            <Pencil className="text-muted-foreground size-3 shrink-0 opacity-0 transition-opacity group-hover:opacity-100" />
+          </button>
+        ) : (
+          <div className="flex min-w-0 items-center gap-2 px-1">
+            <span className="truncate text-sm font-medium text-foreground">
+              {siteConfig.name}
+            </span>
+            <span className="text-muted-foreground hidden text-xs lg:inline">
+              · {t.nav.untitledChat}
+            </span>
+          </div>
+        )}
+      </div>
+
+      {/* End cluster: model selector, new chat, user menu */}
+      <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+        <ModelSelector
+          value={selectedModelId}
+          onChange={setSelectedModelId}
+          variant="header"
+          align="end"
+        />
+
+        <Button
+          type="button"
+          variant="outline"
+          size="icon"
+          onClick={startNewChat}
+          aria-label={t.nav.newChat}
+          title={`${t.nav.newChat} (⌘K)`}
+          className="size-8"
+        >
+          <MessageSquarePlus className="size-4" />
+        </Button>
+
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button
+              type="button"
+              aria-label={userProfile.displayName}
+              className="hover:ring-ring/50 rounded-full p-0.5 transition-shadow hover:ring-2 focus-visible:ring-2"
+            >
+              <Avatar size="default">
+                <AvatarFallback className="bg-primary/15 text-primary">
+                  <User className="size-4" />
+                </AvatarFallback>
+              </Avatar>
+            </button>
+          </DropdownMenuTrigger>
+
+          <DropdownMenuContent align="end" className="w-60 p-1.5">
+            <DropdownMenuLabel className="px-2 py-1.5">
+              <p className="truncate text-xs font-semibold text-foreground">
+                {userProfile.displayName}
+              </p>
+              <p className="text-muted-foreground mt-0.5 truncate text-[11px] font-normal">
+                {userProfile.email ?? t.profile.guestStatus}
+              </p>
+            </DropdownMenuLabel>
+
+            <DropdownMenuSeparator />
+
+            <DropdownMenuLabel className="text-[11px]">
+              {t.profile.appearance}
+            </DropdownMenuLabel>
+            <DropdownMenuRadioGroup
+              value={theme ?? "dark"}
+              onValueChange={setTheme}
+            >
+              <DropdownMenuRadioItem value="dark">
+                <Moon className="size-3.5" />
+                <span>{t.profile.themeDark}</span>
+              </DropdownMenuRadioItem>
+              <DropdownMenuRadioItem value="light">
+                <Sun className="size-3.5" />
+                <span>{t.profile.themeLight}</span>
+              </DropdownMenuRadioItem>
+              <DropdownMenuRadioItem value="system">
+                <Laptop className="size-3.5" />
+                <span>{t.profile.themeSystem}</span>
+              </DropdownMenuRadioItem>
+            </DropdownMenuRadioGroup>
+
+            <DropdownMenuSeparator />
+
+            <DropdownMenuLabel className="text-[11px]">
+              {t.profile.language}
+            </DropdownMenuLabel>
+            <DropdownMenuRadioGroup
+              value={locale}
+              onValueChange={(val) => {
+                if (val === "en" || val === "ar") setLocale(val);
+              }}
+            >
+              <DropdownMenuRadioItem value="en">
+                <Languages className="size-3.5" />
+                <span>English (LTR)</span>
+              </DropdownMenuRadioItem>
+              <DropdownMenuRadioItem value="ar">
+                <Languages className="size-3.5" />
+                <span>العربية (RTL)</span>
+              </DropdownMenuRadioItem>
+            </DropdownMenuRadioGroup>
+
+            <DropdownMenuSeparator />
+
+            <DropdownMenuItem onSelect={() => setSettingsOpen(true)}>
+              <Settings className="size-4" />
+              <span>{t.nav.settings}</span>
+            </DropdownMenuItem>
+
+            {!userProfile.isAuthenticated && (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem asChild>
+                  <Link href="/login">
+                    <LogIn className="size-4 rtl:rotate-180" />
+                    <span>{t.profile.signIn}</span>
+                  </Link>
+                </DropdownMenuItem>
+                <DropdownMenuItem asChild>
+                  <Link href="/signup">
+                    <UserPlus className="size-4" />
+                    <span>{t.profile.createAccount}</span>
+                  </Link>
+                </DropdownMenuItem>
+              </>
+            )}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
+
+      <RenameConversationDialog
+        conversation={renamingOpen ? activeConversation : null}
+        onClose={() => setRenamingOpen(false)}
+        onRename={renameConversation}
+      />
+    </header>
+  );
+}

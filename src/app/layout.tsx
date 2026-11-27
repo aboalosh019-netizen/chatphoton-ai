@@ -2,8 +2,8 @@ import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono, IBM_Plex_Sans_Arabic } from "next/font/google";
 import type { ReactNode } from "react";
 
+import { LocaleProvider } from "@/components/providers/locale-provider";
 import { ThemeProvider } from "@/components/providers/theme-provider";
-import { DirectionProvider } from "@/components/ui/direction";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { siteConfig } from "@/config/site";
@@ -36,7 +36,11 @@ export const metadata: Metadata = {
   },
   description: siteConfig.description,
   applicationName: siteConfig.name,
-  appleWebApp: { capable: true, title: siteConfig.name, statusBarStyle: "black-translucent" },
+  appleWebApp: {
+    capable: true,
+    title: siteConfig.name,
+    statusBarStyle: "black-translucent",
+  },
   formatDetection: { telephone: false },
 };
 
@@ -63,12 +67,12 @@ export default function RootLayout({
     >
       <body className="flex min-h-dvh flex-col">
         <ThemeProvider>
-          <DirectionProvider dir="ltr">
+          <LocaleProvider>
             <TooltipProvider delayDuration={300}>
               {children}
               <Toaster position="top-center" />
             </TooltipProvider>
-          </DirectionProvider>
+          </LocaleProvider>
         </ThemeProvider>
       </body>
     </html>
