@@ -21,6 +21,7 @@ import {
   type AuthActionState,
 } from "@/app/(auth)/actions";
 import { useLocale } from "@/components/providers/locale-provider";
+import { LegalFooterLinks } from "@/components/settings/legal-document-view";
 import { NexaLogo } from "@/components/sidebar/nexa-logo";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -364,6 +365,8 @@ function AuthCardInner({ mode }: { readonly mode: AuthMode }) {
           )}
         </p>
       </div>
+
+      <LegalFooterLinks />
     </div>
   );
 }

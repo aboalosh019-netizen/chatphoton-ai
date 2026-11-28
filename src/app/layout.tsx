@@ -6,7 +6,7 @@ import { LocaleProvider } from "@/components/providers/locale-provider";
 import { ThemeProvider } from "@/components/providers/theme-provider";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { siteConfig } from "@/config/site";
+import { resolveAppBaseUrl, siteConfig } from "@/config/site";
 
 import "./globals.css";
 
@@ -29,26 +29,29 @@ const plexArabic = IBM_Plex_Sans_Arabic({
   display: "swap",
 });
 
-function resolveMetadataBase(): URL {
-  const configured = process.env.NEXT_PUBLIC_APP_URL?.trim();
-  if (configured) {
-    try {
-      return new URL(configured);
-    } catch {
-      // Fall back to canonical production domain
-    }
-  }
-  return new URL(siteConfig.url);
-}
+const resolvedAppOrigin = resolveAppBaseUrl();
 
 export const metadata: Metadata = {
-  metadataBase: resolveMetadataBase(),
+  metadataBase: new URL(resolvedAppOrigin),
   title: {
     default: `${siteConfig.name} — ${siteConfig.tagline}`,
-    template: `%s · ${siteConfig.name}`,
+    template: `%s | ${siteConfig.name}`,
   },
   description: siteConfig.description,
   applicationName: siteConfig.name,
+  manifest: "/manifest.webmanifest",
+  keywords: [
+    "ChatPhoton AI",
+    "multi-model AI assistant",
+    "Google Gemini",
+    "Qwen",
+    "Dolphin 12B",
+    "Arabic AI chat",
+    "multimodal AI",
+  ],
+  alternates: {
+    canonical: "/",
+  },
   appleWebApp: {
     capable: true,
     title: siteConfig.name,
@@ -57,9 +60,16 @@ export const metadata: Metadata = {
   openGraph: {
     title: `${siteConfig.name} — ${siteConfig.tagline}`,
     description: siteConfig.description,
-    url: siteConfig.url,
+    url: resolvedAppOrigin,
     siteName: siteConfig.name,
+    locale: "en_US",
+    alternateLocale: ["ar_SA"],
     type: "website",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: `${siteConfig.name} — ${siteConfig.tagline}`,
+    description: siteConfig.description,
   },
   formatDetection: { telephone: false },
 };
@@ -70,8 +80,11 @@ export const viewport: Viewport = {
   viewportFit: "cover",
   colorScheme: "dark light",
   themeColor: [
-    { media: "(prefers-color-scheme: dark)", color: "#121216" },
-    { media: "(prefers-color-scheme: light)", color: "#fcfcfd" },
+    { media: "(prefers-color-scheme: dark)", color: siteConfig.themeColorDark },
+    {
+      media: "(prefers-color-scheme: light)",
+      color: siteConfig.themeColorLight,
+    },
   ],
 };
 

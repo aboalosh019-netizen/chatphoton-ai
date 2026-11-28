@@ -13,6 +13,7 @@ import Link from "next/link";
 
 import { ChatHeader } from "@/components/chat/chat-header";
 import { useLocale } from "@/components/providers/locale-provider";
+import { LegalFooterLinks } from "@/components/settings/legal-document-view";
 import {
   PlanBadge,
   RedeemCodeForm,
@@ -233,6 +234,8 @@ export function PricingView() {
               ))}
             </div>
           </section>
+
+          <LegalFooterLinks className="pt-2" />
         </div>
       </div>
     </div>

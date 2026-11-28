@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <radialGradient id="photonGlow" cx="76%" cy="26%" r="36%">
+      <stop offset="0%" stop-color="#56B4FF" stop-opacity="0.55" />
+      <stop offset="100%" stop-color="#56B4FF" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="surfaceStroke" x1="64" y1="48" x2="448" y2="464" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#9E73FF" stop-opacity="0.5" />
+      <stop offset="100%" stop-color="#56B4FF" stop-opacity="0.22" />
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="116" fill="#121216" />
+  <rect x="18" y="18" width="476" height="476" rx="98" fill="#181820" stroke="url(#surfaceStroke)" stroke-width="6" />
+  <circle cx="382" cy="142" r="118" fill="url(#photonGlow)" />
+  <path
+    d="M164 388V132H268C314.392 132 352 169.608 352 216C352 262.392 314.392 300 268 300H164"
+    stroke="#A67CFF"
+    stroke-width="44"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+  <circle cx="382" cy="142" r="36" fill="#56B4FF" />
+</svg>

@@ -5,6 +5,7 @@ import { useTheme } from "next-themes";
 import { useState } from "react";
 
 import { useLocale } from "@/components/providers/locale-provider";
+import { LegalFooterLinks } from "@/components/settings/legal-document-view";
 import { SettingsUsageSummaryCard } from "@/components/settings/usage-meter-card";
 import { Button } from "@/components/ui/button";
 import {
@@ -269,6 +270,11 @@ export function SettingsPanel() {
             <span>{t.settings.clearWorkspaceAction}</span>
           </Button>
         </div>
+
+        <LegalFooterLinks
+          onNavigate={() => setSettingsOpen(false)}
+          className="border-border justify-start border-t pt-4"
+        />
       </TabsContent>
     </Tabs>
   );

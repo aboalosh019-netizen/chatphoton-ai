@@ -6,7 +6,36 @@ import type { Database } from "@/lib/supabase/database.types";
 
 const GUEST_ONLY_PATHS = new Set(["/login", "/signup", "/forgot-password"]);
 
-function copyCookiesAndHeaders(source: NextResponse, target: NextResponse): NextResponse {
+/**
+ * Public legal, PWA, SEO, and OpenGraph routes that must remain accessible to
+ * both unauthenticated visitors, signed-in users, and social/search crawlers.
+ */
+const PUBLIC_ACCESS_PATHS = new Set([
+  "/privacy",
+  "/terms",
+  "/manifest.webmanifest",
+  "/robots.txt",
+  "/sitemap.xml",
+  "/opengraph-image",
+  "/twitter-image",
+  "/apple-icon",
+  "/icon",
+  "/icon.svg",
+]);
+
+function isPublicMetadataOrLegalPath(pathname: string): boolean {
+  if (PUBLIC_ACCESS_PATHS.has(pathname)) return true;
+  return (
+    pathname.startsWith("/opengraph-image") ||
+    pathname.startsWith("/apple-icon") ||
+    pathname.startsWith("/icon")
+  );
+}
+
+function copyCookiesAndHeaders(
+  source: NextResponse,
+  target: NextResponse,
+): NextResponse {
   for (const cookie of source.cookies.getAll()) {
     target.cookies.set(cookie);
   }
@@ -25,6 +54,12 @@ function copyCookiesAndHeaders(source: NextResponse, target: NextResponse): Next
 export async function updateSessionAndGuardRoutes(
   request: NextRequest,
 ): Promise<NextResponse> {
+  const { pathname, search } = request.nextUrl;
+
+  if (isPublicMetadataOrLegalPath(pathname)) {
+    return NextResponse.next({ request });
+  }
+
   const config = getSupabasePublicConfig();
   if (!config) {
     return NextResponse.next({ request });
@@ -55,8 +90,6 @@ export async function updateSessionAndGuardRoutes(
   const {
     data: { user },
   } = await supabase.auth.getUser();
-
-  const { pathname, search } = request.nextUrl;
 
   // API endpoints return structured JSON 401s via `requireApiAuth()`, and
   // `/auth/callback` completes OAuth / email verification exchanges itself.
