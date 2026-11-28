@@ -23,7 +23,7 @@ export interface AuthActionState {
   readonly missingKeys?: readonly string[];
 }
 
-export const INITIAL_AUTH_STATE: AuthActionState = { status: "idle" };
+
 
 function unconfiguredState(): AuthActionState {
   return {

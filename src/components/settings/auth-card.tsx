@@ -14,7 +14,6 @@ import { Suspense, useActionState } from "react";
 
 import {
   forgotPasswordAction,
-  INITIAL_AUTH_STATE,
   loginAction,
   resetPasswordAction,
   signUpAction,
@@ -145,7 +144,7 @@ function AuthCardInner({ mode }: { readonly mode: AuthMode }) {
 
   const [state, formAction, isPending] = useActionState(
     selectAction(mode),
-    INITIAL_AUTH_STATE,
+    { status: "idle" as const },
   );
 
   const title =
