@@ -41,12 +41,16 @@ const publicSchema = z.object({
   ),
 });
 
-/** Server-only secrets. Never prefix these with NEXT_PUBLIC_. */
+/** Server-only secrets and cloud model routing config. Never prefix with NEXT_PUBLIC_. */
 const serverSchema = z.object({
   SUPABASE_SERVICE_ROLE_KEY: optional(nonEmpty),
   GEMINI_API_KEY: optional(nonEmpty),
   OPENAI_COMPAT_BASE_URL: optional(httpUrl),
   OPENAI_COMPAT_API_KEY: optional(nonEmpty),
+  CLOUD_MODEL_QWEN_3B: optional(nonEmpty),
+  CLOUD_MODEL_QWEN_3B_UNCENSORED: optional(nonEmpty),
+  CLOUD_MODEL_DOLPHIN_12B: optional(nonEmpty),
+  ADMIN_EMAILS: optional(nonEmpty),
 });
 
 const envSchema = publicSchema.extend(serverSchema.shape);
@@ -97,6 +101,10 @@ function readRawEnv(): RawEnv {
     GEMINI_API_KEY: process.env.GEMINI_API_KEY,
     OPENAI_COMPAT_BASE_URL: process.env.OPENAI_COMPAT_BASE_URL,
     OPENAI_COMPAT_API_KEY: process.env.OPENAI_COMPAT_API_KEY,
+    CLOUD_MODEL_QWEN_3B: process.env.CLOUD_MODEL_QWEN_3B,
+    CLOUD_MODEL_QWEN_3B_UNCENSORED: process.env.CLOUD_MODEL_QWEN_3B_UNCENSORED,
+    CLOUD_MODEL_DOLPHIN_12B: process.env.CLOUD_MODEL_DOLPHIN_12B,
+    ADMIN_EMAILS: process.env.ADMIN_EMAILS,
   };
 }
 
@@ -124,6 +132,31 @@ export function requireEnv<K extends EnvKey>(key: K): NonNullable<ServerEnv[K]> 
     throw new MissingEnvError(key);
   }
   return value as NonNullable<ServerEnv[K]>;
+}
+
+/**
+ * Parses a comma-separated `ADMIN_EMAILS` string into a normalized lowercase set.
+ * Fails closed (empty set) when unset.
+ */
+export function parseAdminEmails(rawAdminEmails?: string): ReadonlySet<string> {
+  const raw = rawAdminEmails ?? getServerEnv().ADMIN_EMAILS;
+  if (!raw) return new Set();
+  const normalized = raw
+    .split(",")
+    .map((entry) => entry.trim().toLowerCase())
+    .filter((entry) => entry.length > 0 && entry.includes("@"));
+  return new Set(normalized);
+}
+
+export function isAdminEmail(
+  email: string | null | undefined,
+  rawAdminEmails?: string,
+): boolean {
+  if (!email) return false;
+  const normalizedEmail = email.trim().toLowerCase();
+  if (!normalizedEmail) return false;
+  const allowlist = parseAdminEmails(rawAdminEmails);
+  return allowlist.has(normalizedEmail);
 }
 
 const SERVICE_KEYS = {

@@ -5,6 +5,7 @@ import {
   ArrowDown,
   Check,
   Copy,
+  Crown,
   Info,
   OctagonAlert,
   RotateCcw,
@@ -24,10 +25,15 @@ import {
   ToolActivityTrace,
 } from "@/components/chat/tool-activity";
 import { useLocale } from "@/components/providers/locale-provider";
+import {
+  PlanBadge,
+  RedeemCodeForm,
+} from "@/components/settings/usage-meter-card";
 import { NexaLogo } from "@/components/sidebar/nexa-logo";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { getModelById } from "@/config/models";
+import { useNexaWorkspace } from "@/hooks/use-nexa-workspace";
 import { cn } from "@/lib/utils";
 import type { ChatMessage, WorkspaceBanner } from "@/types/chat";
 
@@ -76,6 +82,67 @@ export function WorkspaceNoticeBanner({
   readonly onDismiss: () => void;
 }) {
   const { t } = useLocale();
+  const { accountUsage } = useNexaWorkspace();
+
+  if (banner.upgradeMeta) {
+    const showRedeemInline = accountUsage.plan !== "pro";
+    return (
+      <div
+        role="status"
+        className="bg-card border-primary/35 shadow-raised space-y-3 rounded-2xl border p-4 text-xs"
+      >
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-start gap-2.5">
+            <span className="bg-primary/15 text-primary mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-lg">
+              <Crown className="size-4" />
+            </span>
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="text-sm font-semibold text-foreground">
+                  {banner.title}
+                </p>
+                <PlanBadge plan={accountUsage.plan} />
+              </div>
+              <p className="text-muted-foreground leading-relaxed">
+                {banner.description}
+              </p>
+            </div>
+          </div>
+
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            onClick={onDismiss}
+            aria-label={t.chat.dismissBanner}
+            className="text-muted-foreground hover:text-foreground size-7 shrink-0"
+          >
+            <X className="size-3.5" />
+          </Button>
+        </div>
+
+        {showRedeemInline && (
+          <div className="border-border border-t pt-3">
+            <RedeemCodeForm compact onRedeemed={() => onDismiss()} />
+          </div>
+        )}
+
+        {banner.actionLabel && onAction && (
+          <div className="flex justify-end">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={onAction}
+              className="h-7 px-3 text-xs"
+            >
+              {banner.actionLabel}
+            </Button>
+          </div>
+        )}
+      </div>
+    );
+  }
 
   const toneStyles =
     banner.tone === "error"

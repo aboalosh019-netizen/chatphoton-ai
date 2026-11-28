@@ -3,16 +3,22 @@ import "server-only";
 import { createServerClient } from "@supabase/ssr";
 import type { SupabaseClient, User } from "@supabase/supabase-js";
 import { cookies } from "next/headers";
+import { connection } from "next/server";
 
 import { DEFAULT_MODEL_ID, getModelById } from "@/config/models";
+import {
+  buildDefaultAccountUsage,
+  type AccountUsageSnapshot,
+} from "@/config/plans";
 import { getServerEnv, isConfigured } from "@/lib/security/env";
 import type {
   ConversationRow,
   Database,
   MessageRow,
-  ProfileRow,
   UserPreferencesRow,
 } from "@/lib/supabase/database.types";
+import { loadAccountUsageSnapshot } from "@/lib/supabase/quotas";
+import { hydrateConversationsAttachmentUrls } from "@/lib/supabase/storage";
 import type {
   ChatMessage,
   Conversation,
@@ -21,7 +27,6 @@ import type {
   ToolInvocation,
   UserProfileSummary,
 } from "@/types/chat";
-import { hydrateConversationsAttachmentUrls } from "@/lib/supabase/storage";
 
 /**
  * Creates a request-scoped server Supabase client wired to Next.js `cookies()`.
@@ -85,7 +90,9 @@ export async function getAuthenticatedUser(): Promise<{
   return { configured: true, user: data.user, supabase };
 }
 
-function parseAttachmentsJson(raw: unknown): readonly MessageAttachment[] | undefined {
+function parseAttachmentsJson(
+  raw: unknown,
+): readonly MessageAttachment[] | undefined {
   if (!Array.isArray(raw) || raw.length === 0) return undefined;
   const parsed: MessageAttachment[] = [];
   for (const item of raw) {
@@ -132,7 +139,10 @@ function parseMessageMetadataJson(raw: unknown): {
     for (const entry of rec.toolInvocations) {
       if (!entry || typeof entry !== "object") continue;
       const call = entry as Record<string, unknown>;
-      if (typeof call.callId === "string" && typeof call.toolName === "string") {
+      if (
+        typeof call.callId === "string" &&
+        typeof call.toolName === "string"
+      ) {
         const status =
           call.status === "error"
             ? "error"
@@ -143,7 +153,9 @@ function parseMessageMetadataJson(raw: unknown): {
           callId: call.callId,
           toolName: call.toolName,
           args:
-            call.args && typeof call.args === "object" && !Array.isArray(call.args)
+            call.args &&
+            typeof call.args === "object" &&
+            !Array.isArray(call.args)
               ? (call.args as Record<string, unknown>)
               : {},
           status,
@@ -202,7 +214,9 @@ export function mapDbConversationToUi(
         createdAt: m.created_at,
         modelId: model.id,
         attachments: parseAttachmentsJson(m.attachments),
-        ...(meta.toolInvocations ? { toolInvocations: meta.toolInvocations } : {}),
+        ...(meta.toolInvocations
+          ? { toolInvocations: meta.toolInvocations }
+          : {}),
         ...(meta.citations ? { citations: meta.citations } : {}),
         ...(meta.searchQueries ? { searchQueries: meta.searchQueries } : {}),
         status: "complete",
@@ -224,6 +238,7 @@ export interface WorkspaceServerBootstrap {
   readonly supabaseConfigured: boolean;
   readonly userProfile: UserProfileSummary | null;
   readonly initialConversations: readonly Conversation[];
+  readonly initialAccountUsage: AccountUsageSnapshot;
   readonly dbPreferences: {
     readonly theme: "dark" | "light" | "system";
     readonly defaultModelId: string;
@@ -233,22 +248,24 @@ export interface WorkspaceServerBootstrap {
 }
 
 /**
- * Loads the verified user profile, preferences, and recent conversations on
+ * Loads the verified user profile, plan/quota usage, preferences, and recent conversations on
  * the server under PostgreSQL RLS. Must be called inside a `<Suspense>` boundary
  * when `cacheComponents: true` is active.
  */
 export async function loadWorkspaceBootstrap(): Promise<WorkspaceServerBootstrap> {
+  await connection();
   const { configured, user, supabase } = await getAuthenticatedUser();
   if (!configured || !supabase || !user) {
     return {
       supabaseConfigured: configured,
       userProfile: null,
       initialConversations: [],
+      initialAccountUsage: buildDefaultAccountUsage(),
       dbPreferences: null,
     };
   }
 
-  const [profileRes, prefsRes, convsRes] = await Promise.all([
+  const [profileRes, prefsRes, convsRes, accountUsage] = await Promise.all([
     supabase
       .from("profiles")
       .select("id, display_name, avatar_url, created_at")
@@ -256,7 +273,9 @@ export async function loadWorkspaceBootstrap(): Promise<WorkspaceServerBootstrap
       .maybeSingle(),
     supabase
       .from("user_preferences")
-      .select("id, user_id, theme, default_model, language, system_instruction, created_at")
+      .select(
+        "id, user_id, theme, default_model, language, system_instruction, created_at",
+      )
       .eq("user_id", user.id)
       .maybeSingle(),
     supabase
@@ -266,9 +285,14 @@ export async function loadWorkspaceBootstrap(): Promise<WorkspaceServerBootstrap
       .order("pinned", { ascending: false })
       .order("updated_at", { ascending: false })
       .limit(50),
+    loadAccountUsageSnapshot({
+      supabase,
+      userId: user.id,
+      userEmail: user.email,
+    }),
   ]);
 
-  const profile: ProfileRow | null = profileRes.data ?? null;
+  const profile = profileRes.data ?? null;
   const prefs: UserPreferencesRow | null = prefsRes.data ?? null;
   const convRows: ConversationRow[] = convsRes.data ?? [];
 
@@ -288,7 +312,9 @@ export async function loadWorkspaceBootstrap(): Promise<WorkspaceServerBootstrap
     if (withMetaRes.error) {
       const legacyRes = await supabase
         .from("messages")
-        .select("id, conversation_id, user_id, role, content, attachments, created_at")
+        .select(
+          "id, conversation_id, user_id, role, content, attachments, created_at",
+        )
         .in("conversation_id", convIds)
         .order("created_at", { ascending: true });
       msgsData = legacyRes.data ?? [];
@@ -330,6 +356,7 @@ export async function loadWorkspaceBootstrap(): Promise<WorkspaceServerBootstrap
     supabaseConfigured: true,
     userProfile,
     initialConversations: hydratedConversations,
+    initialAccountUsage: accountUsage,
     dbPreferences: prefs
       ? {
           theme: prefs.theme,

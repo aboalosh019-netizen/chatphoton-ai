@@ -100,7 +100,16 @@ export interface ConversationGroup {
 
 export type BannerTone = "info" | "warning" | "error";
 
-export type BannerActionKind = "retry-load" | "regenerate" | "sign-in";
+export type BannerActionKind =
+  | "retry-load"
+  | "regenerate"
+  | "sign-in"
+  | "upgrade-pricing";
+
+export interface BannerUpgradePromptMeta {
+  readonly kind: "pro_required" | "quota_exceeded";
+  readonly resetAt?: string;
+}
 
 export interface WorkspaceBanner {
   readonly id: string;
@@ -109,6 +118,7 @@ export interface WorkspaceBanner {
   readonly description: string;
   readonly actionLabel?: string;
   readonly actionKind?: BannerActionKind;
+  readonly upgradeMeta?: BannerUpgradePromptMeta;
 }
 
 export interface UserProfileSummary {

@@ -5,6 +5,7 @@ import { useTheme } from "next-themes";
 import { useState } from "react";
 
 import { useLocale } from "@/components/providers/locale-provider";
+import { SettingsUsageSummaryCard } from "@/components/settings/usage-meter-card";
 import { Button } from "@/components/ui/button";
 import {
   Select,
@@ -29,6 +30,7 @@ export function SettingsPanel() {
     syncAppearanceToDb,
     conversations,
     clearLocalWorkspace,
+    setSettingsOpen,
   } = useNexaWorkspace();
 
   const [systemDraft, setSystemDraft] = useState(preferences.systemInstruction);
@@ -44,6 +46,10 @@ export function SettingsPanel() {
 
       {/* General tab */}
       <TabsContent value="general" className="mt-4 space-y-5">
+        <SettingsUsageSummaryCard
+          onNavigate={() => setSettingsOpen(false)}
+        />
+
         <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
           <div className="space-y-0.5">
             <p className="text-sm font-medium text-foreground">

@@ -78,3 +78,64 @@ describe("supabase/migrations/002_storage_and_phase5.sql", () => {
     );
   });
 });
+
+describe("supabase/migrations/003_monetization_and_quotas.sql", () => {
+  const sql003Path = resolve(
+    process.cwd(),
+    "supabase/migrations/003_monetization_and_quotas.sql",
+  );
+  const sql003 = readFileSync(sql003Path, "utf8");
+
+  it("extends profiles with plan & pro_expires_at and blocks client self-upgrades", () => {
+    expect(sql003).toContain("alter table public.profiles");
+    expect(sql003).toContain("add column if not exists plan text");
+    expect(sql003).toContain("check (plan in ('free', 'pro'))");
+    expect(sql003).toContain("add column if not exists pro_expires_at timestamptz");
+    expect(sql003).toContain("protect_profile_plan_columns");
+  });
+
+  it("creates daily_usage, redeem_codes, and redeem_redemptions with strict RLS", () => {
+    for (const table of [
+      "public.daily_usage",
+      "public.redeem_codes",
+      "public.redeem_redemptions",
+    ]) {
+      expect(sql003).toContain(`create table if not exists ${table}`);
+      expect(sql003).toContain(`alter table ${table} enable row level security;`);
+    }
+
+    expect(sql003).toContain('create policy "daily_usage_select_own"');
+    expect(sql003).toContain('create policy "redeem_redemptions_select_own"');
+    expect(sql003).toContain("unique (code_id, user_id)");
+
+    // Ensure no client insert/update/delete policies exist on daily_usage or redeem_codes
+    expect(sql003).not.toMatch(
+      /create policy[^;]*?on public\.daily_usage[^;]*?for (insert|update|delete)/i,
+    );
+    expect(sql003).not.toMatch(/create policy[^;]*?on public\.redeem_codes/i);
+  });
+
+  it("defines hardened atomic SECURITY DEFINER RPCs consume_daily_quota and redeem_pro_code", () => {
+    expect(sql003).toContain(
+      "create or replace function public.consume_daily_quota(",
+    );
+    expect(sql003).toContain(
+      "create or replace function public.redeem_pro_code(",
+    );
+    expect(sql003.match(/security definer/gi)?.length ?? 0).toBeGreaterThanOrEqual(
+      3,
+    );
+    expect(sql003.match(/set search_path = ''/gi)?.length ?? 0).toBeGreaterThanOrEqual(
+      3,
+    );
+    expect(sql003).toContain("for update");
+    for (const code of [
+      "INVALID_CODE",
+      "EXPIRED_CODE",
+      "ALREADY_REDEEMED",
+      "CODE_EXHAUSTED",
+    ]) {
+      expect(sql003).toContain(code);
+    }
+  });
+});

@@ -27,6 +27,8 @@ export interface Dictionary {
     readonly noConversationsHint: string;
     readonly noSearchMatches: string;
     readonly settings: string;
+    readonly pricing: string;
+    readonly admin: string;
     readonly collapseSidebar: string;
     readonly expandSidebar: string;
     readonly openMenu: string;
@@ -57,6 +59,11 @@ export interface Dictionary {
     readonly contextWindow: string;
     readonly visionBadge: string;
     readonly thinkingBadge: string;
+    readonly uncensoredBadge: string;
+    readonly proBadge: string;
+    readonly freeBadge: string;
+    readonly providerGemini: string;
+    readonly providerCloud: string;
     readonly tierFast: string;
     readonly tierBalanced: string;
     readonly tierReasoning: string;
@@ -93,7 +100,10 @@ export interface Dictionary {
     readonly supabaseSetupDesc: string;
     readonly providerSetupTitle: string;
     readonly providerSetupDesc: string;
+    readonly cloudProviderSetupDesc: string;
     readonly rateLimitedTitle: string;
+    readonly proRequiredTitle: string;
+    readonly quotaExceededTitle: string;
     readonly streamErrorTitle: string;
     readonly streamErrorDefault: string;
     readonly loadConversationErrorTitle: string;
@@ -176,6 +186,76 @@ export interface Dictionary {
     readonly systemInstructionPlaceholder: string;
     readonly saveSystemInstruction: string;
   };
+  readonly billing: {
+    readonly planFree: string;
+    readonly planPro: string;
+    readonly currentPlanLabel: string;
+    readonly dailyFastUsage: string;
+    readonly dailyProUsage: string;
+    readonly resetsAtLabel: string;
+    readonly proActiveUntil: string;
+    readonly proUnlimitedExpiry: string;
+    readonly upgradeToProCta: string;
+    readonly managePlanCta: string;
+    readonly viewPlansCta: string;
+    readonly unlockModelTitle: string;
+    readonly unlockModelDesc: string;
+    readonly pricingTitle: string;
+    readonly pricingSubtitle: string;
+    readonly freeCardTitle: string;
+    readonly freeCardPrice: string;
+    readonly freeCardSubtitle: string;
+    readonly freeFeatures: readonly string[];
+    readonly proCardTitle: string;
+    readonly proCardPrice: string;
+    readonly proCardSubtitle: string;
+    readonly proPopularBadge: string;
+    readonly proFeatures: readonly string[];
+    readonly activePlanBadge: string;
+    readonly includedInFreeBadge: string;
+    readonly redeemHeading: string;
+    readonly redeemSubheading: string;
+    readonly redeemPlaceholder: string;
+    readonly redeemSubmit: string;
+    readonly redeemingLabel: string;
+    readonly redeemSignInHint: string;
+  };
+  readonly admin: {
+    readonly title: string;
+    readonly subtitle: string;
+    readonly forbiddenTitle: string;
+    readonly forbiddenDesc: string;
+    readonly serviceRoleMissingTitle: string;
+    readonly serviceRoleMissingDesc: string;
+    readonly refreshButton: string;
+    readonly statTotalUsers: string;
+    readonly statActivePro: string;
+    readonly statTodayMessages: string;
+    readonly statActiveCodes: string;
+    readonly generatorTitle: string;
+    readonly generatorSubtitle: string;
+    readonly durationLabel: string;
+    readonly durationDaysSuffix: string;
+    readonly batchCountLabel: string;
+    readonly maxUsesLabel: string;
+    readonly noteLabel: string;
+    readonly notePlaceholder: string;
+    readonly generateAction: string;
+    readonly generatingAction: string;
+    readonly copyAllNewCodes: string;
+    readonly codesListTitle: string;
+    readonly emptyCodesHint: string;
+    readonly codeStatusActive: string;
+    readonly codeStatusRevoked: string;
+    readonly codeStatusExhausted: string;
+    readonly revokeAction: string;
+    readonly reactivateAction: string;
+    readonly copyCodeAction: string;
+    readonly subscribersTitle: string;
+    readonly emptySubscribersHint: string;
+    readonly codesGeneratedToast: string;
+    readonly codeUpdatedToast: string;
+  };
   readonly auth: {
     readonly signInTitle: string;
     readonly signInSubtitle: string;
@@ -225,6 +305,8 @@ export const dictionaries: Record<Locale, Dictionary> = {
       noConversationsHint: "Start a new chat or pick a prompt to begin.",
       noSearchMatches: "No conversations match your search.",
       settings: "Settings",
+      pricing: "Plans & Redeem",
+      admin: "Admin Console",
       collapseSidebar: "Collapse sidebar",
       expandSidebar: "Expand sidebar",
       openMenu: "Open navigation drawer",
@@ -250,14 +332,19 @@ export const dictionaries: Record<Locale, Dictionary> = {
       language: "Language",
     },
     header: {
-      selectModel: "Select Gemini model",
-      modelCapabilities: "Verified Google Gemini Models",
+      selectModel: "Select AI model",
+      modelCapabilities: "Gemini & Cloud AI Models",
       contextWindow: "context",
       visionBadge: "Vision",
       thinkingBadge: "Reasoning",
+      uncensoredBadge: "Direct",
+      proBadge: "Pro",
+      freeBadge: "Free",
+      providerGemini: "Gemini",
+      providerCloud: "Cloud",
       tierFast: "Fast",
       tierBalanced: "Balanced",
-      tierReasoning: "Pro",
+      tierReasoning: "Deep",
       tierPreview: "Preview",
       streamingStatus: "Streaming",
     },
@@ -324,7 +411,11 @@ export const dictionaries: Record<Locale, Dictionary> = {
       providerSetupTitle: "AI provider API key not configured (.env.local)",
       providerSetupDesc:
         "Add GEMINI_API_KEY in .env.local and restart the server to enable live Google Gemini streaming.",
+      cloudProviderSetupDesc:
+        "Add OPENAI_COMPAT_BASE_URL and OPENAI_COMPAT_API_KEY in .env.local and restart the server to enable cloud OpenAI-compatible models.",
       rateLimitedTitle: "Too many requests",
+      proRequiredTitle: "ChatPhoton Pro required for this model",
+      quotaExceededTitle: "Daily message quota reached",
       streamErrorTitle: "Unable to complete response",
       streamErrorDefault:
         "The response could not be completed right now. Click Regenerate to try again.",
@@ -346,7 +437,8 @@ export const dictionaries: Record<Locale, Dictionary> = {
       fileTooLargeToast: "File exceeds the 10 MB size limit.",
       emptyFileToast: "Cannot attach an empty file.",
       dropFilesTitle: "Drop files to attach",
-      dropFilesHint: "Images (PNG, JPG, WEBP, GIF), PDFs, Markdown, CSV, JSON, and code files up to 10 MB",
+      dropFilesHint:
+        "Images (PNG, JPG, WEBP, GIF), PDFs, Markdown, CSV, JSON, and code files up to 10 MB",
       previewAttachment: "Preview attachment",
       openAttachmentExternal: "Open / download file",
       noInlinePreview: "Document attached safely for multimodal AI analysis.",
@@ -398,11 +490,12 @@ export const dictionaries: Record<Locale, Dictionary> = {
     },
     settings: {
       title: "Workspace Settings",
-      description: "Customize your ChatPhoton AI interface, language direction, and model defaults.",
+      description:
+        "Customize your ChatPhoton AI interface, language direction, plan usage, and model defaults.",
       tabGeneral: "General",
       tabAppearance: "Appearance & Language",
       tabData: "Workspace",
-      defaultModelLabel: "Default Gemini model",
+      defaultModelLabel: "Default AI model",
       defaultModelHint: "Used automatically when starting a new conversation.",
       centeredComposerSetting: "Center composer on welcome screen",
       centeredComposerHint:
@@ -415,7 +508,8 @@ export const dictionaries: Record<Locale, Dictionary> = {
       languageLabel: "Interface language & direction",
       languageHint: "Switching to Arabic automatically enables full RTL layout.",
       clearWorkspaceLabel: "Clear local conversations",
-      clearWorkspaceHint: "Remove all in-memory conversations from this browser session.",
+      clearWorkspaceHint:
+        "Remove all in-memory conversations from this browser session.",
       clearWorkspaceAction: "Clear conversations",
       workspaceClearedToast: "Conversations cleared",
       settingsSavedToast: "Preference updated",
@@ -427,15 +521,109 @@ export const dictionaries: Record<Locale, Dictionary> = {
         "e.g. Respond concisely with production-grade TypeScript examples…",
       saveSystemInstruction: "Save instruction",
     },
+    billing: {
+      planFree: "Free",
+      planPro: "Pro",
+      currentPlanLabel: "Current plan",
+      dailyFastUsage: "Fast models today",
+      dailyProUsage: "Pro models today",
+      resetsAtLabel: "Daily reset",
+      proActiveUntil: "Active until",
+      proUnlimitedExpiry: "Active Pro subscription",
+      upgradeToProCta: "Upgrade to Pro",
+      managePlanCta: "Plans & Redeem",
+      viewPlansCta: "Compare Plans & Redeem Code",
+      unlockModelTitle: "Unlock Pro Models",
+      unlockModelDesc:
+        "Upgrade to ChatPhoton Pro or enter an activation code below to unlock Dolphin 2.9.3 12B Uncensored, Gemini Pro reasoning models, and 120 daily messages.",
+      pricingTitle: "ChatPhoton AI Plans",
+      pricingSubtitle:
+        "Transparent Fair-Use daily quotas across Google Gemini and uncensored cloud models — activate Pro instantly with a redeem code.",
+      freeCardTitle: "Free Tier",
+      freeCardPrice: "$0",
+      freeCardSubtitle: "Everyday fast intelligence & direct 3B cloud models.",
+      freeFeatures: [
+        "10 fast-model messages per UTC day",
+        "Qwen 2.5 3B & Qwen 2.5 3B Uncensored (Direct)",
+        "Gemini 2.5 Flash, 3.8 Flash & 3.5 Flash-Lite",
+        "Live Google Search Grounding & multimodal files on Flash",
+        "Smart 10-message rolling conversation context",
+      ],
+      proCardTitle: "ChatPhoton Pro",
+      proCardPrice: "Pro Pass",
+      proCardSubtitle:
+        "Flagship 12B uncensored cloud model, frontier reasoning, and 12× higher daily quotas.",
+      proPopularBadge: "Recommended",
+      proFeatures: [
+        "120 fast-model messages + 35 Pro-model messages per day",
+        "Dolphin 2.9.3 12B Uncensored flagship cloud model",
+        "Gemini 2.5 Pro & Gemini 3.1 Pro frontier reasoning",
+        "Multimodal images, PDFs, code analysis & all AI tools",
+        "Expanded 18-message deep context window",
+        "Stackable activation codes (extends active expiry)",
+      ],
+      activePlanBadge: "Current Plan",
+      includedInFreeBadge: "Included",
+      redeemHeading: "Redeem Activation Code",
+      redeemSubheading:
+        "Have a ChatPhoton Pro code? Enter it below to unlock Pro immediately. Redeeming another code stacks extra days onto your active subscription.",
+      redeemPlaceholder: "PHOTON-XXXX-XXXX",
+      redeemSubmit: "Activate Pro",
+      redeemingLabel: "Activating…",
+      redeemSignInHint: "Sign in to your ChatPhoton AI account first to redeem an activation code.",
+    },
+    admin: {
+      title: "Admin Monetization Console",
+      subtitle:
+        "Monitor active Pro subscribers, daily message volume, and issue or revoke PHOTON activation codes.",
+      forbiddenTitle: "403 · Administrator Access Required",
+      forbiddenDesc:
+        "Your account email is not listed in ADMIN_EMAILS on the server. Add your verified email to ADMIN_EMAILS in .env.local and restart.",
+      serviceRoleMissingTitle: "SUPABASE_SERVICE_ROLE_KEY not configured",
+      serviceRoleMissingDesc:
+        "Add SUPABASE_SERVICE_ROLE_KEY in .env.local on the server to enable admin analytics and redeem code generation.",
+      refreshButton: "Refresh",
+      statTotalUsers: "Total Users",
+      statActivePro: "Active Pro Users",
+      statTodayMessages: "Messages Today (UTC)",
+      statActiveCodes: "Active Redeem Codes",
+      generatorTitle: "Generate Activation Codes",
+      generatorSubtitle:
+        "Create cryptographically random PHOTON-XXXX-XXXX codes for distribution.",
+      durationLabel: "Pro Duration",
+      durationDaysSuffix: "days",
+      batchCountLabel: "Batch Size",
+      maxUsesLabel: "Max Uses / Code",
+      noteLabel: "Internal Note (optional)",
+      notePlaceholder: "e.g. Launch promo · April cohort",
+      generateAction: "Generate Codes",
+      generatingAction: "Generating…",
+      copyAllNewCodes: "Copy newly generated codes",
+      codesListTitle: "Issued Redeem Codes",
+      emptyCodesHint: "No redeem codes generated yet.",
+      codeStatusActive: "Active",
+      codeStatusRevoked: "Revoked",
+      codeStatusExhausted: "Exhausted",
+      revokeAction: "Revoke",
+      reactivateAction: "Enable",
+      copyCodeAction: "Copy code",
+      subscribersTitle: "Active Pro Subscribers",
+      emptySubscribersHint: "No active Pro subscribers yet.",
+      codesGeneratedToast: "Redeem codes generated",
+      codeUpdatedToast: "Redeem code updated",
+    },
     auth: {
       signInTitle: "Sign in to ChatPhoton AI",
-      signInSubtitle: "Sync your conversations securely across desktop, Android, and iOS.",
+      signInSubtitle:
+        "Sync your conversations securely across desktop, Android, and iOS.",
       signUpTitle: "Create your ChatPhoton AI account",
       signUpSubtitle: "Your Intelligence. One Interface.",
       forgotTitle: "Reset your password",
-      forgotSubtitle: "Enter your account email and we'll send a secure recovery link.",
+      forgotSubtitle:
+        "Enter your account email and we'll send a secure recovery link.",
       resetTitle: "Choose a new password",
-      resetSubtitle: "Enter and confirm a strong password (at least 8 characters).",
+      resetSubtitle:
+        "Enter and confirm a strong password (at least 8 characters).",
       emailLabel: "Email address",
       emailPlaceholder: "you@example.com",
       passwordLabel: "Password",
@@ -478,6 +666,8 @@ export const dictionaries: Record<Locale, Dictionary> = {
       noConversationsHint: "ابدأ محادثة جديدة أو اختر اقتراحاً للبدء.",
       noSearchMatches: "لا توجد محادثات مطابقة لبحثك.",
       settings: "الإعدادات",
+      pricing: "الباقات والتفعيل",
+      admin: "لوحة الإدارة",
       collapseSidebar: "طيّ الشريط الجانبي",
       expandSidebar: "توسيع الشريط الجانبي",
       openMenu: "فتح القائمة الجانبية",
@@ -503,14 +693,19 @@ export const dictionaries: Record<Locale, Dictionary> = {
       language: "اللغة",
     },
     header: {
-      selectModel: "اختر نموذج Gemini",
-      modelCapabilities: "نماذج Google Gemini المعتمدة",
+      selectModel: "اختر نموذج الذكاء الاصطناعي",
+      modelCapabilities: "نماذج Gemini والسحابة",
       contextWindow: "سياق",
       visionBadge: "رؤية",
       thinkingBadge: "استدلال",
+      uncensoredBadge: "غير مقيّد",
+      proBadge: "Pro",
+      freeBadge: "مجاني",
+      providerGemini: "Gemini",
+      providerCloud: "سحابي",
       tierFast: "سريع",
       tierBalanced: "متوازن",
-      tierReasoning: "متقدم",
+      tierReasoning: "معمّق",
       tierPreview: "معاينة",
       streamingStatus: "يبثّ الآن",
     },
@@ -577,7 +772,11 @@ export const dictionaries: Record<Locale, Dictionary> = {
       providerSetupTitle: "مفتاح الذكاء الاصطناعي غير مُعدّ (.env.local)",
       providerSetupDesc:
         "أضف GEMINI_API_KEY في ملف .env.local ثم أعد تشغيل الخادم لتفعيل البثّ المباشر لإجابات Google Gemini.",
+      cloudProviderSetupDesc:
+        "أضف OPENAI_COMPAT_BASE_URL و OPENAI_COMPAT_API_KEY في ملف .env.local ثم أعد تشغيل الخادم لتفعيل النماذج السحابية.",
       rateLimitedTitle: "تم تجاوز حدّ الطلبات المؤقت",
+      proRequiredTitle: "يتطلب هذا النموذج باقة ChatPhoton Pro",
+      quotaExceededTitle: "تم استهلاك الحصة اليومية للرسائل",
       streamErrorTitle: "تعذّر إكمال الإجابة",
       streamErrorDefault:
         "لم نتمكن من إكمال توليد هذه الإجابة الآن. اضغط على إعادة التوليد للمحاولة مرة أخرى.",
@@ -599,7 +798,8 @@ export const dictionaries: Record<Locale, Dictionary> = {
       fileTooLargeToast: "حجم الملف يتجاوز الحد الأقصى (10 ميغابايت).",
       emptyFileToast: "لا يمكن إرفاق ملف فارغ.",
       dropFilesTitle: "أفلت الملفات هنا لإرفاقها",
-      dropFilesHint: "الصور وملفات PDF و Markdown و CSV و JSON والملفات البرمجية حتى 10 ميغابايت",
+      dropFilesHint:
+        "الصور وملفات PDF و Markdown و CSV و JSON والملفات البرمجية حتى 10 ميغابايت",
       previewAttachment: "معاينة المرفق",
       openAttachmentExternal: "فتح / تنزيل الملف",
       noInlinePreview: "تم إرفاق المستند بأمان لتحليله بواسطة الذكاء الاصطناعي.",
@@ -650,11 +850,12 @@ export const dictionaries: Record<Locale, Dictionary> = {
     },
     settings: {
       title: "إعدادات مساحة العمل",
-      description: "خصّص واجهة ChatPhoton AI واتجاه اللغة والنموذج الافتراضي.",
+      description:
+        "خصّص واجهة ChatPhoton AI واتجاه اللغة وحصة الاستخدام والنموذج الافتراضي.",
       tabGeneral: "عام",
       tabAppearance: "المظهر واللغة",
       tabData: "البيانات",
-      defaultModelLabel: "نموذج Gemini الافتراضي",
+      defaultModelLabel: "النموذج الافتراضي",
       defaultModelHint: "يُستخدم تلقائياً عند بدء محادثة جديدة.",
       centeredComposerSetting: "توسيط مربع الإدخال في شاشة الترحيب",
       centeredComposerHint:
@@ -667,7 +868,8 @@ export const dictionaries: Record<Locale, Dictionary> = {
       languageLabel: "لغة الواجهة واتجاهها",
       languageHint: "التبديل إلى العربية يفعّل تخطيط RTL الكامل تلقائياً.",
       clearWorkspaceLabel: "مسح المحادثات المحلية",
-      clearWorkspaceHint: "إزالة جميع المحادثات المحفوظة في جلسة المتصفح الحالية.",
+      clearWorkspaceHint:
+        "إزالة جميع المحادثات المحفوظة في جلسة المتصفح الحالية.",
       clearWorkspaceAction: "مسح المحادثات",
       workspaceClearedToast: "تم مسح المحادثات",
       settingsSavedToast: "تم تحديث التفضيلات",
@@ -679,13 +881,106 @@ export const dictionaries: Record<Locale, Dictionary> = {
         "مثال: أجب بإيجاز مع أمثلة برمجية دقيقة بلغة TypeScript…",
       saveSystemInstruction: "حفظ التعليمات",
     },
+    billing: {
+      planFree: "مجاني",
+      planPro: "Pro",
+      currentPlanLabel: "الباقة الحالية",
+      dailyFastUsage: "النماذج السريعة اليوم",
+      dailyProUsage: "نماذج Pro اليوم",
+      resetsAtLabel: "التجديد اليومي",
+      proActiveUntil: "صالح حتى",
+      proUnlimitedExpiry: "اشتراك Pro نشط",
+      upgradeToProCta: "الترقية إلى Pro",
+      managePlanCta: "الباقات والتفعيل",
+      viewPlansCta: "مقارنة الباقات وتفعيل كود",
+      unlockModelTitle: "فتح نماذج Pro المتقدمة",
+      unlockModelDesc:
+        "رقِّ حسابك إلى باقة ChatPhoton Pro أو أدخل كود تفعيل أدناه لفتح نموذج Dolphin 2.9.3 12B غير المقيّد ونماذج Gemini Pro الاستدلالية و 120 رسالة يومياً.",
+      pricingTitle: "باقات ChatPhoton AI",
+      pricingSubtitle:
+        "حصص يومية عادلة وواضحة عبر نماذج Google Gemini والنماذج السحابية غير المقيّدة — فعّل باقة Pro فوراً باستخدام كود التفعيل.",
+      freeCardTitle: "الباقة المجانية",
+      freeCardPrice: "$0",
+      freeCardSubtitle: "ذكاء يومي سريع مع نماذج 3B السحابية المباشرة.",
+      freeFeatures: [
+        "10 رسائل يومياً للنماذج السريعة (بتوقيت UTC)",
+        "نموذج Qwen 2.5 3B ونموذج Qwen 2.5 3B غير المقيّد",
+        "نماذج Gemini 2.5 Flash و 3.8 Flash و 3.5 Flash-Lite",
+        "البحث المباشر عبر Google وإرفاق الملفات مع Flash",
+        "ذاكرة سياق ذكية لآخر 10 رسائل في المحادثة",
+      ],
+      proCardTitle: "باقة ChatPhoton Pro",
+      proCardPrice: "اشتراك Pro",
+      proCardSubtitle:
+        "النموذج السحابي الرائد Dolphin 12B غير المقيّد واستدلال Pro المعمّق مع 12 ضعف الحصة اليومية.",
+      proPopularBadge: "موصى به",
+      proFeatures: [
+        "120 رسالة سريعة + 35 رسالة لنماذج Pro يومياً",
+        "فتح نموذج Dolphin 2.9.3 12B Uncensored الرائد",
+        "فتح نماذج الاستدلال العميق Gemini 2.5 Pro و Gemini 3.1 Pro",
+        "تحليل الصور وملفات PDF والشيفرات وجميع الأدوات الذكية",
+        "نافذة سياق موسّعة لآخر 18 رسالة",
+        "أكواد تفعيل قابلة للتراكم (تُضاف المدة فوق اشتراكك الحالي)",
+      ],
+      activePlanBadge: "باقتك الحالية",
+      includedInFreeBadge: "مشمول",
+      redeemHeading: "تفعيل كود اشتراك Pro",
+      redeemSubheading:
+        "هل لديك كود تفعيل ChatPhoton Pro؟ أدخله بالأسفل لفتح المزايا فوراً. عند تفعيل كود إضافي تُضاف الأيام الجديدة إلى تاريخ انتهاء اشتراكك الحالي.",
+      redeemPlaceholder: "PHOTON-XXXX-XXXX",
+      redeemSubmit: "تفعيل الباقة",
+      redeemingLabel: "جارٍ التفعيل…",
+      redeemSignInHint: "يرجى تسجيل الدخول إلى حسابك أولاً لتفعيل كود الاشتراك.",
+    },
+    admin: {
+      title: "لوحة إدارة الاشتراكات والأكواد",
+      subtitle:
+        "راقب مشتركي Pro النشطين وحجم الرسائل اليومي وأنشئ أو ألغِ أكواد التفعيل PHOTON.",
+      forbiddenTitle: "403 · صلاحية المشرف مطلوبة",
+      forbiddenDesc:
+        "بريدك الإلكتروني غير مُدرج ضمن قائمة ADMIN_EMAILS على الخادم. أضف بريدك الموثّق إلى ADMIN_EMAILS في ملف .env.local ثم أعد تشغيل الخادم.",
+      serviceRoleMissingTitle: "المتغير SUPABASE_SERVICE_ROLE_KEY غير مُعدّ",
+      serviceRoleMissingDesc:
+        "أضف SUPABASE_SERVICE_ROLE_KEY في ملف .env.local على الخادم لتفعيل إحصاءات الإدارة وإنشاء الأكواد.",
+      refreshButton: "تحديث",
+      statTotalUsers: "إجمالي المستخدمين",
+      statActivePro: "مشتركو Pro النشطون",
+      statTodayMessages: "رسائل اليوم (UTC)",
+      statActiveCodes: "أكواد التفعيل النشطة",
+      generatorTitle: "توليد أكواد تفعيل جديدة",
+      generatorSubtitle:
+        "إنشاء أكواد PHOTON-XXXX-XXXX عشوائية مؤمّنة تشفيرياً للتوزيع.",
+      durationLabel: "مدة الاشتراك",
+      durationDaysSuffix: "يوم",
+      batchCountLabel: "عدد الأكواد",
+      maxUsesLabel: "الحد الأقصى للاستخدام / كود",
+      noteLabel: "ملاحظة داخلية (اختياري)",
+      notePlaceholder: "مثال: عرض الإطلاق · دفعة العملاء الأوائل",
+      generateAction: "توليد الأكواد",
+      generatingAction: "جارٍ التوليد…",
+      copyAllNewCodes: "نسخ الأكواد المولّدة حديثاً",
+      codesListTitle: "سجل أكواد التفعيل",
+      emptyCodesHint: "لم يتم توليد أي أكواد تفعيل بعد.",
+      codeStatusActive: "نشط",
+      codeStatusRevoked: "ملغى",
+      codeStatusExhausted: "مكتمل الاستخدام",
+      revokeAction: "إيقاف",
+      reactivateAction: "تفعيل",
+      copyCodeAction: "نسخ الكود",
+      subscribersTitle: "مشتركو Pro النشطون",
+      emptySubscribersHint: "لا يوجد مشتركو Pro نشطون حالياً.",
+      codesGeneratedToast: "تم توليد أكواد التفعيل بنجاح",
+      codeUpdatedToast: "تم تحديث حالة الكود",
+    },
     auth: {
       signInTitle: "تسجيل الدخول إلى ChatPhoton AI",
-      signInSubtitle: "زامن محادثاتك بأمان عبر الحاسوب وأجهزة Android و iOS.",
+      signInSubtitle:
+        "زامن محادثاتك بأمان عبر الحاسوب وأجهزة Android و iOS.",
       signUpTitle: "إنشاء حساب ChatPhoton AI",
       signUpSubtitle: "ذكاؤك الكامل. في واجهة واحدة.",
       forgotTitle: "استعادة كلمة المرور",
-      forgotSubtitle: "أدخل بريدك الإلكتروني وسنرسل إليك رابط استعادة آمن.",
+      forgotSubtitle:
+        "أدخل بريدك الإلكتروني وسنرسل إليك رابط استعادة آمن.",
       resetTitle: "تعيين كلمة مرور جديدة",
       resetSubtitle: "أدخل كلمة مرور قوية ومطابقة (8 أحرف على الأقل).",
       emailLabel: "البريد الإلكتروني",

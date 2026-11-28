@@ -1,6 +1,12 @@
 import { NextResponse, type NextRequest } from "next/server";
 
-import { moderateChatInput } from "@/lib/ai/moderation";
+import { isProModel } from "@/config/models";
+import {
+  buildProRequiredMessage,
+  buildQuotaExceededMessage,
+  checkModelAccessForPlan,
+} from "@/config/plans";
+import { trimConversationContext } from "@/lib/ai/context-trimmer";
 import { resolveModelProvider } from "@/lib/ai/registry";
 import type { AIAttachmentPayload, AIMessage } from "@/lib/ai/types";
 import { deriveConversationTitle } from "@/lib/chat/conversation-utils";
@@ -9,6 +15,7 @@ import {
   validateChatAttachmentInput,
   type ValidatedServerAttachment,
 } from "@/lib/security/attachment-validator";
+import { moderateChatInput } from "@/lib/security/moderation";
 import {
   buildRateLimitHeaders,
   checkRateLimit,
@@ -20,6 +27,10 @@ import type {
   StoredMessageMetadataJson,
   StoredToolInvocationJson,
 } from "@/lib/supabase/database.types";
+import {
+  consumeUserDailyQuota,
+  loadUserEffectivePlan,
+} from "@/lib/supabase/quotas";
 import {
   rehydrateStoredAttachmentForAI,
   uploadAttachmentToStorage,
@@ -111,7 +122,7 @@ export async function POST(request: NextRequest) {
     regenerate,
   } = parsed.data;
 
-  // 5. Verify model allowlist & provider API key configuration before mutating DB.
+  // 5. Verify model allowlist & provider API key configuration before mutating DB or burning quota.
   const resolution = resolveModelProvider(requestedModelId);
   if (!resolution.ok) {
     return NextResponse.json(
@@ -167,6 +178,57 @@ export async function POST(request: NextRequest) {
         });
       }
     }
+  }
+
+  // 5c. Enforce subscription plan check & Pro model tier gating (403 PRO_REQUIRED).
+  const planResolution = await loadUserEffectivePlan(supabase, user.id);
+  const effectivePlan = planResolution.plan;
+
+  const modelAccess = checkModelAccessForPlan(effectivePlan, verifiedModel);
+  if (!modelAccess.allowed) {
+    return NextResponse.json(
+      {
+        error: "PRO_REQUIRED",
+        message: buildProRequiredMessage(verifiedModel.label, locale),
+        requiredPlan: "pro",
+        currentPlan: effectivePlan,
+        modelId: verifiedModel.id,
+        upgradeUrl: "/pricing",
+      },
+      { status: 403, headers: rateHeaders },
+    );
+  }
+
+  // 5d. Enforce atomic daily Fair-Use quota (429 QUOTA_EXCEEDED) BEFORE calling paid AI APIs.
+  const proModelBucket = isProModel(verifiedModel);
+  const quotaDecision = await consumeUserDailyQuota({
+    supabase,
+    userId: user.id,
+    plan: effectivePlan,
+    isProModel: proModelBucket,
+  });
+
+  if (!quotaDecision.allowed) {
+    return NextResponse.json(
+      {
+        error: "QUOTA_EXCEEDED",
+        message: buildQuotaExceededMessage({
+          plan: effectivePlan,
+          isProModelBucket: proModelBucket,
+          limit: quotaDecision.limit,
+          resetAt: quotaDecision.reset_at,
+          locale,
+        }),
+        plan: effectivePlan,
+        bucket: proModelBucket ? "pro" : "fast",
+        used: quotaDecision.used,
+        limit: quotaDecision.limit,
+        remaining: 0,
+        resetAt: quotaDecision.reset_at,
+        upgradeUrl: "/pricing",
+      },
+      { status: 429, headers: rateHeaders },
+    );
   }
 
   // 6. Verify conversation ownership under RLS or atomically create a new conversation.
@@ -347,17 +409,25 @@ export async function POST(request: NextRequest) {
     persistedUserMessageId = insertedUserMsg.id;
   }
 
+  // 7b. Trim raw history window according to plan BEFORE rehydrating heavy storage payloads
+  //     (saves unnecessary Storage downloads on pruned older turns AND cuts upstream API token costs).
+  const preTrimmedRawMessages = trimConversationContext(
+    rawMessages,
+    effectivePlan,
+  ).messages;
+
   // Re-hydrate any stored attachments (`storagePath` without inline `dataBase64`/`textContent`)
-  // across conversation turns so multi-turn follow-ups and `Regenerate` retain full vision/PDF/code context.
+  // across kept conversation turns so multi-turn follow-ups and `Regenerate` retain full context.
   const hydratedMessagesForProvider: AIMessage[] = await Promise.all(
-    rawMessages.map(async (msg, mIdx) => {
+    preTrimmedRawMessages.map(async (msg, mIdx) => {
+      const isFinalTurn = mIdx === preTrimmedRawMessages.length - 1;
       if (!msg.attachments || msg.attachments.length === 0) {
         return { role: msg.role, content: msg.content };
       }
 
       const resolvedAttachments: AIAttachmentPayload[] = [];
       for (const att of msg.attachments) {
-        if (mIdx === rawMessages.length - 1) {
+        if (isFinalTurn) {
           const inlineEntry = latestValidatedInline.get(att.id);
           if (inlineEntry) {
             resolvedAttachments.push({
@@ -422,6 +492,12 @@ export async function POST(request: NextRequest) {
     }),
   );
 
+  // Enforce final character/token budget after attachment text hydration as well.
+  const trimmedForProvider = trimConversationContext(
+    hydratedMessagesForProvider,
+    effectivePlan,
+  ).messages;
+
   // Resolve system instruction (prefer explicit request value, fallback to DB user_preferences).
   let effectiveSystemInstruction = clientSystemInstruction;
   if (effectiveSystemInstruction === undefined) {
@@ -435,9 +511,10 @@ export async function POST(request: NextRequest) {
     }
   }
 
-  // 8. Pre-flight server-side moderation (never calls paid upstream API when blocked).
+  // 8. Pre-flight server-side moderation (bypassed when `verifiedModel.uncensored === true`
+  //    while keeping auth, rate-limit, Zod, daily quota, and attachment safety active).
   const latestHydratedMsg =
-    hydratedMessagesForProvider[hydratedMessagesForProvider.length - 1];
+    trimmedForProvider[trimmedForProvider.length - 1];
   const textToModerate = [
     latestUserMessage.content,
     ...(latestHydratedMsg?.attachments ?? []).map((a) => a.textContent ?? ""),
@@ -445,7 +522,9 @@ export async function POST(request: NextRequest) {
     .filter(Boolean)
     .join("\n");
 
-  const moderation = moderateChatInput(textToModerate, locale);
+  const moderation = moderateChatInput(textToModerate, locale, {
+    uncensored: verifiedModel.uncensored === true,
+  });
   const encoder = new TextEncoder();
 
   if (!moderation.allowed) {
@@ -549,7 +628,7 @@ export async function POST(request: NextRequest) {
       try {
         const providerStream = provider.generateStream({
           model: verifiedModel.id,
-          messages: hydratedMessagesForProvider,
+          messages: trimmedForProvider,
           systemInstruction: effectiveSystemInstruction,
           enabledTools,
           locale,

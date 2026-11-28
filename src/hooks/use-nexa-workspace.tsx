@@ -18,9 +18,14 @@ import {
   DEFAULT_MODEL_ID,
   getModelById,
   isAllowedModelId,
+  isProModel,
   type AIModelConfig,
   type VerifiedModelId,
 } from "@/config/models";
+import {
+  buildDefaultAccountUsage,
+  type AccountUsageSnapshot,
+} from "@/config/plans";
 import { DEFAULT_ENABLED_TOOLS, isAllowedToolId } from "@/config/tools";
 import { useKeyboardShortcuts } from "@/hooks/use-keyboard-shortcuts";
 import {
@@ -65,8 +70,10 @@ const DEFAULT_PREFERENCES: WorkspacePreferences = {
 interface ApiErrorPayload {
   readonly error?: string;
   readonly message?: string;
+  readonly provider?: string;
   readonly missingKeys?: readonly string[];
   readonly retryAfterSeconds?: number;
+  readonly resetAt?: string;
 }
 
 export interface NexaWorkspaceContextValue {
@@ -106,6 +113,12 @@ export interface NexaWorkspaceContextValue {
     readonly language?: "en" | "ar";
   }) => void;
   readonly userProfile: UserProfileSummary;
+  readonly accountUsage: AccountUsageSnapshot;
+  readonly refreshAccountUsage: () => Promise<void>;
+  readonly applyAccountUsage: (snapshot: AccountUsageSnapshot) => void;
+  readonly upgradePromptModel: AIModelConfig | null;
+  readonly openUpgradePrompt: (model: AIModelConfig) => void;
+  readonly closeUpgradePrompt: () => void;
   readonly startNewChat: () => void;
   readonly selectConversation: (conversationId: string) => void;
   readonly retryLoadConversation: () => void;
@@ -138,9 +151,20 @@ export function NexaWorkspaceProvider({
   const serverDbPreferences = bootstrap?.dbPreferences ?? null;
   const isAuthenticated = Boolean(serverUserProfile?.isAuthenticated);
 
-  const initialDefaultModel = getModelById(
+  const [accountUsage, setAccountUsage] = useState<AccountUsageSnapshot>(
+    () => bootstrap?.initialAccountUsage ?? buildDefaultAccountUsage(),
+  );
+  const [upgradePromptModel, setUpgradePromptModel] =
+    useState<AIModelConfig | null>(null);
+
+  const initialDefaultModelConfig = getModelById(
     serverDbPreferences?.defaultModelId,
-  ).id;
+  );
+  const initialDefaultModel: VerifiedModelId =
+    isProModel(initialDefaultModelConfig) &&
+    (bootstrap?.initialAccountUsage?.plan ?? "free") !== "pro"
+      ? DEFAULT_MODEL_ID
+      : initialDefaultModelConfig.id;
 
   const [conversations, setConversations] = useState<readonly Conversation[]>(
     () => bootstrap?.initialConversations ?? [],
@@ -201,6 +225,35 @@ export function NexaWorkspaceProvider({
       }
       trackedUrls.clear();
     };
+  }, []);
+
+  const refreshAccountUsage = useCallback(async () => {
+    if (!supabaseConfigured || !isAuthenticated) return;
+    try {
+      const res = await fetch("/api/account/usage", {
+        method: "GET",
+        cache: "no-store",
+      });
+      if (!res.ok) return;
+      const data = (await res.json()) as AccountUsageSnapshot;
+      if (data && (data.plan === "free" || data.plan === "pro")) {
+        setAccountUsage(data);
+      }
+    } catch {
+      // Non-blocking background sync.
+    }
+  }, [isAuthenticated, supabaseConfigured]);
+
+  const applyAccountUsage = useCallback((snapshot: AccountUsageSnapshot) => {
+    setAccountUsage(snapshot);
+  }, []);
+
+  const openUpgradePrompt = useCallback((model: AIModelConfig) => {
+    setUpgradePromptModel(model);
+  }, []);
+
+  const closeUpgradePrompt = useCallback(() => {
+    setUpgradePromptModel(null);
   }, []);
 
   const activeConversation = useMemo(
@@ -347,6 +400,14 @@ export function NexaWorkspaceProvider({
   const setSelectedModelId = useCallback(
     (nextModelId: VerifiedModelId) => {
       if (!isAllowedModelId(nextModelId)) return;
+      const targetModel = getModelById(nextModelId);
+
+      // Prompt upgrade when a Free-tier user selects a Pro-only model.
+      if (isProModel(targetModel) && accountUsage.plan !== "pro") {
+        setUpgradePromptModel(targetModel);
+        return;
+      }
+
       setSelectedModelIdState(nextModelId);
       if (activeConversationId) {
         setConversations((prev) =>
@@ -368,7 +429,7 @@ export function NexaWorkspaceProvider({
         }
       }
     },
-    [activeConversationId, isAuthenticated],
+    [accountUsage.plan, activeConversationId, isAuthenticated],
   );
 
   const loadPersistedConversation = useCallback(
@@ -409,7 +470,12 @@ export function NexaWorkspaceProvider({
               conv.id === conversationId ? json.conversation! : conv,
             ),
           );
-          setSelectedModelIdState(json.conversation.modelId);
+          const convModel = getModelById(json.conversation.modelId);
+          setSelectedModelIdState(
+            isProModel(convModel) && accountUsage.plan !== "pro"
+              ? DEFAULT_MODEL_ID
+              : convModel.id,
+          );
         }
         setBanner(null);
       } catch (err) {
@@ -434,6 +500,7 @@ export function NexaWorkspaceProvider({
       }
     },
     [
+      accountUsage.plan,
       isAuthenticated,
       t.chat.loadConversationErrorDesc,
       t.chat.loadConversationErrorTitle,
@@ -451,7 +518,12 @@ export function NexaWorkspaceProvider({
       }
 
       setActiveConversationId(conversationId);
-      setSelectedModelIdState(target.modelId);
+      const targetModel = getModelById(target.modelId);
+      setSelectedModelIdState(
+        isProModel(targetModel) && accountUsage.plan !== "pro"
+          ? DEFAULT_MODEL_ID
+          : targetModel.id,
+      );
       setBanner(null);
       setMobileSidebarOpen(false);
 
@@ -465,7 +537,14 @@ export function NexaWorkspaceProvider({
         );
       }
     },
-    [conversations, isAuthenticated, isStreaming, loadPersistedConversation, stopGeneration],
+    [
+      accountUsage.plan,
+      conversations,
+      isAuthenticated,
+      isStreaming,
+      loadPersistedConversation,
+      stopGeneration,
+    ],
   );
 
   const retryLoadConversation = useCallback(() => {
@@ -736,10 +815,14 @@ export function NexaWorkspaceProvider({
           }
 
           if (errCode === "PROVIDER_NOT_CONFIGURED") {
+            const baseProviderDesc =
+              errPayload.provider === "openai-compatible"
+                ? t.chat.cloudProviderSetupDesc
+                : t.chat.providerSetupDesc;
             const missingLabel =
               errPayload.missingKeys && errPayload.missingKeys.length > 0
-                ? `${t.chat.providerSetupDesc} (${errPayload.missingKeys.join(", ")})`
-                : t.chat.providerSetupDesc;
+                ? `${baseProviderDesc} (${errPayload.missingKeys.join(", ")})`
+                : baseProviderDesc;
 
             setConversations((prev) =>
               prev.map((conv) =>
@@ -783,6 +866,64 @@ export function NexaWorkspaceProvider({
               actionLabel: t.profile.signIn,
               actionKind: "sign-in",
             });
+            return;
+          }
+
+          if (res.status === 403 && errCode === "PRO_REQUIRED") {
+            activeStreamTargetRef.current = null;
+            setConversations((prev) =>
+              prev.map((conv) =>
+                conv.id === resolvedConvId
+                  ? {
+                      ...conv,
+                      messages: conv.messages.filter(
+                        (m) => m.id !== params.assistantPlaceholderId,
+                      ),
+                    }
+                  : conv,
+              ),
+            );
+            setBanner({
+              id: createClientId(),
+              tone: "info",
+              title: t.chat.proRequiredTitle,
+              description: errPayload.message ?? t.billing.unlockModelDesc,
+              actionLabel: t.billing.viewPlansCta,
+              actionKind: "upgrade-pricing",
+              upgradeMeta: { kind: "pro_required" },
+            });
+            void refreshAccountUsage();
+            return;
+          }
+
+          if (res.status === 429 && errCode === "QUOTA_EXCEEDED") {
+            activeStreamTargetRef.current = null;
+            const quotaMsg = errPayload.message ?? t.chat.quotaExceededTitle;
+            setConversations((prev) =>
+              prev.map((conv) =>
+                conv.id === resolvedConvId
+                  ? {
+                      ...conv,
+                      messages: conv.messages.filter(
+                        (m) => m.id !== params.assistantPlaceholderId,
+                      ),
+                    }
+                  : conv,
+              ),
+            );
+            setBanner({
+              id: createClientId(),
+              tone: "warning",
+              title: t.chat.quotaExceededTitle,
+              description: quotaMsg,
+              actionLabel: t.billing.viewPlansCta,
+              actionKind: "upgrade-pricing",
+              upgradeMeta: {
+                kind: "quota_exceeded",
+                ...(errPayload.resetAt ? { resetAt: errPayload.resetAt } : {}),
+              },
+            });
+            void refreshAccountUsage();
             return;
           }
 
@@ -1020,6 +1161,7 @@ export function NexaWorkspaceProvider({
                 };
               }),
             );
+            void refreshAccountUsage();
           } else if (event.type === "error") {
             const targetConvId = resolvedConvId;
             activeStreamTargetRef.current = null;
@@ -1049,12 +1191,14 @@ export function NexaWorkspaceProvider({
               actionLabel: t.chat.regenerateResponse,
               actionKind: "regenerate",
             });
+            void refreshAccountUsage();
           }
         }
 
         // Ensure streaming message transitions to complete if stream closed without explicit done frame.
         if (!controller.signal.aborted && activeStreamTargetRef.current) {
           finalizeAbortedStreamMessage();
+          void refreshAccountUsage();
         }
       } catch (err) {
         if (
@@ -1104,8 +1248,14 @@ export function NexaWorkspaceProvider({
       finalizeAbortedStreamMessage,
       locale,
       preferences.systemInstruction,
+      refreshAccountUsage,
+      t.billing.unlockModelDesc,
+      t.billing.viewPlansCta,
+      t.chat.cloudProviderSetupDesc,
+      t.chat.proRequiredTitle,
       t.chat.providerSetupDesc,
       t.chat.providerSetupTitle,
+      t.chat.quotaExceededTitle,
       t.chat.rateLimitedTitle,
       t.chat.regenerateResponse,
       t.chat.signInRequiredDesc,
@@ -1442,6 +1592,14 @@ export function NexaWorkspaceProvider({
 
   const updatePreferences = useCallback(
     (patch: Partial<WorkspacePreferences>) => {
+      if (patch.defaultModelId) {
+        const candidateModel = getModelById(patch.defaultModelId);
+        if (isProModel(candidateModel) && accountUsage.plan !== "pro") {
+          setUpgradePromptModel(candidateModel);
+          return;
+        }
+      }
+
       setPreferences((prev) => {
         const next = { ...prev, ...patch };
         if (patch.defaultModelId && !activeConversationId) {
@@ -1463,7 +1621,12 @@ export function NexaWorkspaceProvider({
 
       toast.success(t.settings.settingsSavedToast);
     },
-    [activeConversationId, persistPreferencesRemote, t.settings.settingsSavedToast],
+    [
+      accountUsage.plan,
+      activeConversationId,
+      persistPreferencesRemote,
+      t.settings.settingsSavedToast,
+    ],
   );
 
   const clearLocalWorkspace = useCallback(() => {
@@ -1533,6 +1696,12 @@ export function NexaWorkspaceProvider({
       updatePreferences,
       syncAppearanceToDb,
       userProfile,
+      accountUsage,
+      refreshAccountUsage,
+      applyAccountUsage,
+      upgradePromptModel,
+      openUpgradePrompt,
+      closeUpgradePrompt,
       startNewChat,
       selectConversation,
       retryLoadConversation,
@@ -1574,6 +1743,12 @@ export function NexaWorkspaceProvider({
       updatePreferences,
       syncAppearanceToDb,
       userProfile,
+      accountUsage,
+      refreshAccountUsage,
+      applyAccountUsage,
+      upgradePromptModel,
+      openUpgradePrompt,
+      closeUpgradePrompt,
       startNewChat,
       selectConversation,
       retryLoadConversation,
@@ -1599,7 +1774,7 @@ export function useNexaWorkspace(): NexaWorkspaceContextValue {
   const ctx = useContext(NexaWorkspaceContext);
   if (!ctx) {
     throw new Error(
-      "useNexaWorkspace must be used within a NexaWorkspaceProvider.",
+      "useNexaWorkspace must be used inside a <NexaWorkspaceProvider />",
     );
   }
   return ctx;

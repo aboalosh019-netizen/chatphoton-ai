@@ -105,6 +105,8 @@ export function ChatWorkspace() {
       regenerateLastResponse();
     } else if (bannerActionKind === "sign-in") {
       router.push("/login");
+    } else if (bannerActionKind === "upgrade-pricing") {
+      router.push("/pricing");
     }
   }, [bannerActionKind, regenerateLastResponse, retryLoadConversation, router]);
 

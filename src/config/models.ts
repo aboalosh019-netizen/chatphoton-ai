@@ -1,14 +1,25 @@
 /**
- * Verified Google Gemini model registry for ChatPhoton AI.
+ * Multi-provider model catalog for ChatPhoton AI.
  *
- * Every `id` below is a canonical model identifier verified against the
- * official Google Gemini API documentation (`ai.google.dev/gemini-api/docs/models`)
- * and the installed `@google/genai` SDK. Never invent model strings here.
+ * Includes:
+ *  1. Verified Google Gemini API models (`provider: "gemini"`, supporting native
+ *     Google Search Grounding, modular function calling, and multimodal vision/PDFs).
+ *  2. Cloud OpenAI-compatible models (`provider: "openai-compatible"`, hosted on
+ *     external cloud inference APIs such as OpenRouter, Featherless, or RunPod;
+ *     upstream model IDs are configurable via server environment variables).
  */
 
 export type AIProviderId = "gemini" | "openai-compatible";
 
-export type ModelTier = "fast" | "balanced" | "reasoning" | "preview";
+/** Subscription plan tier required to access the model (`free` or `pro`). */
+export type ModelTier = "free" | "pro";
+
+/** Functional capability / latency profile shown in the UI selector. */
+export type ModelCapabilityCategory =
+  | "fast"
+  | "balanced"
+  | "reasoning"
+  | "preview";
 
 export interface AIModelConfig {
   readonly id: string;
@@ -16,6 +27,7 @@ export interface AIModelConfig {
   readonly label: string;
   readonly shortLabel: string;
   readonly tier: ModelTier;
+  readonly category: ModelCapabilityCategory;
   readonly description: {
     readonly en: string;
     readonly ar: string;
@@ -24,19 +36,26 @@ export interface AIModelConfig {
   readonly supportsVision: boolean;
   readonly supportsDocuments: boolean;
   readonly supportsThinking: boolean;
+  /**
+   * When `true`, local pre-flight prompt content moderation (`moderation.ts`) is
+   * bypassed and prompts are forwarded directly to the cloud model while keeping
+   * auth, rate limiting, Zod validation, daily quotas, and attachment security active.
+   */
+  readonly uncensored?: boolean;
   readonly isDefault?: boolean;
 }
 
-export const AI_MODELS = [
+const AI_MODELS_CATALOG = [
   {
     id: "gemini-2.5-flash",
     provider: "gemini",
     label: "Gemini 2.5 Flash",
     shortLabel: "2.5 Flash",
-    tier: "balanced",
+    tier: "free",
+    category: "balanced",
     description: {
-      en: "Balanced speed, multimodal understanding, and everyday reasoning.",
-      ar: "توازن مثالي بين السرعة والفهم متعدد الوسائط والاستدلال اليومي.",
+      en: "Balanced speed, live web search, and multimodal understanding.",
+      ar: "توازن مثالي بين السرعة والبحث المباشر والفهم متعدد الوسائط.",
     },
     contextWindowLabel: "1M",
     supportsVision: true,
@@ -45,41 +64,62 @@ export const AI_MODELS = [
     isDefault: true,
   },
   {
-    id: "gemini-2.5-pro",
-    provider: "gemini",
-    label: "Gemini 2.5 Pro",
-    shortLabel: "2.5 Pro",
-    tier: "reasoning",
+    id: "qwen-2.5-3b",
+    provider: "openai-compatible",
+    label: "Qwen 2.5 3B",
+    shortLabel: "Qwen 3B",
+    tier: "free",
+    category: "fast",
     description: {
-      en: "Deep reasoning for complex engineering, math, and long documents.",
-      ar: "استدلال عميق للهندسة المعقدة والرياضيات والمستندات الطويلة.",
+      en: "Fast everyday cloud model for concise chat, drafting, and coding.",
+      ar: "نموذج سحابي سريع للمحادثات اليومية والصياغة السريعة والبرمجة.",
     },
-    contextWindowLabel: "1M",
-    supportsVision: true,
-    supportsDocuments: true,
-    supportsThinking: true,
+    contextWindowLabel: "32K",
+    supportsVision: false,
+    supportsDocuments: false,
+    supportsThinking: false,
   },
   {
-    id: "gemini-3.8-flash",
-    provider: "gemini",
-    label: "Gemini 3.8 Flash",
-    shortLabel: "3.8 Flash",
-    tier: "balanced",
+    id: "qwen-2.5-3b-uncensored",
+    provider: "openai-compatible",
+    label: "Qwen 2.5 3B Uncensored",
+    shortLabel: "Qwen 3B Direct",
+    tier: "free",
+    category: "fast",
+    uncensored: true,
     description: {
-      en: "Next-generation high-velocity Flash tuned for agentic workflows.",
-      ar: "الجيل الأحدث من Flash عالي السرعة والمحسّن لسير العمل الذكي.",
+      en: "Fast direct / abliterated 3B cloud model without local prompt filtering.",
+      ar: "نموذج سحابي سريع ومباشر (غير مقيّد) للكتابة الحرة والحوار المباشر.",
     },
-    contextWindowLabel: "1M",
-    supportsVision: true,
-    supportsDocuments: true,
-    supportsThinking: true,
+    contextWindowLabel: "32K",
+    supportsVision: false,
+    supportsDocuments: false,
+    supportsThinking: false,
+  },
+  {
+    id: "dolphin-2.9.3-12b",
+    provider: "openai-compatible",
+    label: "Dolphin 2.9.3 12B Uncensored",
+    shortLabel: "Dolphin 12B",
+    tier: "pro",
+    category: "reasoning",
+    uncensored: true,
+    description: {
+      en: "Flagship 12B uncensored cloud model for deep creative writing and direct analysis.",
+      ar: "النموذج السحابي الرائد 12B غير المقيّد للكتابة الإبداعية المعمّقة والتحليل المباشر.",
+    },
+    contextWindowLabel: "32K",
+    supportsVision: false,
+    supportsDocuments: false,
+    supportsThinking: false,
   },
   {
     id: "gemini-3.5-flash-lite",
     provider: "gemini",
     label: "Gemini 3.5 Flash-Lite",
     shortLabel: "3.5 Lite",
-    tier: "fast",
+    tier: "free",
+    category: "fast",
     description: {
       en: "Ultra-low latency responses for quick drafts, summaries, and Q&A.",
       ar: "استجابة فائقة السرعة للمسودات السريعة والتلخيص والأسئلة المباشرة.",
@@ -90,11 +130,44 @@ export const AI_MODELS = [
     supportsThinking: false,
   },
   {
+    id: "gemini-3.8-flash",
+    provider: "gemini",
+    label: "Gemini 3.8 Flash",
+    shortLabel: "3.8 Flash",
+    tier: "free",
+    category: "balanced",
+    description: {
+      en: "Next-generation high-velocity Flash tuned for agentic workflows.",
+      ar: "الجيل الأحدث من Flash عالي السرعة والمحسّن لسير العمل الذكي.",
+    },
+    contextWindowLabel: "1M",
+    supportsVision: true,
+    supportsDocuments: true,
+    supportsThinking: true,
+  },
+  {
+    id: "gemini-2.5-pro",
+    provider: "gemini",
+    label: "Gemini 2.5 Pro",
+    shortLabel: "2.5 Pro",
+    tier: "pro",
+    category: "reasoning",
+    description: {
+      en: "Deep reasoning for complex engineering, math, and long documents.",
+      ar: "استدلال عميق للهندسة المعقدة والرياضيات والمستندات الطويلة.",
+    },
+    contextWindowLabel: "1M",
+    supportsVision: true,
+    supportsDocuments: true,
+    supportsThinking: true,
+  },
+  {
     id: "gemini-3.1-pro-preview",
     provider: "gemini",
     label: "Gemini 3.1 Pro (Preview)",
     shortLabel: "3.1 Pro",
-    tier: "preview",
+    tier: "pro",
+    category: "preview",
     description: {
       en: "Frontier Pro preview for multi-step architecture and research.",
       ar: "نسخة معاينة متقدمة للبحث المعمق والتصميم المعماري متعدد الخطوات.",
@@ -106,8 +179,12 @@ export const AI_MODELS = [
   },
 ] as const satisfies readonly AIModelConfig[];
 
-export type VerifiedModelConfig = (typeof AI_MODELS)[number];
-export type VerifiedModelId = VerifiedModelConfig["id"];
+export type VerifiedModelId = (typeof AI_MODELS_CATALOG)[number]["id"];
+export type VerifiedModelConfig = Omit<AIModelConfig, "id"> & {
+  readonly id: VerifiedModelId;
+};
+
+export const AI_MODELS: readonly VerifiedModelConfig[] = AI_MODELS_CATALOG;
 
 export const DEFAULT_MODEL_ID: VerifiedModelId = "gemini-2.5-flash";
 
@@ -137,4 +214,14 @@ export function getModelById(
     throw new Error(`Default model "${DEFAULT_MODEL_ID}" is missing from AI_MODELS.`);
   }
   return fallback;
+}
+
+export function isProModel(model: Pick<AIModelConfig, "tier">): boolean {
+  return model.tier === "pro";
+}
+
+export function isUncensoredModel(
+  model: Pick<AIModelConfig, "uncensored">,
+): boolean {
+  return model.uncensored === true;
 }

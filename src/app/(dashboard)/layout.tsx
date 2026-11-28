@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { Suspense, type ReactNode } from "react";
 
 import { SettingsDialog } from "@/components/settings/settings-dialog";
+import { ProUpgradeDialog } from "@/components/settings/usage-meter-card";
 import { AppSidebar, MobileSidebar } from "@/components/sidebar/app-sidebar";
 import { Skeleton } from "@/components/ui/skeleton";
 import { NexaWorkspaceProvider } from "@/hooks/use-nexa-workspace";
@@ -27,6 +28,7 @@ async function AuthenticatedWorkspaceShell({
         <MobileSidebar />
         <main className="flex min-w-0 flex-1 flex-col">{children}</main>
         <SettingsDialog />
+        <ProUpgradeDialog />
       </div>
     </NexaWorkspaceProvider>
   );

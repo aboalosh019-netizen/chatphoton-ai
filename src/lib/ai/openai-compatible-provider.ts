@@ -8,7 +8,12 @@ import {
   type GenerateStreamOptions,
   type StreamEvent,
 } from "@/lib/ai/types";
-import { getMissingEnvKeys, getServerEnv } from "@/lib/security/env";
+import {
+  getMissingEnvKeys,
+  getServerEnv,
+  type EnvKey,
+  type ServerEnv,
+} from "@/lib/security/env";
 
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "::1"]);
 
@@ -20,10 +25,71 @@ const BLOCKED_HOSTNAMES = new Set([
   "instance-data",
 ]);
 
+/**
+ * Default upstream OpenAI-compatible cloud model identifiers (e.g. OpenRouter /
+ * Featherless / Together). Operators can override any of these via `.env.local`
+ * (`CLOUD_MODEL_QWEN_3B`, `CLOUD_MODEL_QWEN_3B_UNCENSORED`, `CLOUD_MODEL_DOLPHIN_12B`)
+ * without code changes.
+ */
+export const DEFAULT_CLOUD_MODEL_UPSTREAM_IDS = {
+  "qwen-2.5-3b": "qwen/qwen-2.5-3b-instruct",
+  "qwen-2.5-3b-uncensored": "huihui-ai/qwen2.5-3b-instruct-abliterated",
+  "dolphin-2.9.3-12b": "cognitivecomputations/dolphin-2.9.3-mistral-nemo-12b",
+} as const;
+
+export type CloudCatalogModelId = keyof typeof DEFAULT_CLOUD_MODEL_UPSTREAM_IDS;
+
+export function resolveUpstreamCloudModelId(
+  modelId: string,
+  envOverrides?: Partial<
+    Pick<
+      ServerEnv,
+      | "CLOUD_MODEL_QWEN_3B"
+      | "CLOUD_MODEL_QWEN_3B_UNCENSORED"
+      | "CLOUD_MODEL_DOLPHIN_12B"
+    >
+  >,
+): string {
+  const env = envOverrides ?? getServerEnv();
+  if (modelId === "qwen-2.5-3b") {
+    return (
+      env.CLOUD_MODEL_QWEN_3B ?? DEFAULT_CLOUD_MODEL_UPSTREAM_IDS["qwen-2.5-3b"]
+    );
+  }
+  if (modelId === "qwen-2.5-3b-uncensored") {
+    return (
+      env.CLOUD_MODEL_QWEN_3B_UNCENSORED ??
+      DEFAULT_CLOUD_MODEL_UPSTREAM_IDS["qwen-2.5-3b-uncensored"]
+    );
+  }
+  if (modelId === "dolphin-2.9.3-12b") {
+    return (
+      env.CLOUD_MODEL_DOLPHIN_12B ??
+      DEFAULT_CLOUD_MODEL_UPSTREAM_IDS["dolphin-2.9.3-12b"]
+    );
+  }
+  return modelId;
+}
+
 function stripIpv6Brackets(hostname: string): string {
   return hostname.startsWith("[") && hostname.endsWith("]")
     ? hostname.slice(1, -1).toLowerCase()
     : hostname.toLowerCase();
+}
+
+function isLoopbackUrlString(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl.trim());
+    const host = stripIpv6Brackets(parsed.hostname);
+    return (
+      LOOPBACK_HOSTS.has(host) ||
+      host.endsWith(".localhost") ||
+      host.startsWith("127.") ||
+      host === "0:0:0:0:0:0:0:1"
+    );
+  } catch {
+    return false;
+  }
 }
 
 function isPrivateOrReservedIpv4(host: string): {
@@ -269,7 +335,7 @@ function buildOpenAIMessages(
 
 /**
  * Parses an OpenAI `/v1/chat/completions` `text/event-stream` response body
- * into normalized NEXA `StreamEvent` items.
+ * into normalized ChatPhoton `StreamEvent` items.
  */
 export async function* parseOpenAICompatSseStream(
   body: ReadableStream<Uint8Array>,
@@ -349,6 +415,14 @@ export interface OpenAICompatibleProviderConfig {
   readonly apiKey?: string;
   readonly nodeEnv?: string;
   readonly fetchImpl?: typeof fetch;
+  readonly modelOverrides?: Partial<
+    Pick<
+      ServerEnv,
+      | "CLOUD_MODEL_QWEN_3B"
+      | "CLOUD_MODEL_QWEN_3B_UNCENSORED"
+      | "CLOUD_MODEL_DOLPHIN_12B"
+    >
+  >;
 }
 
 export class OpenAICompatibleProvider implements AIProvider {
@@ -360,14 +434,33 @@ export class OpenAICompatibleProvider implements AIProvider {
   }
 
   isConfigured(): boolean {
-    const baseUrl =
-      this.customConfig?.baseUrl ?? getServerEnv().OPENAI_COMPAT_BASE_URL;
-    return Boolean(baseUrl && baseUrl.trim().length > 0);
+    if (this.customConfig?.baseUrl) {
+      return this.customConfig.baseUrl.trim().length > 0;
+    }
+    const env = getServerEnv();
+    if (!env.OPENAI_COMPAT_BASE_URL) {
+      return false;
+    }
+    // Remote cloud inference endpoints require OPENAI_COMPAT_API_KEY; local
+    // development loopback servers may omit it.
+    if (!isLoopbackUrlString(env.OPENAI_COMPAT_BASE_URL)) {
+      return Boolean(env.OPENAI_COMPAT_API_KEY);
+    }
+    return true;
   }
 
   getMissingEnvKeys(): readonly string[] {
     if (this.customConfig?.baseUrl) return [];
-    return getMissingEnvKeys("openaiCompat");
+    const env = getServerEnv();
+    const missing: EnvKey[] = [...getMissingEnvKeys("openaiCompat")];
+    if (
+      (!env.OPENAI_COMPAT_BASE_URL ||
+        !isLoopbackUrlString(env.OPENAI_COMPAT_BASE_URL)) &&
+      !env.OPENAI_COMPAT_API_KEY
+    ) {
+      missing.push("OPENAI_COMPAT_API_KEY");
+    }
+    return missing;
   }
 
   async *generateStream(
@@ -381,7 +474,7 @@ export class OpenAICompatibleProvider implements AIProvider {
         type: "error",
         code: "PROVIDER_NOT_CONFIGURED",
         message:
-          "OpenAI-compatible provider is not configured on the server (missing OPENAI_COMPAT_BASE_URL).",
+          "Cloud OpenAI-compatible provider is not configured on the server (missing OPENAI_COMPAT_BASE_URL).",
       };
       return;
     }
@@ -407,6 +500,20 @@ export class OpenAICompatibleProvider implements AIProvider {
     }
 
     const apiKey = this.customConfig?.apiKey ?? env.OPENAI_COMPAT_API_KEY;
+    if (
+      !this.customConfig?.baseUrl &&
+      !isLoopbackUrlString(rawBaseUrl) &&
+      !apiKey
+    ) {
+      yield {
+        type: "error",
+        code: "PROVIDER_NOT_CONFIGURED",
+        message:
+          "Cloud OpenAI-compatible API key is not configured on the server (missing OPENAI_COMPAT_API_KEY).",
+      };
+      return;
+    }
+
     const headers: Record<string, string> = {
       "Content-Type": "application/json",
       Accept: "text/event-stream",
@@ -414,6 +521,11 @@ export class OpenAICompatibleProvider implements AIProvider {
     if (apiKey) {
       headers.Authorization = `Bearer ${apiKey}`;
     }
+
+    const upstreamModelId = resolveUpstreamCloudModelId(
+      options.model,
+      this.customConfig?.modelOverrides,
+    );
 
     const fetchFn = this.customConfig?.fetchImpl ?? fetch;
 
@@ -424,7 +536,7 @@ export class OpenAICompatibleProvider implements AIProvider {
         headers,
         signal: options.signal,
         body: JSON.stringify({
-          model: options.model,
+          model: upstreamModelId,
           stream: true,
           messages: buildOpenAIMessages(
             options.messages,

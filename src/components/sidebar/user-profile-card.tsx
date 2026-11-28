@@ -6,6 +6,7 @@ import { useTransition } from "react";
 
 import { signOutAction } from "@/app/(auth)/actions";
 import { useLocale } from "@/components/providers/locale-provider";
+import { PlanBadge } from "@/components/settings/usage-meter-card";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import {
@@ -13,6 +14,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { useNexaWorkspace } from "@/hooks/use-nexa-workspace";
 import type { UserProfileSummary } from "@/types/chat";
 
 interface UserProfileCardProps {
@@ -38,6 +40,7 @@ export function UserProfileCard({
   onNavigate,
 }: UserProfileCardProps) {
   const { t, dir } = useLocale();
+  const { accountUsage } = useNexaWorkspace();
   const [isSigningOut, startSignOut] = useTransition();
 
   const initials = profile.isAuthenticated
@@ -71,7 +74,10 @@ export function UserProfileCard({
           </button>
         </TooltipTrigger>
         <TooltipContent side={dir === "rtl" ? "left" : "right"}>
-          {profile.displayName}
+          {profile.displayName} ·{" "}
+          {accountUsage.plan === "pro"
+            ? t.billing.planPro
+            : t.billing.planFree}
         </TooltipContent>
       </Tooltip>
     );
@@ -89,9 +95,12 @@ export function UserProfileCard({
       </Avatar>
 
       <div className="min-w-0 flex-1">
-        <p className="truncate text-xs font-medium text-sidebar-foreground">
-          {profile.displayName}
-        </p>
+        <div className="flex items-center gap-1.5">
+          <p className="truncate text-xs font-medium text-sidebar-foreground">
+            {profile.displayName}
+          </p>
+          <PlanBadge plan={accountUsage.plan} className="shrink-0 px-1.5 py-0" />
+        </div>
         <p className="text-muted-foreground truncate text-[11px]">{statusLine}</p>
       </div>
 

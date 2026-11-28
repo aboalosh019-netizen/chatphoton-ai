@@ -1,6 +1,16 @@
 "use client";
 
-import { Brain, Check, ChevronDown, Eye, Sparkles, Zap } from "lucide-react";
+import {
+  Brain,
+  Check,
+  ChevronDown,
+  Crown,
+  Eye,
+  Flame,
+  Lock,
+  Sparkles,
+  Zap,
+} from "lucide-react";
 
 import { useLocale } from "@/components/providers/locale-provider";
 import { Button } from "@/components/ui/button";
@@ -15,10 +25,14 @@ import {
 } from "@/components/ui/dropdown-menu";
 import {
   AI_MODELS,
+  getModelById,
+  isProModel,
+  isUncensoredModel,
   type AIModelConfig,
-  type ModelTier,
+  type ModelCapabilityCategory,
   type VerifiedModelId,
 } from "@/config/models";
+import { useNexaWorkspace } from "@/hooks/use-nexa-workspace";
 import { cn } from "@/lib/utils";
 
 interface ModelSelectorProps {
@@ -28,11 +42,20 @@ interface ModelSelectorProps {
   readonly align?: "start" | "center" | "end";
 }
 
-function TierIcon({ tier }: { readonly tier: ModelTier }) {
-  if (tier === "fast") {
+function CategoryIcon({
+  category,
+  uncensored,
+}: {
+  readonly category: ModelCapabilityCategory;
+  readonly uncensored?: boolean;
+}) {
+  if (uncensored) {
+    return <Flame className="text-accent-blue size-3.5 shrink-0" />;
+  }
+  if (category === "fast") {
     return <Zap className="text-accent-blue size-3.5 shrink-0" />;
   }
-  if (tier === "reasoning" || tier === "preview") {
+  if (category === "reasoning" || category === "preview") {
     return <Brain className="text-primary size-3.5 shrink-0" />;
   }
   return <Sparkles className="text-primary size-3.5 shrink-0" />;
@@ -45,10 +68,12 @@ export function ModelSelector({
   align = "start",
 }: ModelSelectorProps) {
   const { locale, t } = useLocale();
-  const active: AIModelConfig =
-    AI_MODELS.find((m) => m.id === value) ?? AI_MODELS[0];
+  const { accountUsage } = useNexaWorkspace();
+  const userIsPro = accountUsage.plan === "pro";
 
-  const tierLabels: Record<ModelTier, string> = {
+  const active: AIModelConfig = getModelById(value);
+
+  const categoryLabels: Record<ModelCapabilityCategory, string> = {
     fast: t.header.tierFast,
     balanced: t.header.tierBalanced,
     reasoning: t.header.tierReasoning,
@@ -64,8 +89,11 @@ export function ModelSelector({
             aria-label={t.header.selectModel}
             className="bg-muted/70 hover:bg-muted text-foreground/90 border-border inline-flex h-7 items-center gap-1 rounded-full border px-2 text-xs font-medium transition-colors sm:gap-1.5 sm:px-2.5"
           >
-            <TierIcon tier={active.tier} />
-            <span className="max-w-20 truncate sm:max-w-none">
+            <CategoryIcon
+              category={active.category}
+              uncensored={active.uncensored}
+            />
+            <span className="max-w-22 truncate sm:max-w-none">
               {active.shortLabel}
             </span>
             <ChevronDown className="text-muted-foreground size-3 shrink-0" />
@@ -78,7 +106,10 @@ export function ModelSelector({
             aria-label={t.header.selectModel}
             className="h-8.5 gap-1.5 px-2 text-xs font-medium sm:h-8 sm:px-2.5"
           >
-            <TierIcon tier={active.tier} />
+            <CategoryIcon
+              category={active.category}
+              uncensored={active.uncensored}
+            />
             <span className="truncate sm:hidden">{active.shortLabel}</span>
             <span className="hidden max-w-44 truncate sm:inline">
               {active.label}
@@ -90,16 +121,22 @@ export function ModelSelector({
 
       <DropdownMenuContent
         align={align}
-        className="w-80 max-w-[calc(100vw-1.5rem)] p-1.5"
+        className="max-h-[min(78dvh,32rem)] w-84 max-w-[calc(100vw-1.5rem)] overflow-y-auto p-1.5"
       >
         <DropdownMenuLabel className="flex items-center justify-between px-2 py-1 text-[11px]">
           <span>{t.header.modelCapabilities}</span>
-          <span className="text-accent-blue font-mono text-[10px]">Gemini</span>
+          <span className="text-accent-blue font-mono text-[10px] uppercase">
+            {userIsPro ? t.billing.planPro : t.billing.planFree}
+          </span>
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
         <DropdownMenuGroup className="flex flex-col gap-0.5">
           {AI_MODELS.map((model) => {
             const selected = model.id === active.id;
+            const proRequired = isProModel(model);
+            const lockedForUser = proRequired && !userIsPro;
+            const uncensored = isUncensoredModel(model);
+
             return (
               <DropdownMenuItem
                 key={model.id}
@@ -107,20 +144,42 @@ export function ModelSelector({
                 className={cn(
                   "flex cursor-pointer items-start gap-2.5 rounded-lg px-2.5 py-2",
                   selected && "bg-accent/70",
+                  lockedForUser && "opacity-90",
                 )}
               >
                 <span className="mt-0.5">
-                  <TierIcon tier={model.tier} />
+                  <CategoryIcon
+                    category={model.category}
+                    uncensored={uncensored}
+                  />
                 </span>
 
                 <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     <span className="truncate text-xs font-medium text-foreground">
                       {model.label}
                     </span>
-                    <span className="bg-muted text-muted-foreground rounded px-1.5 py-0.2 text-[10px] font-medium">
-                      {tierLabels[model.tier]}
-                    </span>
+
+                    {proRequired ? (
+                      <span className="border-primary/35 bg-primary/15 text-primary inline-flex items-center gap-0.5 rounded px-1.5 py-0.2 text-[10px] font-semibold">
+                        {lockedForUser ? (
+                          <Lock className="size-2.5" />
+                        ) : (
+                          <Crown className="size-2.5" />
+                        )}
+                        <span>{t.header.proBadge}</span>
+                      </span>
+                    ) : (
+                      <span className="bg-muted text-muted-foreground rounded px-1.5 py-0.2 text-[10px] font-medium">
+                        {categoryLabels[model.category]}
+                      </span>
+                    )}
+
+                    {uncensored && (
+                      <span className="border-accent-blue/35 bg-accent-blue/15 text-accent-blue rounded border px-1.5 py-0.2 text-[10px] font-medium">
+                        {t.header.uncensoredBadge}
+                      </span>
+                    )}
                   </div>
 
                   <p className="text-muted-foreground mt-0.5 text-[11px] leading-snug">
@@ -129,7 +188,10 @@ export function ModelSelector({
 
                   <div className="text-muted-foreground mt-1.5 flex flex-wrap items-center gap-2 text-[10px]">
                     <span className="font-mono">
-                      {model.contextWindowLabel} {t.header.contextWindow}
+                      {model.provider === "gemini"
+                        ? t.header.providerGemini
+                        : t.header.providerCloud}{" "}
+                      · {model.contextWindowLabel} {t.header.contextWindow}
                     </span>
                     {model.supportsVision && (
                       <span className="inline-flex items-center gap-0.5">
@@ -146,12 +208,17 @@ export function ModelSelector({
                   </div>
                 </div>
 
-                {selected && (
+                {selected ? (
                   <Check
                     className="text-primary mt-0.5 size-4 shrink-0"
                     aria-hidden="true"
                   />
-                )}
+                ) : lockedForUser ? (
+                  <Lock
+                    className="text-muted-foreground mt-0.5 size-3.5 shrink-0"
+                    aria-hidden="true"
+                  />
+                ) : null}
               </DropdownMenuItem>
             );
           })}

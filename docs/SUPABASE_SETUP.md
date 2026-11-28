@@ -1,6 +1,6 @@
 # ChatPhoton AI — Supabase Setup & SQL Migration Guide
 
-This guide walks through connecting **ChatPhoton AI** to a hosted **Supabase** PostgreSQL + Auth project while enforcing Row Level Security (RLS) and server-side session verification.
+This guide walks through connecting **ChatPhoton AI** to a hosted **Supabase** PostgreSQL + Auth project while enforcing Row Level Security (RLS), atomic daily quotas, redeem-code activation, and server-side session verification.
 
 ---
 
@@ -31,9 +31,19 @@ NEXT_PUBLIC_APP_URL=http://localhost:3000
 # Server-only secrets (NEVER prefix with NEXT_PUBLIC_)
 SUPABASE_SERVICE_ROLE_KEY=<your-service-role-key>
 GEMINI_API_KEY=<your-google-gemini-api-key>
+
+# Optional comma-separated administrator emails for /admin & /api/admin/*
+ADMIN_EMAILS=you@example.com
+
+# Optional cloud OpenAI-compatible inference API (e.g. OpenRouter, Featherless, RunPod)
+OPENAI_COMPAT_BASE_URL=https://openrouter.ai/api/v1
+OPENAI_COMPAT_API_KEY=<your-cloud-provider-api-key>
+CLOUD_MODEL_QWEN_3B=
+CLOUD_MODEL_QWEN_3B_UNCENSORED=
+CLOUD_MODEL_DOLPHIN_12B=
 ```
 
-> **Security Note:** `SUPABASE_SERVICE_ROLE_KEY` bypasses RLS and is read exclusively inside `src/lib/security/env.ts` (`server-only`). Never expose it to client components.
+> **Security Note:** `SUPABASE_SERVICE_ROLE_KEY`, `ADMIN_EMAILS`, and AI API keys are read exclusively inside `src/lib/security/env.ts` (`server-only`) and are never exposed to client bundles.
 
 ---
 
@@ -57,12 +67,13 @@ In the Supabase Dashboard, go to **Authentication → URL Configuration**:
 
 ---
 
-## 4. Run the Database Migrations (`001` & `002`)
+## 4. Run the Database Migrations (`001`, `002`, and `003`)
 
 ### Option A — Supabase Dashboard SQL Editor (Fastest)
 1. Open **SQL Editor → New query** in the Supabase Dashboard.
 2. Paste and run [`supabase/migrations/001_initial_schema.sql`](../supabase/migrations/001_initial_schema.sql), confirming `Success. No rows returned`.
 3. Paste and run [`supabase/migrations/002_storage_and_phase5.sql`](../supabase/migrations/002_storage_and_phase5.sql) to provision the private `chat-attachments` Storage bucket, per-user `storage.objects` RLS policies, and the `messages.metadata` column for AI tool traces and grounding citations.
+4. Paste and run [`supabase/migrations/003_monetization_and_quotas.sql`](../supabase/migrations/003_monetization_and_quotas.sql) to provision Free/Pro plan columns on `profiles`, the `daily_usage`, `redeem_codes`, and `redeem_redemptions` tables with strict RLS, and the atomic `consume_daily_quota` and `redeem_pro_code` RPC functions.
 
 ### Option B — Supabase CLI
 ```bash
@@ -77,22 +88,24 @@ npx supabase db push
 
 | Object | Purpose |
 | --- | --- |
-| `public.profiles` | `id` (`auth.users` FK `ON DELETE CASCADE`), `display_name`, `avatar_url`, `created_at` |
+| `public.profiles` | `id` (`auth.users` FK `ON DELETE CASCADE`), `display_name`, `avatar_url`, `plan` (`'free' \| 'pro'`), `pro_expires_at`, `created_at` |
+| `trg_profiles_protect_plan_columns` | Blocks direct client self-upgrades of `plan` / `pro_expires_at` via PostgREST |
 | `public.conversations` | `id`, `user_id`, `title`, `model`, `pinned`, `created_at`, `updated_at` |
 | `public.messages` | `id`, `conversation_id`, `user_id`, `role`, `content`, `attachments` (`jsonb`), `metadata` (`jsonb`), `created_at` |
 | `public.user_preferences` | `id`, `user_id` (`UNIQUE`), `theme`, `default_model`, `language`, `system_instruction`, `created_at` |
+| `public.daily_usage` | Keyed by `(user_id, usage_date)` UTC tracking `messages_used` and `pro_model_messages_used` (`auth.uid()` read-only RLS) |
+| `public.redeem_codes` | `code` (`PHOTON-XXXX-XXXX`), `duration_days`, `max_uses`, `uses_count`, `is_active`, `expires_at`, `note` (no client RLS exposure) |
+| `public.redeem_redemptions` | Unique `(code_id, user_id)` audit trail (`auth.uid()` read-only RLS) |
+| `public.consume_daily_quota(...)` | Atomic `SECURITY DEFINER` RPC enforcing daily Free (`10` fast) & Pro (`120` fast + `35` Pro) quotas |
+| `public.redeem_pro_code(...)` | Atomic `SECURITY DEFINER` RPC validating codes, recording redemptions, and stacking `pro_expires_at` |
 | `storage.buckets` (`chat-attachments`) | Private 10 MB multimodal bucket for PNG/JPEG/WEBP/GIF, PDF, and code/text files |
 | `storage.objects` RLS Policies | Enforces `(storage.foldername(name))[1] = (select auth.uid())::text` for `SELECT`, `INSERT`, `UPDATE`, `DELETE` |
-| `trg_conversations_set_updated_at` | Auto-updates `conversations.updated_at` on row edits |
-| `trg_messages_touch_conversation` | Bumps parent `conversations.updated_at` when a new message is inserted |
 | `on_auth_user_created` (`handle_new_user`) | `SECURITY DEFINER` (`SET search_path = ''`) trigger auto-creating `profiles` + `user_preferences` on sign-up |
-| Row Level Security Policies | Enforces `(select auth.uid()) = id / user_id` on all 4 tables + parent conversation ownership check on `messages` |
 
 ---
 
 ## 6. Verify Your Setup
 
 1. Run `npm run dev` and open `http://localhost:3000`.
-2. With Supabase env vars configured, unauthenticated visits automatically redirect to `/login`.
-3. Create an account at `/signup`. In **Table Editor**, confirm a row was automatically created in both `profiles` and `user_preferences`.
-4. Start a conversation, rename/pin it, or update preferences in **Settings** — refresh the browser and verify your session, profile card, and conversations persist cleanly.
+2. Sign in with an email listed in `ADMIN_EMAILS`, open `/admin`, and generate a 30-day `PHOTON-XXXX-XXXX` activation code.
+3. Open `/pricing`, redeem the code, and confirm your sidebar plan badge immediately updates to **Pro** with `120` daily fast messages and `35` daily Pro-model messages unlocked.

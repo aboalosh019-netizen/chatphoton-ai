@@ -13,6 +13,8 @@ import {
   Pin,
   PinOff,
   Settings,
+  ShieldCheck,
+  Sparkles,
   Sun,
   Trash2,
   User,
@@ -60,6 +62,7 @@ export function ChatHeader() {
     setMobileSidebarOpen,
     setSettingsOpen,
     userProfile,
+    accountUsage,
     supabaseConfigured,
     syncAppearanceToDb,
   } = useNexaWorkspace();
@@ -286,6 +289,22 @@ export function ChatHeader() {
               </DropdownMenuRadioGroup>
 
               <DropdownMenuSeparator />
+
+              <DropdownMenuItem asChild>
+                <Link href="/pricing">
+                  <Sparkles className="text-primary size-4" />
+                  <span>{t.nav.pricing}</span>
+                </Link>
+              </DropdownMenuItem>
+
+              {accountUsage.isAdmin && (
+                <DropdownMenuItem asChild>
+                  <Link href="/admin">
+                    <ShieldCheck className="text-accent-blue size-4" />
+                    <span>{t.nav.admin}</span>
+                  </Link>
+                </DropdownMenuItem>
+              )}
 
               <DropdownMenuItem onSelect={() => setSettingsOpen(true)}>
                 <Settings className="size-4" />

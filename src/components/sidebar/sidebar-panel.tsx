@@ -20,6 +20,7 @@ import {
 import { ConversationItem } from "@/components/sidebar/conversation-item";
 import { NexaLogo } from "@/components/sidebar/nexa-logo";
 import { UserProfileCard } from "@/components/sidebar/user-profile-card";
+import { SidebarUsageMeter } from "@/components/settings/usage-meter-card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -191,8 +192,10 @@ export function SidebarPanel({ mode, onRequestCloseMobile }: SidebarPanelProps) 
         )}
       </ScrollArea>
 
-      {/* Footer actions + profile card */}
+      {/* Footer actions + usage meter + profile card */}
       <div className="border-sidebar-border flex shrink-0 flex-col gap-2 border-t p-3">
+        <SidebarUsageMeter onNavigate={onRequestCloseMobile} />
+
         <div className="flex items-center gap-1.5">
           <Button
             type="button"
