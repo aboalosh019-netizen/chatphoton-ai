@@ -186,7 +186,7 @@ export type VerifiedModelConfig = Omit<AIModelConfig, "id"> & {
 
 export const AI_MODELS: readonly VerifiedModelConfig[] = AI_MODELS_CATALOG;
 
-export const DEFAULT_MODEL_ID: VerifiedModelId = "gemini-2.5-flash";
+export const DEFAULT_MODEL_ID: VerifiedModelId = "gemini-3.5-flash-lite";
 
 const MODEL_MAP = new Map<string, VerifiedModelConfig>(
   AI_MODELS.map((model) => [model.id, model]),
