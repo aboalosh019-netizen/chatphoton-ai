@@ -14,7 +14,15 @@ import { useState } from "react";
 import { toast } from "sonner";
 
 import { AttachmentChip } from "@/components/chat/attachment-chip";
+import {
+  AttachmentPreviewDialog,
+  type PreviewableAttachment,
+} from "@/components/chat/attachment-preview-dialog";
 import { MarkdownRenderer } from "@/components/chat/markdown-renderer";
+import {
+  GroundingCitationsBar,
+  ToolActivityTrace,
+} from "@/components/chat/tool-activity";
 import { useLocale } from "@/components/providers/locale-provider";
 import { NexaLogo } from "@/components/sidebar/nexa-logo";
 import { Button } from "@/components/ui/button";
@@ -151,7 +159,7 @@ export function ScrollToBottomButton({
       size="sm"
       onClick={onClick}
       aria-label={t.chat.scrollToBottom}
-      className="bg-card/95 border-border shadow-raised absolute start-1/2 bottom-4 z-10 h-8 -translate-x-1/2 rtl:translate-x-1/2 gap-1.5 rounded-full px-3 text-xs"
+      className="bg-card/95 border-border shadow-raised absolute start-1/2 bottom-4 z-10 h-8 -translate-x-1/2 gap-1.5 rounded-full px-3 text-xs rtl:translate-x-1/2"
     >
       <ArrowDown className="size-3.5" />
       <span>{t.chat.scrollToBottom}</span>
@@ -170,6 +178,8 @@ export function MessageBubble({
 }) {
   const { t } = useLocale();
   const [copied, setCopied] = useState(false);
+  const [previewAttachment, setPreviewAttachment] =
+    useState<PreviewableAttachment | null>(null);
 
   async function handleCopy() {
     if (!message.content) return;
@@ -185,66 +195,87 @@ export function MessageBubble({
 
   if (message.role === "user") {
     return (
-      <article className="group flex flex-col items-end gap-1.5">
-        {message.attachments && message.attachments.length > 0 && (
-          <div className="flex max-w-[90%] flex-wrap justify-end gap-2 sm:max-w-[78%]">
-            {message.attachments.map((att) => (
-              <AttachmentChip
-                key={att.id}
-                name={att.name}
-                sizeBytes={att.sizeBytes}
-                kind={att.kind}
-                previewUrl={att.previewUrl}
-              />
-            ))}
-          </div>
-        )}
-
-        {message.content && (
-          <div className="bg-secondary text-secondary-foreground border-border max-w-[90%] rounded-2xl rounded-ee-md border px-4 py-2.5 sm:max-w-[78%]">
-            <p
-              dir="auto"
-              className="text-sm leading-relaxed whitespace-pre-wrap break-words"
-            >
-              {message.content}
-            </p>
-          </div>
-        )}
-
-        <div className="text-muted-foreground flex items-center gap-2 px-1 text-[11px]">
-          {message.status === "queued-local" && (
-            <span className="bg-muted border-border rounded-full border px-2 py-0.5 text-[10px]">
-              {t.chat.queuedLocalBadge}
-            </span>
+      <>
+        <article className="group flex flex-col items-end gap-1.5">
+          {message.attachments && message.attachments.length > 0 && (
+            <div className="flex max-w-[92%] flex-wrap justify-end gap-2 sm:max-w-[78%]">
+              {message.attachments.map((att) => (
+                <AttachmentChip
+                  key={att.id}
+                  name={att.name}
+                  mimeType={att.mimeType}
+                  sizeBytes={att.sizeBytes}
+                  kind={att.kind}
+                  previewUrl={att.previewUrl}
+                  variant="message"
+                  onPreview={() =>
+                    setPreviewAttachment({
+                      name: att.name,
+                      mimeType: att.mimeType,
+                      sizeBytes: att.sizeBytes,
+                      kind: att.kind,
+                      previewUrl: att.previewUrl,
+                      downloadUrl: att.downloadUrl,
+                      textExcerpt: att.textExcerpt,
+                    })
+                  }
+                />
+              ))}
+            </div>
           )}
+
           {message.content && (
-            <button
-              type="button"
-              onClick={handleCopy}
-              aria-label={t.chat.copyMessage}
-              className="hover:text-foreground inline-flex items-center gap-1 opacity-100 transition-opacity md:opacity-0 md:group-hover:opacity-100"
-            >
-              {copied ? (
-                <Check className="text-success size-3" />
-              ) : (
-                <Copy className="size-3" />
-              )}
-            </button>
+            <div className="bg-secondary text-secondary-foreground border-border max-w-[90%] rounded-2xl rounded-ee-md border px-4 py-2.5 sm:max-w-[78%]">
+              <p
+                dir="auto"
+                className="text-sm leading-relaxed break-words whitespace-pre-wrap"
+              >
+                {message.content}
+              </p>
+            </div>
           )}
-        </div>
-      </article>
+
+          <div className="text-muted-foreground flex items-center gap-2 px-1 text-[11px]">
+            {message.status === "queued-local" && (
+              <span className="bg-muted border-border rounded-full border px-2 py-0.5 text-[10px]">
+                {t.chat.queuedLocalBadge}
+              </span>
+            )}
+            {message.content && (
+              <button
+                type="button"
+                onClick={handleCopy}
+                aria-label={t.chat.copyMessage}
+                className="hover:text-foreground inline-flex items-center gap-1 opacity-100 transition-opacity md:opacity-0 md:group-hover:opacity-100"
+              >
+                {copied ? (
+                  <Check className="text-success size-3" />
+                ) : (
+                  <Copy className="size-3" />
+                )}
+              </button>
+            )}
+          </div>
+        </article>
+
+        <AttachmentPreviewDialog
+          attachment={previewAttachment}
+          onClose={() => setPreviewAttachment(null)}
+        />
+      </>
     );
   }
 
   const model = getModelById(message.modelId);
   const showFooterActions =
-    message.status !== "streaming" && (Boolean(message.content) || canRegenerate);
+    message.status !== "streaming" &&
+    (Boolean(message.content) || canRegenerate);
 
   return (
     <article className="group flex items-start gap-3">
       <NexaLogo showWordmark={false} size="sm" className="mt-0.5 shrink-0" />
 
-      <div className="min-w-0 flex-1 space-y-2">
+      <div className="min-w-0 flex-1 space-y-2.5">
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-xs font-semibold text-foreground">
             {t.chat.assistant}
@@ -254,9 +285,17 @@ export function MessageBubble({
           </span>
         </div>
 
+        {message.toolInvocations && message.toolInvocations.length > 0 && (
+          <ToolActivityTrace invocations={message.toolInvocations} />
+        )}
+
         {message.content ? (
           <MarkdownRenderer content={message.content} />
         ) : null}
+
+        {message.citations && message.citations.length > 0 && (
+          <GroundingCitationsBar citations={message.citations} />
+        )}
 
         {message.status === "streaming" && (
           <StreamingIndicator label={t.chat.streamingLabel} />

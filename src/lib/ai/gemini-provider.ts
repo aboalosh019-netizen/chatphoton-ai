@@ -3,10 +3,18 @@ import "server-only";
 import {
   GoogleGenAI,
   type Content,
+  type FunctionCall,
   type GenerateContentResponse,
+  type GroundingMetadata,
   type Part,
+  type Tool,
 } from "@google/genai";
 
+import { resolveToolIdFromFunctionName } from "@/config/tools";
+import {
+  executeRegisteredToolCall,
+  resolveToolSet,
+} from "@/lib/ai/tools/registry";
 import {
   buildNexaSystemInstruction,
   type AIMessage,
@@ -20,6 +28,7 @@ import {
   getServerEnv,
   isConfigured,
 } from "@/lib/security/env";
+import type { GroundingCitation } from "@/types/chat";
 
 const BLOCKED_FINISH_REASONS = new Set([
   "SAFETY",
@@ -28,6 +37,8 @@ const BLOCKED_FINISH_REASONS = new Set([
   "SPII",
   "IMAGE_SAFETY",
 ]);
+
+const MAX_TOOL_ROUNDS = 4;
 
 function mapMessagesToGeminiContents(messages: readonly AIMessage[]): Content[] {
   return messages.map((msg) => {
@@ -62,24 +73,72 @@ function mapMessagesToGeminiContents(messages: readonly AIMessage[]): Content[] 
 }
 
 function extractChunkText(chunk: GenerateContentResponse): string {
+  const candidateParts = chunk.candidates?.[0]?.content?.parts;
+  if (Array.isArray(candidateParts) && candidateParts.length > 0) {
+    let combined = "";
+    for (const part of candidateParts) {
+      if (
+        part &&
+        !part.thought &&
+        !part.functionCall &&
+        typeof part.text === "string"
+      ) {
+        combined += part.text;
+      }
+    }
+    return combined;
+  }
+
   try {
     if (typeof chunk.text === "string") {
       return chunk.text;
     }
   } catch {
-    // Fallback to manual part inspection if SDK getter throws on non-text chunks.
+    // Fallback if SDK getter throws on functionCall-only chunks.
   }
 
-  const candidateParts = chunk.candidates?.[0]?.content?.parts;
-  if (!Array.isArray(candidateParts)) return "";
+  return "";
+}
 
-  let combined = "";
-  for (const part of candidateParts) {
-    if (part && !part.thought && typeof part.text === "string") {
-      combined += part.text;
+function extractSafeGrounding(
+  metadata: GroundingMetadata | undefined,
+): {
+  readonly citations: GroundingCitation[];
+  readonly queries: string[];
+} {
+  if (!metadata) return { citations: [], queries: [] };
+
+  const citations: GroundingCitation[] = [];
+  for (const chunk of metadata.groundingChunks ?? []) {
+    const rawUri = chunk.web?.uri?.trim();
+    if (!rawUri) continue;
+    try {
+      const parsed = new URL(rawUri);
+      if (parsed.protocol !== "https:" && parsed.protocol !== "http:") continue;
+      const domain = chunk.web?.domain?.trim() || parsed.hostname;
+      const title = chunk.web?.title?.trim() || domain;
+      citations.push({ title, url: parsed.toString(), domain });
+    } catch {
+      continue;
     }
   }
-  return combined;
+
+  const queries = (metadata.webSearchQueries ?? [])
+    .map((q) => q.trim())
+    .filter((q) => q.length > 0);
+
+  return { citations, queries };
+}
+
+function isUnsupportedMultiToolCombinationError(err: unknown): boolean {
+  if (!err || typeof err !== "object") return false;
+  const rec = err as Record<string, unknown>;
+  const msg = typeof rec.message === "string" ? rec.message.toLowerCase() : "";
+  return (
+    msg.includes("tool use with function calling is unsupported") ||
+    msg.includes("multiple tools are supported only") ||
+    (msg.includes("google_search") && msg.includes("function_declarations"))
+  );
 }
 
 function classifyGeminiError(err: unknown): {
@@ -128,6 +187,7 @@ export interface GeminiStreamClient {
         abortSignal?: AbortSignal;
         temperature?: number;
         maxOutputTokens?: number;
+        tools?: Tool[];
       };
     }) => Promise<AsyncIterable<GenerateContentResponse>>;
   };
@@ -180,16 +240,49 @@ export class GeminiProvider implements AIProvider {
       ? this.customConfig.clientFactory(apiKey)
       : new GoogleGenAI({ apiKey });
 
+    const toolSet = resolveToolSet(options.enabledTools);
+    const hasFunctionTools = toolSet.functionDeclarations.length > 0;
+    const hasAnyTools = toolSet.useGoogleSearch || hasFunctionTools;
+
+    const buildToolsArray = (allowMixed: boolean): Tool[] | undefined => {
+      if (toolSet.useGoogleSearch && hasFunctionTools) {
+        if (allowMixed) {
+          return [
+            { googleSearch: {} },
+            { functionDeclarations: toolSet.functionDeclarations },
+          ];
+        }
+        return [{ googleSearch: {} }];
+      }
+      if (toolSet.useGoogleSearch) {
+        return [{ googleSearch: {} }];
+      }
+      if (hasFunctionTools) {
+        return [{ functionDeclarations: toolSet.functionDeclarations }];
+      }
+      return undefined;
+    };
+
+    const workingContents: Content[] = mapMessagesToGeminiContents(
+      options.messages,
+    );
+    const citationByUrl = new Map<string, GroundingCitation>();
+    const searchQuerySet = new Set<string>();
+    let emittedWebSearchTrace = false;
+
     let finishReason: string | undefined;
     let latestUsage: AIUsage | undefined;
+    let allowMixedTools = true;
 
     try {
-      const responseStream = await client.models.generateContentStream({
-        model: options.model,
-        contents: mapMessagesToGeminiContents(options.messages),
-        config: {
+      for (let round = 0; round < MAX_TOOL_ROUNDS; round += 1) {
+        if (options.signal?.aborted) return;
+
+        const activeTools = buildToolsArray(allowMixedTools);
+        const requestConfig = {
           systemInstruction: buildNexaSystemInstruction(
             options.systemInstruction,
+            hasAnyTools && hasFunctionTools,
           ),
           abortSignal: options.signal,
           ...(options.temperature !== undefined
@@ -198,51 +291,218 @@ export class GeminiProvider implements AIProvider {
           ...(options.maxOutputTokens !== undefined
             ? { maxOutputTokens: options.maxOutputTokens }
             : {}),
-        },
-      });
+          ...(activeTools ? { tools: activeTools } : {}),
+        };
 
-      for await (const chunk of responseStream) {
-        if (options.signal?.aborted) {
-          return;
+        let responseStream: AsyncIterable<GenerateContentResponse>;
+        try {
+          responseStream = await client.models.generateContentStream({
+            model: options.model,
+            contents: workingContents,
+            config: requestConfig,
+          });
+        } catch (openErr) {
+          if (
+            allowMixedTools &&
+            toolSet.useGoogleSearch &&
+            hasFunctionTools &&
+            isUnsupportedMultiToolCombinationError(openErr)
+          ) {
+            allowMixedTools = false;
+            const fallbackTools = buildToolsArray(false);
+            responseStream = await client.models.generateContentStream({
+              model: options.model,
+              contents: workingContents,
+              config: {
+                ...requestConfig,
+                ...(fallbackTools ? { tools: fallbackTools } : {}),
+              },
+            });
+          } else {
+            throw openErr;
+          }
         }
 
-        if (chunk.promptFeedback?.blockReason) {
+        const roundModelParts: Part[] = [];
+        const roundFunctionCalls: FunctionCall[] = [];
+
+        for await (const chunk of responseStream) {
+          if (options.signal?.aborted) {
+            return;
+          }
+
+          if (chunk.promptFeedback?.blockReason) {
+            yield {
+              type: "error",
+              code: "SAFETY_BLOCKED",
+              message:
+                "This request was blocked by safety filters. Please adjust your prompt and try again.",
+            };
+            return;
+          }
+
+          const firstCandidate = chunk.candidates?.[0];
+          const candidateReason = firstCandidate?.finishReason;
+          if (candidateReason) {
+            finishReason = String(candidateReason);
+          }
+
+          if (chunk.usageMetadata) {
+            latestUsage = {
+              inputTokens: chunk.usageMetadata.promptTokenCount,
+              outputTokens: chunk.usageMetadata.candidatesTokenCount,
+              totalTokens: chunk.usageMetadata.totalTokenCount,
+            };
+          }
+
+          if (firstCandidate?.groundingMetadata) {
+            const { citations, queries } = extractSafeGrounding(
+              firstCandidate.groundingMetadata,
+            );
+            for (const cit of citations) {
+              citationByUrl.set(cit.url, cit);
+            }
+            for (const q of queries) {
+              searchQuerySet.add(q);
+            }
+            if (
+              !emittedWebSearchTrace &&
+              (queries.length > 0 || citations.length > 0)
+            ) {
+              emittedWebSearchTrace = true;
+              const searchCallId = `grounding_${round}`;
+              yield {
+                type: "tool_call",
+                callId: searchCallId,
+                toolName: "web_search",
+                args: queries.length > 0 ? { queries } : {},
+              };
+              yield {
+                type: "tool_result",
+                callId: searchCallId,
+                toolName: "web_search",
+                ok: true,
+                summary:
+                  citations.length > 0
+                    ? `${citations.length} grounded web ${citations.length === 1 ? "source" : "sources"}`
+                    : queries.join(", "),
+                durationMs: 0,
+              };
+            }
+          }
+
+          const candidateParts = firstCandidate?.content?.parts;
+          if (Array.isArray(candidateParts)) {
+            for (const part of candidateParts) {
+              roundModelParts.push(part);
+              if (part.functionCall?.name) {
+                roundFunctionCalls.push(part.functionCall);
+              }
+            }
+          } else if (Array.isArray(chunk.functionCalls)) {
+            for (const fnCall of chunk.functionCalls) {
+              if (fnCall.name) {
+                roundFunctionCalls.push(fnCall);
+                roundModelParts.push({ functionCall: fnCall });
+              }
+            }
+          }
+
+          const deltaText = extractChunkText(chunk);
+          if (deltaText.length > 0) {
+            yield { type: "delta", text: deltaText };
+          }
+
+          if (finishReason && BLOCKED_FINISH_REASONS.has(finishReason)) {
+            yield {
+              type: "error",
+              code: "SAFETY_BLOCKED",
+              message:
+                "Generation stopped due to safety policies. Please try rephrasing your prompt.",
+            };
+            return;
+          }
+        }
+
+        if (
+          roundFunctionCalls.length === 0 ||
+          round >= MAX_TOOL_ROUNDS - 1 ||
+          !hasFunctionTools
+        ) {
+          break;
+        }
+
+        // Preserve exact model parts (including `thoughtSignature`) for the tool turn.
+        workingContents.push({
+          role: "model",
+          parts: roundModelParts,
+        });
+
+        const responseParts: Part[] = [];
+        for (let idx = 0; idx < roundFunctionCalls.length; idx += 1) {
+          if (options.signal?.aborted) return;
+
+          const fnCall = roundFunctionCalls[idx]!;
+          const rawFunctionName = fnCall.name ?? "unknown_tool";
+          const uiToolName =
+            resolveToolIdFromFunctionName(rawFunctionName) ?? rawFunctionName;
+          const callId = fnCall.id || `call_${round}_${idx}`;
+          const safeArgs =
+            fnCall.args && typeof fnCall.args === "object" ? fnCall.args : {};
+
           yield {
-            type: "error",
-            code: "SAFETY_BLOCKED",
-            message:
-              "This request was blocked by safety filters. Please adjust your prompt and try again.",
+            type: "tool_call",
+            callId,
+            toolName: uiToolName,
+            args: safeArgs,
           };
-          return;
-        }
 
-        const candidateReason = chunk.candidates?.[0]?.finishReason;
-        if (candidateReason) {
-          finishReason = String(candidateReason);
-        }
+          const execResult = await executeRegisteredToolCall({
+            toolSet,
+            functionName: rawFunctionName,
+            rawArgs: safeArgs,
+            context: {
+              signal: options.signal,
+              locale: options.locale,
+            },
+          });
 
-        if (chunk.usageMetadata) {
-          latestUsage = {
-            inputTokens: chunk.usageMetadata.promptTokenCount,
-            outputTokens: chunk.usageMetadata.candidatesTokenCount,
-            totalTokens: chunk.usageMetadata.totalTokenCount,
-          };
-        }
+          if (execResult.citation) {
+            citationByUrl.set(execResult.citation.url, execResult.citation);
+          }
 
-        const deltaText = extractChunkText(chunk);
-        if (deltaText.length > 0) {
-          yield { type: "delta", text: deltaText };
-        }
-
-        if (finishReason && BLOCKED_FINISH_REASONS.has(finishReason)) {
           yield {
-            type: "error",
-            code: "SAFETY_BLOCKED",
-            message:
-              "Generation stopped due to safety policies. Please try rephrasing your prompt.",
+            type: "tool_result",
+            callId,
+            toolName: uiToolName,
+            ok: execResult.ok,
+            summary: execResult.summary,
+            durationMs: execResult.durationMs,
           };
-          return;
+
+          responseParts.push({
+            functionResponse: {
+              ...(fnCall.id ? { id: fnCall.id } : {}),
+              name: rawFunctionName,
+              response: execResult.output,
+            },
+          });
         }
+
+        workingContents.push({
+          role: "user",
+          parts: responseParts,
+        });
+      }
+
+      if (citationByUrl.size > 0 || searchQuerySet.size > 0) {
+        yield {
+          type: "citations",
+          citations: Array.from(citationByUrl.values()),
+          ...(searchQuerySet.size > 0
+            ? { searchQueries: Array.from(searchQuerySet) }
+            : {}),
+        };
       }
 
       yield {

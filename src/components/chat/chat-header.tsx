@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  ChevronDown,
   Laptop,
   Languages,
   LogIn,
@@ -9,8 +10,11 @@ import {
   MessageSquarePlus,
   Moon,
   Pencil,
+  Pin,
+  PinOff,
   Settings,
   Sun,
+  Trash2,
   User,
   UserPlus,
 } from "lucide-react";
@@ -21,7 +25,11 @@ import { useState, useTransition } from "react";
 import { signOutAction } from "@/app/(auth)/actions";
 import { ModelSelector } from "@/components/chat/model-selector";
 import { useLocale } from "@/components/providers/locale-provider";
-import { RenameConversationDialog } from "@/components/sidebar/conversation-dialogs";
+import {
+  DeleteConversationDialog,
+  RenameConversationDialog,
+} from "@/components/sidebar/conversation-dialogs";
+import { NexaLogo } from "@/components/sidebar/nexa-logo";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import {
@@ -44,8 +52,11 @@ export function ChatHeader() {
     activeConversation,
     selectedModelId,
     setSelectedModelId,
+    isStreaming,
     startNewChat,
     renameConversation,
+    togglePinConversation,
+    deleteConversation,
     setMobileSidebarOpen,
     setSettingsOpen,
     userProfile,
@@ -54,6 +65,7 @@ export function ChatHeader() {
   } = useNexaWorkspace();
 
   const [renamingOpen, setRenamingOpen] = useState(false);
+  const [deletingOpen, setDeletingOpen] = useState(false);
   const [isSigningOut, startSignOut] = useTransition();
 
   const statusLine = userProfile.isAuthenticated
@@ -73,193 +85,255 @@ export function ChatHeader() {
     : "";
 
   return (
-    <header className="bg-background/95 border-border pt-safe sticky top-0 z-20 flex h-14 shrink-0 items-center justify-between gap-2 border-b px-3 sm:px-5">
-      {/* Start cluster: mobile menu trigger + conversation title */}
-      <div className="flex min-w-0 flex-1 items-center gap-2">
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          onClick={() => setMobileSidebarOpen(true)}
-          aria-label={t.nav.openMenu}
-          className="size-9 shrink-0 md:hidden"
-        >
-          <Menu className="size-5" />
-        </Button>
-
-        {activeConversation ? (
-          <button
+    <header className="bg-background/95 border-border pt-safe ps-safe pe-safe sticky top-0 z-20 shrink-0 border-b">
+      <div className="flex h-14 items-center justify-between gap-1.5 px-2.5 sm:gap-2.5 sm:px-5">
+        {/* Start cluster: mobile menu trigger + brand or active thread menu */}
+        <div className="flex min-w-0 flex-1 items-center gap-1.5 sm:gap-2">
+          <Button
             type="button"
-            onClick={() => setRenamingOpen(true)}
-            title={t.nav.rename}
-            className="hover:bg-muted/70 group inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-lg px-2 py-1 text-start transition-colors"
+            variant="ghost"
+            size="icon"
+            onClick={() => setMobileSidebarOpen(true)}
+            aria-label={t.nav.openMenu}
+            className="size-9 shrink-0 md:hidden"
           >
-            <span
-              dir="auto"
-              className="truncate text-sm font-medium text-foreground"
-            >
-              {activeConversation.title}
-            </span>
-            <Pencil className="text-muted-foreground size-3 shrink-0 opacity-0 transition-opacity group-hover:opacity-100" />
-          </button>
-        ) : (
-          <div className="flex min-w-0 items-center gap-2 px-1">
-            <span className="truncate text-sm font-medium text-foreground">
-              {siteConfig.name}
-            </span>
-            <span className="text-muted-foreground hidden text-xs lg:inline">
-              · {t.nav.untitledChat}
-            </span>
-          </div>
-        )}
-      </div>
+            <Menu className="size-5" />
+          </Button>
 
-      {/* End cluster: model selector, new chat, user menu */}
-      <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-        <ModelSelector
-          value={selectedModelId}
-          onChange={setSelectedModelId}
-          variant="header"
-          align="end"
-        />
+          {activeConversation ? (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <button
+                  type="button"
+                  aria-label={`${activeConversation.title} · ${t.nav.conversationActions}`}
+                  className="hover:bg-muted/70 inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-lg px-2 py-1.5 text-start transition-colors"
+                >
+                  {activeConversation.pinned && (
+                    <Pin
+                      className="text-primary size-3 shrink-0"
+                      aria-hidden="true"
+                    />
+                  )}
+                  <span
+                    dir="auto"
+                    className="truncate text-sm font-medium text-foreground"
+                  >
+                    {activeConversation.title}
+                  </span>
+                  {isStreaming && (
+                    <span
+                      title={t.header.streamingStatus}
+                      aria-label={t.header.streamingStatus}
+                      className="bg-accent-blue size-2 shrink-0 animate-pulse rounded-full"
+                    />
+                  )}
+                  <ChevronDown className="text-muted-foreground size-3.5 shrink-0" />
+                </button>
+              </DropdownMenuTrigger>
 
-        <Button
-          type="button"
-          variant="outline"
-          size="icon"
-          onClick={startNewChat}
-          aria-label={t.nav.newChat}
-          title={`${t.nav.newChat} (⌘K)`}
-          className="size-8"
-        >
-          <MessageSquarePlus className="size-4" />
-        </Button>
+              <DropdownMenuContent align="start" className="w-48 p-1">
+                <DropdownMenuItem onSelect={() => setRenamingOpen(true)}>
+                  <Pencil className="size-3.5" />
+                  <span>{t.nav.rename}</span>
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  onSelect={() => togglePinConversation(activeConversation.id)}
+                >
+                  {activeConversation.pinned ? (
+                    <>
+                      <PinOff className="size-3.5" />
+                      <span>{t.nav.unpin}</span>
+                    </>
+                  ) : (
+                    <>
+                      <Pin className="size-3.5" />
+                      <span>{t.nav.pin}</span>
+                    </>
+                  )}
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  variant="destructive"
+                  onSelect={() => setDeletingOpen(true)}
+                >
+                  <Trash2 className="size-3.5" />
+                  <span>{t.nav.delete}</span>
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          ) : (
+            <div className="flex min-w-0 items-center gap-2 px-0.5 sm:px-1">
+              <NexaLogo
+                showWordmark={false}
+                size="sm"
+                className="shrink-0 md:hidden"
+              />
+              <span className="truncate text-sm font-semibold tracking-tight text-foreground">
+                {siteConfig.name}
+              </span>
+              <span className="text-muted-foreground hidden text-xs lg:inline">
+                · {t.nav.untitledChat}
+              </span>
+            </div>
+          )}
+        </div>
 
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <button
-              type="button"
-              aria-label={userProfile.displayName}
-              className="hover:ring-ring/50 rounded-full p-0.5 transition-shadow hover:ring-2 focus-visible:ring-2"
-            >
-              <Avatar size="default">
-                {userProfile.avatarUrl && (
-                  <AvatarImage
-                    src={userProfile.avatarUrl}
-                    alt={userProfile.displayName}
-                  />
-                )}
-                <AvatarFallback className="bg-primary/15 text-primary text-xs font-semibold">
-                  {initials || <User className="size-4" />}
-                </AvatarFallback>
-              </Avatar>
-            </button>
-          </DropdownMenuTrigger>
+        {/* End cluster: compact model selector, new chat, user profile menu */}
+        <div className="flex shrink-0 items-center gap-1 sm:gap-2">
+          <ModelSelector
+            value={selectedModelId}
+            onChange={setSelectedModelId}
+            variant="header"
+            align="end"
+          />
 
-          <DropdownMenuContent align="end" className="w-60 p-1.5">
-            <DropdownMenuLabel className="px-2 py-1.5">
-              <p className="truncate text-xs font-semibold text-foreground">
-                {userProfile.displayName}
-              </p>
-              <p className="text-muted-foreground mt-0.5 truncate text-[11px] font-normal">
-                {statusLine}
-              </p>
-            </DropdownMenuLabel>
+          <Button
+            type="button"
+            variant="outline"
+            size="icon"
+            onClick={startNewChat}
+            aria-label={t.nav.newChat}
+            title={`${t.nav.newChat} (⌘K)`}
+            className="size-8.5 shrink-0 sm:size-8"
+          >
+            <MessageSquarePlus className="size-4" />
+          </Button>
 
-            <DropdownMenuSeparator />
-
-            <DropdownMenuLabel className="text-[11px]">
-              {t.profile.appearance}
-            </DropdownMenuLabel>
-            <DropdownMenuRadioGroup
-              value={theme ?? "dark"}
-              onValueChange={(next) => {
-                setTheme(next);
-                if (next === "dark" || next === "light" || next === "system") {
-                  syncAppearanceToDb({ theme: next });
-                }
-              }}
-            >
-              <DropdownMenuRadioItem value="dark">
-                <Moon className="size-3.5" />
-                <span>{t.profile.themeDark}</span>
-              </DropdownMenuRadioItem>
-              <DropdownMenuRadioItem value="light">
-                <Sun className="size-3.5" />
-                <span>{t.profile.themeLight}</span>
-              </DropdownMenuRadioItem>
-              <DropdownMenuRadioItem value="system">
-                <Laptop className="size-3.5" />
-                <span>{t.profile.themeSystem}</span>
-              </DropdownMenuRadioItem>
-            </DropdownMenuRadioGroup>
-
-            <DropdownMenuSeparator />
-
-            <DropdownMenuLabel className="text-[11px]">
-              {t.profile.language}
-            </DropdownMenuLabel>
-            <DropdownMenuRadioGroup
-              value={locale}
-              onValueChange={(val) => {
-                if (val === "en" || val === "ar") {
-                  setLocale(val);
-                  syncAppearanceToDb({ language: val });
-                }
-              }}
-            >
-              <DropdownMenuRadioItem value="en">
-                <Languages className="size-3.5" />
-                <span>English (LTR)</span>
-              </DropdownMenuRadioItem>
-              <DropdownMenuRadioItem value="ar">
-                <Languages className="size-3.5" />
-                <span>العربية (RTL)</span>
-              </DropdownMenuRadioItem>
-            </DropdownMenuRadioGroup>
-
-            <DropdownMenuSeparator />
-
-            <DropdownMenuItem onSelect={() => setSettingsOpen(true)}>
-              <Settings className="size-4" />
-              <span>{t.nav.settings}</span>
-            </DropdownMenuItem>
-
-            <DropdownMenuSeparator />
-
-            {userProfile.isAuthenticated ? (
-              <DropdownMenuItem
-                variant="destructive"
-                disabled={isSigningOut}
-                onSelect={() => startSignOut(() => signOutAction())}
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button
+                type="button"
+                aria-label={userProfile.displayName}
+                className="hover:ring-ring/50 shrink-0 rounded-full p-0.5 transition-shadow hover:ring-2 focus-visible:ring-2"
               >
-                <LogOut className="size-4 rtl:rotate-180" />
-                <span>{t.profile.signOut}</span>
+                <Avatar size="default">
+                  {userProfile.avatarUrl && (
+                    <AvatarImage
+                      src={userProfile.avatarUrl}
+                      alt={userProfile.displayName}
+                    />
+                  )}
+                  <AvatarFallback className="bg-primary/15 text-primary text-xs font-semibold">
+                    {initials || <User className="size-4" />}
+                  </AvatarFallback>
+                </Avatar>
+              </button>
+            </DropdownMenuTrigger>
+
+            <DropdownMenuContent
+              align="end"
+              className="w-60 max-w-[calc(100vw-1.5rem)] p-1.5"
+            >
+              <DropdownMenuLabel className="px-2 py-1.5">
+                <p className="truncate text-xs font-semibold text-foreground">
+                  {userProfile.displayName}
+                </p>
+                <p className="text-muted-foreground mt-0.5 truncate text-[11px] font-normal">
+                  {statusLine}
+                </p>
+              </DropdownMenuLabel>
+
+              <DropdownMenuSeparator />
+
+              <DropdownMenuLabel className="text-[11px]">
+                {t.profile.appearance}
+              </DropdownMenuLabel>
+              <DropdownMenuRadioGroup
+                value={theme ?? "dark"}
+                onValueChange={(next) => {
+                  setTheme(next);
+                  if (next === "dark" || next === "light" || next === "system") {
+                    syncAppearanceToDb({ theme: next });
+                  }
+                }}
+              >
+                <DropdownMenuRadioItem value="dark">
+                  <Moon className="size-3.5" />
+                  <span>{t.profile.themeDark}</span>
+                </DropdownMenuRadioItem>
+                <DropdownMenuRadioItem value="light">
+                  <Sun className="size-3.5" />
+                  <span>{t.profile.themeLight}</span>
+                </DropdownMenuRadioItem>
+                <DropdownMenuRadioItem value="system">
+                  <Laptop className="size-3.5" />
+                  <span>{t.profile.themeSystem}</span>
+                </DropdownMenuRadioItem>
+              </DropdownMenuRadioGroup>
+
+              <DropdownMenuSeparator />
+
+              <DropdownMenuLabel className="text-[11px]">
+                {t.profile.language}
+              </DropdownMenuLabel>
+              <DropdownMenuRadioGroup
+                value={locale}
+                onValueChange={(val) => {
+                  if (val === "en" || val === "ar") {
+                    setLocale(val);
+                    syncAppearanceToDb({ language: val });
+                  }
+                }}
+              >
+                <DropdownMenuRadioItem value="en">
+                  <Languages className="size-3.5" />
+                  <span>English (LTR)</span>
+                </DropdownMenuRadioItem>
+                <DropdownMenuRadioItem value="ar">
+                  <Languages className="size-3.5" />
+                  <span>العربية (RTL)</span>
+                </DropdownMenuRadioItem>
+              </DropdownMenuRadioGroup>
+
+              <DropdownMenuSeparator />
+
+              <DropdownMenuItem onSelect={() => setSettingsOpen(true)}>
+                <Settings className="size-4" />
+                <span>{t.nav.settings}</span>
               </DropdownMenuItem>
-            ) : (
-              <>
-                <DropdownMenuItem asChild>
-                  <Link href="/login">
-                    <LogIn className="size-4 rtl:rotate-180" />
-                    <span>{t.profile.signIn}</span>
-                  </Link>
+
+              <DropdownMenuSeparator />
+
+              {userProfile.isAuthenticated ? (
+                <DropdownMenuItem
+                  variant="destructive"
+                  disabled={isSigningOut}
+                  onSelect={() => startSignOut(() => signOutAction())}
+                >
+                  <LogOut className="size-4 rtl:rotate-180" />
+                  <span>{t.profile.signOut}</span>
                 </DropdownMenuItem>
-                <DropdownMenuItem asChild>
-                  <Link href="/signup">
-                    <UserPlus className="size-4" />
-                    <span>{t.profile.createAccount}</span>
-                  </Link>
-                </DropdownMenuItem>
-              </>
-            )}
-          </DropdownMenuContent>
-        </DropdownMenu>
+              ) : (
+                <>
+                  <DropdownMenuItem asChild>
+                    <Link href="/login">
+                      <LogIn className="size-4 rtl:rotate-180" />
+                      <span>{t.profile.signIn}</span>
+                    </Link>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem asChild>
+                    <Link href="/signup">
+                      <UserPlus className="size-4" />
+                      <span>{t.profile.createAccount}</span>
+                    </Link>
+                  </DropdownMenuItem>
+                </>
+              )}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
       </div>
 
       <RenameConversationDialog
         conversation={renamingOpen ? activeConversation : null}
         onClose={() => setRenamingOpen(false)}
         onRename={renameConversation}
+      />
+
+      <DeleteConversationDialog
+        conversation={deletingOpen ? activeConversation : null}
+        onClose={() => setDeletingOpen(false)}
+        onConfirmDelete={deleteConversation}
       />
     </header>
   );

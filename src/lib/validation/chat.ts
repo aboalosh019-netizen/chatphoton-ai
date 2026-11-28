@@ -1,6 +1,8 @@
 import { z } from "zod";
 
 import { isAllowedModelId } from "@/config/models";
+import { isAllowedToolId } from "@/config/tools";
+import type { AIToolId } from "@/types/chat";
 
 export const MAX_CHAT_MESSAGE_CHARS = 32_000;
 export const MAX_CHAT_HISTORY_MESSAGES = 60;
@@ -18,6 +20,7 @@ export const chatAttachmentPayloadSchema = z
       .positive()
       .max(10 * 1024 * 1024),
     kind: z.enum(["image", "document", "code"]),
+    storagePath: z.string().min(3).max(512).optional(),
     dataBase64: z
       .string()
       .max(14_500_000)
@@ -43,6 +46,13 @@ export const chatMessageInputSchema = z
       message: "Each message must include non-empty text or an attachment.",
     },
   );
+
+const aiToolIdSchema = z
+  .string()
+  .trim()
+  .refine((id): id is AIToolId => isAllowedToolId(id), {
+    message: "Unsupported AI tool identifier.",
+  });
 
 /**
  * Strict server-side schema for `POST /api/chat`.
@@ -76,6 +86,7 @@ export const chatRequestSchema = z
           message: "Total conversation text exceeds the request size limit.",
         },
       ),
+    enabledTools: z.array(aiToolIdSchema).max(10).optional(),
     systemInstruction: z
       .string()
       .max(MAX_SYSTEM_INSTRUCTION_CHARS)

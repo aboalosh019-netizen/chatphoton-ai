@@ -202,9 +202,16 @@ export function resolveChatCompletionsEndpoint(validatedBaseUrl: URL): string {
   return `${base}/chat/completions`;
 }
 
+type OpenAIContentPart =
+  | { readonly type: "text"; readonly text: string }
+  | {
+      readonly type: "image_url";
+      readonly image_url: { readonly url: string };
+    };
+
 interface OpenAIChatMessage {
   readonly role: "system" | "user" | "assistant";
-  readonly content: string;
+  readonly content: string | readonly OpenAIContentPart[];
 }
 
 function buildOpenAIMessages(
@@ -219,21 +226,42 @@ function buildOpenAIMessages(
   ];
 
   for (const msg of messages) {
-    const attachmentNotes =
-      msg.attachments && msg.attachments.length > 0
-        ? msg.attachments
-            .map((att) =>
-              att.textContent
-                ? `\n\n--- Attached file: ${att.name} (${att.mimeType}) ---\n${att.textContent}`
-                : `\n\n[Attached file: ${att.name} (${att.mimeType})]`,
-            )
-            .join("")
-        : "";
+    const attachments = msg.attachments ?? [];
+    const imageAttachments = attachments.filter(
+      (att) => Boolean(att.dataBase64) && att.mimeType.startsWith("image/"),
+    );
 
-    formatted.push({
-      role: msg.role,
-      content: `${msg.content}${attachmentNotes}`.trim(),
-    });
+    const textNotes = attachments
+      .filter((att) => !att.mimeType.startsWith("image/") || !att.dataBase64)
+      .map((att) =>
+        att.textContent
+          ? `\n\n--- Attached file: ${att.name} (${att.mimeType}) ---\n${att.textContent}`
+          : `\n\n[Attached file: ${att.name} (${att.mimeType})]`,
+      )
+      .join("");
+
+    const combinedText = `${msg.content}${textNotes}`.trim();
+
+    if (msg.role === "user" && imageAttachments.length > 0) {
+      const parts: OpenAIContentPart[] = [];
+      if (combinedText.length > 0) {
+        parts.push({ type: "text", text: combinedText });
+      }
+      for (const img of imageAttachments) {
+        parts.push({
+          type: "image_url",
+          image_url: {
+            url: `data:${img.mimeType};base64,${img.dataBase64}`,
+          },
+        });
+      }
+      formatted.push({ role: "user", content: parts });
+    } else {
+      formatted.push({
+        role: msg.role,
+        content: combinedText || " ",
+      });
+    }
   }
 
   return formatted;

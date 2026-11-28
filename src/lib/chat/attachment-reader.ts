@@ -6,6 +6,7 @@ export interface SerializedChatAttachment {
   readonly mimeType: string;
   readonly sizeBytes: number;
   readonly kind: "image" | "document" | "code";
+  readonly storagePath?: string;
   readonly dataBase64?: string;
   readonly textContent?: string;
 }
@@ -46,10 +47,15 @@ export async function encodeComposerAttachments(
       mimeType: item.mimeType,
       sizeBytes: item.sizeBytes,
       kind: item.kind,
+      ...(item.storagePath ? { storagePath: item.storagePath } : {}),
     };
 
     if (!item.file) {
-      results.push(base);
+      results.push(
+        item.textExcerpt
+          ? { ...base, textContent: item.textExcerpt }
+          : base,
+      );
       continue;
     }
 

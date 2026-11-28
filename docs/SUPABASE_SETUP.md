@@ -57,12 +57,12 @@ In the Supabase Dashboard, go to **Authentication → URL Configuration**:
 
 ---
 
-## 4. Run the Database Migration (`001_initial_schema.sql`)
+## 4. Run the Database Migrations (`001` & `002`)
 
 ### Option A — Supabase Dashboard SQL Editor (Fastest)
 1. Open **SQL Editor → New query** in the Supabase Dashboard.
-2. Paste the full contents of [`supabase/migrations/001_initial_schema.sql`](../supabase/migrations/001_initial_schema.sql).
-3. Click **Run** and confirm `Success. No rows returned`.
+2. Paste and run [`supabase/migrations/001_initial_schema.sql`](../supabase/migrations/001_initial_schema.sql), confirming `Success. No rows returned`.
+3. Paste and run [`supabase/migrations/002_storage_and_phase5.sql`](../supabase/migrations/002_storage_and_phase5.sql) to provision the private `chat-attachments` Storage bucket, per-user `storage.objects` RLS policies, and the `messages.metadata` column for AI tool traces and grounding citations.
 
 ### Option B — Supabase CLI
 ```bash
@@ -73,14 +73,16 @@ npx supabase db push
 
 ---
 
-## 5. What `001_initial_schema.sql` Provisions
+## 5. What the Migrations Provision
 
 | Object | Purpose |
 | --- | --- |
 | `public.profiles` | `id` (`auth.users` FK `ON DELETE CASCADE`), `display_name`, `avatar_url`, `created_at` |
 | `public.conversations` | `id`, `user_id`, `title`, `model`, `pinned`, `created_at`, `updated_at` |
-| `public.messages` | `id`, `conversation_id`, `user_id`, `role`, `content`, `attachments` (`jsonb`), `created_at` |
+| `public.messages` | `id`, `conversation_id`, `user_id`, `role`, `content`, `attachments` (`jsonb`), `metadata` (`jsonb`), `created_at` |
 | `public.user_preferences` | `id`, `user_id` (`UNIQUE`), `theme`, `default_model`, `language`, `system_instruction`, `created_at` |
+| `storage.buckets` (`chat-attachments`) | Private 10 MB multimodal bucket for PNG/JPEG/WEBP/GIF, PDF, and code/text files |
+| `storage.objects` RLS Policies | Enforces `(storage.foldername(name))[1] = (select auth.uid())::text` for `SELECT`, `INSERT`, `UPDATE`, `DELETE` |
 | `trg_conversations_set_updated_at` | Auto-updates `conversations.updated_at` on row edits |
 | `trg_messages_touch_conversation` | Bumps parent `conversations.updated_at` when a new message is inserted |
 | `on_auth_user_created` (`handle_new_user`) | `SECURITY DEFINER` (`SET search_path = ''`) trigger auto-creating `profiles` + `user_preferences` on sign-up |

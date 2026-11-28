@@ -7,6 +7,7 @@ import type {
   StoredAttachmentJson,
 } from "@/lib/supabase/database.types";
 import { mapDbConversationToUi } from "@/lib/supabase/server";
+import { hydrateConversationsAttachmentUrls } from "@/lib/supabase/storage";
 import {
   appendMessageSchema,
   updateConversationSchema,
@@ -53,26 +54,46 @@ export async function GET(_request: NextRequest, context: RouteContext) {
     );
   }
 
-  const { data: msgRows, error: msgErr } = await supabase
+  let rows: MessageRow[] = [];
+  const withMeta = await supabase
     .from("messages")
     .select(
-      "id, conversation_id, user_id, role, content, attachments, created_at",
+      "id, conversation_id, user_id, role, content, attachments, metadata, created_at",
     )
     .eq("conversation_id", id)
     .eq("user_id", user.id)
     .order("created_at", { ascending: true });
 
-  if (msgErr) {
-    return NextResponse.json(
-      { error: "DB_READ_FAILED", message: "Failed to load messages." },
-      { status: 500 },
-    );
+  if (withMeta.error) {
+    const legacy = await supabase
+      .from("messages")
+      .select(
+        "id, conversation_id, user_id, role, content, attachments, created_at",
+      )
+      .eq("conversation_id", id)
+      .eq("user_id", user.id)
+      .order("created_at", { ascending: true });
+
+    if (legacy.error) {
+      return NextResponse.json(
+        { error: "DB_READ_FAILED", message: "Failed to load messages." },
+        { status: 500 },
+      );
+    }
+    rows = legacy.data ?? [];
+  } else {
+    rows = withMeta.data ?? [];
   }
 
-  const rows: MessageRow[] = msgRows ?? [];
+  const mapped = mapDbConversationToUi(convRow, rows);
+  const [hydrated] = await hydrateConversationsAttachmentUrls(
+    supabase,
+    user.id,
+    [mapped],
+  );
 
   return NextResponse.json({
-    conversation: mapDbConversationToUi(convRow, rows),
+    conversation: hydrated ?? mapped,
   });
 }
 

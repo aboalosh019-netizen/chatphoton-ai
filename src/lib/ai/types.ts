@@ -1,6 +1,7 @@
 import "server-only";
 
 import type { AIProviderId } from "@/config/models";
+import type { AIToolId, GroundingCitation } from "@/types/chat";
 
 export type AIMessageRole = "user" | "assistant";
 
@@ -10,6 +11,7 @@ export interface AIAttachmentPayload {
   readonly mimeType: string;
   readonly sizeBytes: number;
   readonly kind: "image" | "document" | "code";
+  readonly storagePath?: string;
   /** Optional base64 payload (without `data:...;base64,` prefix) for vision/PDF inputs. */
   readonly dataBase64?: string;
   /** Optional UTF-8 text extracted from safe code/markdown/csv/txt attachments. */
@@ -44,6 +46,25 @@ export type StreamEvent =
       readonly text: string;
     }
   | {
+      readonly type: "tool_call";
+      readonly callId: string;
+      readonly toolName: string;
+      readonly args: Readonly<Record<string, unknown>>;
+    }
+  | {
+      readonly type: "tool_result";
+      readonly callId: string;
+      readonly toolName: string;
+      readonly ok: boolean;
+      readonly summary: string;
+      readonly durationMs: number;
+    }
+  | {
+      readonly type: "citations";
+      readonly citations: readonly GroundingCitation[];
+      readonly searchQueries?: readonly string[];
+    }
+  | {
       readonly type: "done";
       readonly finishReason?: string;
       readonly usage?: AIUsage;
@@ -58,6 +79,8 @@ export interface GenerateStreamOptions {
   readonly model: string;
   readonly messages: readonly AIMessage[];
   readonly systemInstruction?: string;
+  readonly enabledTools?: readonly AIToolId[];
+  readonly locale?: "en" | "ar";
   readonly signal?: AbortSignal;
   readonly temperature?: number;
   readonly maxOutputTokens?: number;
@@ -83,19 +106,30 @@ export class AIProviderError extends Error {
 }
 
 const BASE_NEXA_SYSTEM_PROMPT = [
-  "You are ChatPhoton AI (\"Your Intelligence. One Interface.\", official website: chatphoton.ai), a precise, helpful, security-conscious multimodal AI assistant.",
+  'You are ChatPhoton AI ("Your Intelligence. One Interface.", official website: chatphoton.ai), a precise, helpful, security-conscious multimodal AI assistant.',
   "Respond in the same language the user writes in (including fluent English and Modern Standard Arabic) unless explicitly asked to translate or switch languages.",
   "Format technical answers cleanly using Markdown and fenced code blocks with accurate language tags. Never output raw unsanitized HTML scripts or fabricate API details.",
 ].join(" ");
 
+const TOOL_GUIDANCE_PROMPT =
+  "When tools are available, invoke `evaluate_math` for exact calculations instead of estimating, `get_current_datetime` for live time/timezone queries, `read_public_url` when asked to inspect a public https:// URL, and `inspect_structured_data` for exact character/byte/hash or JSON validation.";
+
 /**
- * Combines ChatPhoton AI's foundational system prompt with an optional user-configured
- * custom system instruction without allowing user overrides to erase core safety boundaries.
+ * Combines ChatPhoton AI's foundational system prompt with optional tool guidance
+ * and an optional user-configured custom system instruction without allowing user
+ * overrides to erase core safety boundaries.
  */
-export function buildNexaSystemInstruction(customInstruction?: string): string {
-  const trimmed = customInstruction?.trim();
-  if (!trimmed) {
-    return BASE_NEXA_SYSTEM_PROMPT;
+export function buildNexaSystemInstruction(
+  customInstruction?: string,
+  hasActiveTools = false,
+): string {
+  const sections = [BASE_NEXA_SYSTEM_PROMPT];
+  if (hasActiveTools) {
+    sections.push(TOOL_GUIDANCE_PROMPT);
   }
-  return `${BASE_NEXA_SYSTEM_PROMPT}\n\nUser workspace preference:\n${trimmed}`;
+  const trimmed = customInstruction?.trim();
+  if (trimmed) {
+    sections.push(`User workspace preference:\n${trimmed}`);
+  }
+  return sections.join("\n\n");
 }

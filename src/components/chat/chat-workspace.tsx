@@ -1,7 +1,15 @@
 "use client";
 
+import { UploadCloud } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type DragEvent,
+} from "react";
 
 import { ChatComposer } from "@/components/chat/chat-composer";
 import { ChatHeader } from "@/components/chat/chat-header";
@@ -25,13 +33,16 @@ export function ChatWorkspace() {
     banner,
     dismissBanner,
     preferences,
+    addAttachmentFiles,
     regenerateLastResponse,
     retryLoadConversation,
   } = useNexaWorkspace();
 
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const nearBottomRef = useRef(true);
+  const dragDepthRef = useRef(0);
   const [showScrollBottom, setShowScrollBottom] = useState(false);
+  const [workspaceDragActive, setWorkspaceDragActive] = useState(false);
 
   const messages = useMemo(
     () => activeConversation?.messages ?? [],
@@ -39,8 +50,9 @@ export function ChatWorkspace() {
   );
   const isWelcomeState = !activeConversation && !isLoadingConversation;
   const messageCount = messages.length;
-  const latestMessageContentLength =
-    messages[messages.length - 1]?.content.length ?? 0;
+  const latestMessage = messages[messages.length - 1];
+  const latestMessageContentLength = latestMessage?.content.length ?? 0;
+  const latestToolCount = latestMessage?.toolInvocations?.length ?? 0;
 
   const latestAssistantMessageId = useMemo(() => {
     for (let i = messages.length - 1; i >= 0; i -= 1) {
@@ -81,7 +93,7 @@ export function ChatWorkspace() {
         el.scrollTop = el.scrollHeight;
       }
     }
-  }, [isStreaming, latestMessageContentLength]);
+  }, [isStreaming, latestMessageContentLength, latestToolCount]);
 
   const bannerActionKind = banner?.actionKind;
 
@@ -96,11 +108,47 @@ export function ChatWorkspace() {
     }
   }, [bannerActionKind, regenerateLastResponse, retryLoadConversation, router]);
 
+  function handleWorkspaceDragEnter(event: DragEvent<HTMLDivElement>) {
+    if (!event.dataTransfer.types.includes("Files")) return;
+    event.preventDefault();
+    dragDepthRef.current += 1;
+    setWorkspaceDragActive(true);
+  }
+
+  function handleWorkspaceDragOver(event: DragEvent<HTMLDivElement>) {
+    if (!event.dataTransfer.types.includes("Files")) return;
+    event.preventDefault();
+  }
+
+  function handleWorkspaceDragLeave(event: DragEvent<HTMLDivElement>) {
+    if (!event.dataTransfer.types.includes("Files")) return;
+    dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+    if (dragDepthRef.current === 0) {
+      setWorkspaceDragActive(false);
+    }
+  }
+
+  function handleWorkspaceDrop(event: DragEvent<HTMLDivElement>) {
+    if (!event.dataTransfer.types.includes("Files")) return;
+    event.preventDefault();
+    dragDepthRef.current = 0;
+    setWorkspaceDragActive(false);
+    if (event.dataTransfer.files.length > 0) {
+      addAttachmentFiles(event.dataTransfer.files);
+    }
+  }
+
   const showDockedComposer =
     !isWelcomeState || !preferences.centeredWelcomeComposer;
 
   return (
-    <div className="flex h-dvh min-w-0 flex-1 flex-col overflow-hidden">
+    <div
+      onDragEnter={handleWorkspaceDragEnter}
+      onDragOver={handleWorkspaceDragOver}
+      onDragLeave={handleWorkspaceDragLeave}
+      onDrop={handleWorkspaceDrop}
+      className="relative flex h-dvh min-w-0 flex-1 flex-col overflow-hidden"
+    >
       <ChatHeader />
 
       <div className="relative flex min-h-0 flex-1 flex-col">
@@ -161,6 +209,22 @@ export function ChatWorkspace() {
       </div>
 
       {showDockedComposer && <ChatComposer layoutMode="docked" />}
+
+      {workspaceDragActive && (
+        <div className="bg-background/85 pointer-events-none absolute inset-0 z-30 flex items-center justify-center p-6">
+          <div className="bg-card border-accent-blue/60 shadow-overlay flex max-w-sm flex-col items-center gap-2.5 rounded-2xl border-2 border-dashed p-6 text-center">
+            <span className="bg-accent-blue/15 text-accent-blue flex size-11 items-center justify-center rounded-2xl">
+              <UploadCloud className="size-5" />
+            </span>
+            <p className="text-sm font-semibold text-foreground">
+              {t.composer.dropFilesTitle}
+            </p>
+            <p className="text-muted-foreground text-xs leading-relaxed">
+              {t.composer.dropFilesHint}
+            </p>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

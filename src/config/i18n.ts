@@ -61,6 +61,7 @@ export interface Dictionary {
     readonly tierBalanced: string;
     readonly tierReasoning: string;
     readonly tierPreview: string;
+    readonly streamingStatus: string;
   };
   readonly welcome: {
     readonly greetingMorning: string;
@@ -110,6 +111,29 @@ export interface Dictionary {
     readonly unsupportedFileToast: string;
     readonly fileTooLargeToast: string;
     readonly emptyFileToast: string;
+    readonly dropFilesTitle: string;
+    readonly dropFilesHint: string;
+    readonly previewAttachment: string;
+    readonly openAttachmentExternal: string;
+    readonly noInlinePreview: string;
+  };
+  readonly tools: {
+    readonly webSearchShort: string;
+    readonly toolsMenuLabel: string;
+    readonly toolsMenuHeading: string;
+    readonly runningTool: string;
+    readonly usedToolsCount: string;
+    readonly sourcesHeading: string;
+    readonly items: {
+      readonly web_search: { readonly label: string; readonly desc: string };
+      readonly url_reader: { readonly label: string; readonly desc: string };
+      readonly calculator: { readonly label: string; readonly desc: string };
+      readonly datetime: { readonly label: string; readonly desc: string };
+      readonly structured_analyzer: {
+        readonly label: string;
+        readonly desc: string;
+      };
+    };
   };
   readonly dialogs: {
     readonly renameTitle: string;
@@ -235,6 +259,7 @@ export const dictionaries: Record<Locale, Dictionary> = {
       tierBalanced: "Balanced",
       tierReasoning: "Pro",
       tierPreview: "Preview",
+      streamingStatus: "Streaming",
     },
     welcome: {
       greetingMorning: "Good morning",
@@ -311,7 +336,7 @@ export const dictionaries: Record<Locale, Dictionary> = {
       placeholder: "Ask ChatPhoton AI anything…",
       send: "Send message",
       stop: "Stop generation",
-      attachFile: "Attach image or document",
+      attachFile: "Attach image, PDF, or code file",
       removeAttachment: "Remove attachment",
       shortcutHint: "Enter to send · Shift+Enter for new line · Ctrl/⌘+K new chat",
       maxAttachmentsToast: "You can attach up to 5 files per message.",
@@ -320,6 +345,41 @@ export const dictionaries: Record<Locale, Dictionary> = {
         "Unsupported file type. Attach PNG, JPG, WEBP, GIF, PDF, Markdown, CSV, JSON, or code/text files.",
       fileTooLargeToast: "File exceeds the 10 MB size limit.",
       emptyFileToast: "Cannot attach an empty file.",
+      dropFilesTitle: "Drop files to attach",
+      dropFilesHint: "Images (PNG, JPG, WEBP, GIF), PDFs, Markdown, CSV, JSON, and code files up to 10 MB",
+      previewAttachment: "Preview attachment",
+      openAttachmentExternal: "Open / download file",
+      noInlinePreview: "Document attached safely for multimodal AI analysis.",
+    },
+    tools: {
+      webSearchShort: "Search",
+      toolsMenuLabel: "AI tools",
+      toolsMenuHeading: "Modular AI Tools",
+      runningTool: "Using tool…",
+      usedToolsCount: "Tools used",
+      sourcesHeading: "Sources",
+      items: {
+        web_search: {
+          label: "Google Search Grounding",
+          desc: "Ground answers in live web search with verifiable citations.",
+        },
+        url_reader: {
+          label: "Safe URL Reader",
+          desc: "Fetch and summarize public HTTPS documentation and pages.",
+        },
+        calculator: {
+          label: "Precision Math Engine",
+          desc: "Deterministic arithmetic and scientific formula evaluation.",
+        },
+        datetime: {
+          label: "World Clock & Timezone",
+          desc: "Exact live UTC and IANA timezone timestamps and deltas.",
+        },
+        structured_analyzer: {
+          label: "Code & JSON Inspector",
+          desc: "Exact byte/word counts, SHA-256 hashes, and JSON validation.",
+        },
+      },
     },
     dialogs: {
       renameTitle: "Rename conversation",
@@ -452,6 +512,7 @@ export const dictionaries: Record<Locale, Dictionary> = {
       tierBalanced: "متوازن",
       tierReasoning: "متقدم",
       tierPreview: "معاينة",
+      streamingStatus: "يبثّ الآن",
     },
     welcome: {
       greetingMorning: "صباح الخير",
@@ -528,7 +589,7 @@ export const dictionaries: Record<Locale, Dictionary> = {
       placeholder: "اسأل ChatPhoton AI أي شيء…",
       send: "إرسال الرسالة",
       stop: "إيقاف التوليد",
-      attachFile: "إرفاق صورة أو مستند",
+      attachFile: "إرفاق صورة أو PDF أو ملف برمجي",
       removeAttachment: "إزالة المرفق",
       shortcutHint: "Enter للإرسال · Shift+Enter لسطر جديد · Ctrl/⌘+K لمحادثة جديدة",
       maxAttachmentsToast: "يمكنك إرفاق ما يصل إلى 5 ملفات في كل رسالة.",
@@ -537,6 +598,41 @@ export const dictionaries: Record<Locale, Dictionary> = {
         "نوع الملف غير مدعوم. يُسمح بالصور أو PDF أو Markdown أو CSV أو JSON أو الملفات النصية والبرمجية.",
       fileTooLargeToast: "حجم الملف يتجاوز الحد الأقصى (10 ميغابايت).",
       emptyFileToast: "لا يمكن إرفاق ملف فارغ.",
+      dropFilesTitle: "أفلت الملفات هنا لإرفاقها",
+      dropFilesHint: "الصور وملفات PDF و Markdown و CSV و JSON والملفات البرمجية حتى 10 ميغابايت",
+      previewAttachment: "معاينة المرفق",
+      openAttachmentExternal: "فتح / تنزيل الملف",
+      noInlinePreview: "تم إرفاق المستند بأمان لتحليله بواسطة الذكاء الاصطناعي.",
+    },
+    tools: {
+      webSearchShort: "بحث",
+      toolsMenuLabel: "أدوات الذكاء الاصطناعي",
+      toolsMenuHeading: "أدوات الذكاء الاصطناعي المعيارية",
+      runningTool: "جارٍ استخدام الأداة…",
+      usedToolsCount: "الأدوات المستخدمة",
+      sourcesHeading: "المصادر",
+      items: {
+        web_search: {
+          label: "البحث المباشر عبر Google",
+          desc: "دعم الإجابات بنتائج الويب المحدّثة مع روابط المصادر الموثّقة.",
+        },
+        url_reader: {
+          label: "قارئ الروابط الآمن",
+          desc: "جلب وتلخيص صفحات التوثيق والروابط العامة عبر HTTPS بأمان.",
+        },
+        calculator: {
+          label: "محرّك الرياضيات الدقيق",
+          desc: "حساب المعادلات الرياضية والعلمية بدقة حتمية.",
+        },
+        datetime: {
+          label: "التوقيت والمناطق الزمنية",
+          desc: "معرفة الوقت الدقيق وفروق التوقيت عبر المناطق الزمنية العالمية.",
+        },
+        structured_analyzer: {
+          label: "محلّل البيانات و JSON",
+          desc: "حساب عدد الأحرف والبايتات وبصمة SHA-256 والتحقق من بنية JSON.",
+        },
+      },
     },
     dialogs: {
       renameTitle: "إعادة تسمية المحادثة",

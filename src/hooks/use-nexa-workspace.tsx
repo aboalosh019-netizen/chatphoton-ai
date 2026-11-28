@@ -21,6 +21,7 @@ import {
   type AIModelConfig,
   type VerifiedModelId,
 } from "@/config/models";
+import { DEFAULT_ENABLED_TOOLS, isAllowedToolId } from "@/config/tools";
 import { useKeyboardShortcuts } from "@/hooks/use-keyboard-shortcuts";
 import {
   encodeComposerAttachments,
@@ -35,11 +36,13 @@ import {
 import { parseChatSseStream } from "@/lib/chat/sse";
 import type { WorkspaceServerBootstrap } from "@/lib/supabase/server";
 import type {
+  AIToolId,
   ChatMessage,
   ComposerAttachment,
   Conversation,
   ConversationGroup,
   MessageAttachment,
+  ToolInvocation,
   UserProfileSummary,
   WorkspaceBanner,
   WorkspacePreferences,
@@ -84,6 +87,8 @@ export interface NexaWorkspaceContextValue {
   readonly addAttachmentFiles: (files: FileList | readonly File[]) => void;
   readonly removeAttachment: (attachmentId: string) => void;
   readonly clearAttachments: () => void;
+  readonly enabledTools: readonly AIToolId[];
+  readonly toggleTool: (toolId: AIToolId) => void;
   readonly isStreaming: boolean;
   readonly isLoadingConversation: boolean;
   readonly banner: WorkspaceBanner | null;
@@ -154,6 +159,9 @@ export function NexaWorkspaceProvider({
   const [composerDraft, setComposerDraft] = useState("");
   const [attachments, setAttachments] = useState<readonly ComposerAttachment[]>(
     [],
+  );
+  const [enabledTools, setEnabledTools] = useState<readonly AIToolId[]>(
+    () => [...DEFAULT_ENABLED_TOOLS],
   );
   const [isStreaming, setIsStreaming] = useState(false);
   const [isLoadingConversation, setIsLoadingConversation] = useState(false);
@@ -281,12 +289,28 @@ export function NexaWorkspaceProvider({
             nextMessages.push(msg);
             continue;
           }
-          if (msg.content.trim().length > 0) {
-            nextMessages.push({ ...msg, status: "complete" });
+          const cleanedTools = msg.toolInvocations?.map((inv) =>
+            inv.status === "running" ? { ...inv, status: "error" as const } : inv,
+          );
+          if (msg.content.trim().length > 0 || (cleanedTools?.length ?? 0) > 0) {
+            nextMessages.push({
+              ...msg,
+              ...(cleanedTools ? { toolInvocations: cleanedTools } : {}),
+              status: "complete",
+            });
           }
         }
         return { ...conv, messages: nextMessages };
       }),
+    );
+  }, []);
+
+  const toggleTool = useCallback((toolId: AIToolId) => {
+    if (!isAllowedToolId(toolId)) return;
+    setEnabledTools((prev) =>
+      prev.includes(toolId)
+        ? prev.filter((id) => id !== toolId)
+        : [...prev, toolId],
     );
   }, []);
 
@@ -546,6 +570,8 @@ export function NexaWorkspaceProvider({
       const files = Array.from(incoming);
       if (files.length === 0) return;
 
+      const textPreviewJobs: Array<{ readonly id: string; readonly file: File }> = [];
+
       setAttachments((prev) => {
         const next = [...prev];
         for (const file of files) {
@@ -567,14 +593,21 @@ export function NexaWorkspaceProvider({
             continue;
           }
 
+          const itemId = createClientId();
           let previewUrl: string | undefined;
           if (validation.kind === "image" && typeof URL !== "undefined") {
             previewUrl = URL.createObjectURL(file);
             objectUrlsRef.current.add(previewUrl);
+          } else if (
+            validation.kind !== "image" &&
+            file.type.toLowerCase() !== "application/pdf" &&
+            !file.name.toLowerCase().endsWith(".pdf")
+          ) {
+            textPreviewJobs.push({ id: itemId, file });
           }
 
           next.push({
-            id: createClientId(),
+            id: itemId,
             name: file.name,
             mimeType: file.type || "application/octet-stream",
             sizeBytes: file.size,
@@ -585,6 +618,21 @@ export function NexaWorkspaceProvider({
         }
         return next;
       });
+
+      for (const job of textPreviewJobs) {
+        void job.file
+          .slice(0, 6_000)
+          .text()
+          .then((snippet) => {
+            if (!snippet) return;
+            setAttachments((curr) =>
+              curr.map((item) =>
+                item.id === job.id ? { ...item, textExcerpt: snippet } : item,
+              ),
+            );
+          })
+          .catch(() => undefined);
+      }
     },
     [
       t.composer.blockedFileToast,
@@ -646,6 +694,7 @@ export function NexaWorkspaceProvider({
               : {}),
             model: params.modelId,
             messages: params.historyForApi.slice(-60),
+            enabledTools,
             systemInstruction: preferences.systemInstruction || undefined,
             locale,
             regenerate: params.regenerate,
@@ -826,7 +875,28 @@ export function NexaWorkspaceProvider({
                       event.userMessageId &&
                       msg.id === params.userMessageId
                     ) {
-                      return { ...updatedMsg, id: event.userMessageId };
+                      const mergedAttachments = event.attachments
+                        ? event.attachments.map((serverAtt) => {
+                            const localMatch = msg.attachments?.find(
+                              (a) => a.id === serverAtt.id,
+                            );
+                            return {
+                              ...serverAtt,
+                              previewUrl:
+                                localMatch?.previewUrl ?? serverAtt.previewUrl,
+                              textExcerpt:
+                                localMatch?.textExcerpt ?? serverAtt.textExcerpt,
+                            };
+                          })
+                        : msg.attachments;
+
+                      return {
+                        ...updatedMsg,
+                        id: event.userMessageId,
+                        ...(mergedAttachments
+                          ? { attachments: mergedAttachments }
+                          : {}),
+                      };
                     }
                     return updatedMsg;
                   }),
@@ -848,6 +918,83 @@ export function NexaWorkspaceProvider({
                   messages: conv.messages.map((msg) =>
                     msg.id === params.assistantPlaceholderId
                       ? { ...msg, content: msg.content + event.text }
+                      : msg,
+                  ),
+                };
+              }),
+            );
+          } else if (event.type === "tool_call") {
+            const targetConvId = resolvedConvId;
+            const nextCall: ToolInvocation = {
+              callId: event.callId,
+              toolName: event.toolName,
+              args: event.args,
+              status: "running",
+            };
+            setConversations((prev) =>
+              prev.map((conv) => {
+                if (conv.id !== targetConvId) return conv;
+                return {
+                  ...conv,
+                  updatedAt: new Date().toISOString(),
+                  messages: conv.messages.map((msg) => {
+                    if (msg.id !== params.assistantPlaceholderId) return msg;
+                    const existing = msg.toolInvocations ?? [];
+                    const withoutDup = existing.filter(
+                      (i) => i.callId !== event.callId,
+                    );
+                    return {
+                      ...msg,
+                      toolInvocations: [...withoutDup, nextCall],
+                    };
+                  }),
+                };
+              }),
+            );
+          } else if (event.type === "tool_result") {
+            const targetConvId = resolvedConvId;
+            setConversations((prev) =>
+              prev.map((conv) => {
+                if (conv.id !== targetConvId) return conv;
+                return {
+                  ...conv,
+                  updatedAt: new Date().toISOString(),
+                  messages: conv.messages.map((msg) => {
+                    if (msg.id !== params.assistantPlaceholderId) return msg;
+                    const existing = msg.toolInvocations ?? [];
+                    const updated = existing.map((inv) =>
+                      inv.callId === event.callId
+                        ? {
+                            ...inv,
+                            status: event.ok
+                              ? ("success" as const)
+                              : ("error" as const),
+                            summary: event.summary,
+                            durationMs: event.durationMs,
+                          }
+                        : inv,
+                    );
+                    return { ...msg, toolInvocations: updated };
+                  }),
+                };
+              }),
+            );
+          } else if (event.type === "citations") {
+            const targetConvId = resolvedConvId;
+            setConversations((prev) =>
+              prev.map((conv) => {
+                if (conv.id !== targetConvId) return conv;
+                return {
+                  ...conv,
+                  messages: conv.messages.map((msg) =>
+                    msg.id === params.assistantPlaceholderId
+                      ? {
+                          ...msg,
+                          citations: event.citations,
+                          ...(event.searchQueries
+                            ? { searchQueries: event.searchQueries }
+                            : {}),
+                        }
                       : msg,
                   ),
                 };
@@ -953,6 +1100,7 @@ export function NexaWorkspaceProvider({
       }
     },
     [
+      enabledTools,
       finalizeAbortedStreamMessage,
       locale,
       preferences.systemInstruction,
@@ -998,6 +1146,8 @@ export function NexaWorkspaceProvider({
           sizeBytes: att.sizeBytes,
           kind: att.kind,
           previewUrl: att.previewUrl,
+          ...(att.storagePath ? { storagePath: att.storagePath } : {}),
+          ...(att.textExcerpt ? { textExcerpt: att.textExcerpt } : {}),
         }),
       );
 
@@ -1107,7 +1257,9 @@ export function NexaWorkspaceProvider({
       };
 
       const priorMessages = (existingConversation?.messages ?? []).filter(
-        (m) => m.status !== "error" && m.content.trim().length > 0,
+        (m) =>
+          m.status !== "error" &&
+          (m.content.trim().length > 0 || (m.attachments?.length ?? 0) > 0),
       );
 
       setConversations((prev) => {
@@ -1147,6 +1299,18 @@ export function NexaWorkspaceProvider({
           ...priorMessages.map((m) => ({
             role: m.role,
             content: m.content,
+            ...(m.attachments && m.attachments.length > 0
+              ? {
+                  attachments: m.attachments.map((a) => ({
+                    id: a.id,
+                    name: a.name,
+                    mimeType: a.mimeType,
+                    sizeBytes: a.sizeBytes,
+                    kind: a.kind,
+                    ...(a.storagePath ? { storagePath: a.storagePath } : {}),
+                  })),
+                }
+              : {}),
           })),
           {
             role: "user" as const,
@@ -1241,6 +1405,7 @@ export function NexaWorkspaceProvider({
                 mimeType: a.mimeType,
                 sizeBytes: a.sizeBytes,
                 kind: a.kind,
+                ...(a.storagePath ? { storagePath: a.storagePath } : {}),
               })),
             }
           : {}),
@@ -1352,6 +1517,8 @@ export function NexaWorkspaceProvider({
       addAttachmentFiles,
       removeAttachment,
       clearAttachments,
+      enabledTools,
+      toggleTool,
       isStreaming,
       isLoadingConversation,
       banner,
@@ -1393,6 +1560,8 @@ export function NexaWorkspaceProvider({
       addAttachmentFiles,
       removeAttachment,
       clearAttachments,
+      enabledTools,
+      toggleTool,
       isStreaming,
       isLoadingConversation,
       banner,

@@ -62,13 +62,13 @@ export function ModelSelector({
           <button
             type="button"
             aria-label={t.header.selectModel}
-            className="bg-muted/70 hover:bg-muted text-foreground/90 border-border inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium transition-colors"
+            className="bg-muted/70 hover:bg-muted text-foreground/90 border-border inline-flex h-7 items-center gap-1 rounded-full border px-2 text-xs font-medium transition-colors sm:gap-1.5 sm:px-2.5"
           >
             <TierIcon tier={active.tier} />
-            <span className="max-w-28 truncate sm:max-w-none">
+            <span className="max-w-20 truncate sm:max-w-none">
               {active.shortLabel}
             </span>
-            <ChevronDown className="text-muted-foreground size-3" />
+            <ChevronDown className="text-muted-foreground size-3 shrink-0" />
           </button>
         ) : (
           <Button
@@ -76,11 +76,14 @@ export function ModelSelector({
             variant="outline"
             size="sm"
             aria-label={t.header.selectModel}
-            className="h-8 gap-1.5 px-2.5 text-xs font-medium"
+            className="h-8.5 gap-1.5 px-2 text-xs font-medium sm:h-8 sm:px-2.5"
           >
             <TierIcon tier={active.tier} />
-            <span className="max-w-28 truncate sm:max-w-44">{active.label}</span>
-            <ChevronDown className="text-muted-foreground size-3.5" />
+            <span className="truncate sm:hidden">{active.shortLabel}</span>
+            <span className="hidden max-w-44 truncate sm:inline">
+              {active.label}
+            </span>
+            <ChevronDown className="text-muted-foreground size-3.5 shrink-0" />
           </Button>
         )}
       </DropdownMenuTrigger>

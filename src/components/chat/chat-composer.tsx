@@ -5,20 +5,27 @@ import {
   useCallback,
   useEffect,
   useRef,
+  useState,
   type ClipboardEvent,
+  type DragEvent,
   type FormEvent,
   type KeyboardEvent,
 } from "react";
 
 import { AttachmentChip } from "@/components/chat/attachment-chip";
+import {
+  AttachmentPreviewDialog,
+  type PreviewableAttachment,
+} from "@/components/chat/attachment-preview-dialog";
 import { ModelSelector } from "@/components/chat/model-selector";
+import { ToolSelector } from "@/components/chat/tool-selector";
 import { useLocale } from "@/components/providers/locale-provider";
 import { Button } from "@/components/ui/button";
 import { useNexaWorkspace } from "@/hooks/use-nexa-workspace";
 import { cn } from "@/lib/utils";
 
 const ACCEPTED_FILE_TYPES =
-  "image/png,image/jpeg,image/webp,image/gif,application/pdf,.txt,.md,.csv,.json,.ts,.tsx,.js,.jsx,.py,.sql,.yaml,.yml,.toml,.html,.css";
+  "image/png,image/jpeg,image/webp,image/gif,application/pdf,.txt,.md,.csv,.json,.ts,.tsx,.js,.jsx,.py,.sql,.yaml,.yml,.toml,.html,.css,.xml";
 
 interface ChatComposerProps {
   readonly layoutMode?: "centered" | "docked";
@@ -33,6 +40,8 @@ export function ChatComposer({ layoutMode = "docked" }: ChatComposerProps) {
     attachments,
     addAttachmentFiles,
     removeAttachment,
+    enabledTools,
+    toggleTool,
     selectedModelId,
     setSelectedModelId,
     isStreaming,
@@ -42,6 +51,9 @@ export function ChatComposer({ layoutMode = "docked" }: ChatComposerProps) {
   } = useNexaWorkspace();
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [isDragOver, setIsDragOver] = useState(false);
+  const [previewTarget, setPreviewTarget] =
+    useState<PreviewableAttachment | null>(null);
 
   const syncTextareaHeight = useCallback(() => {
     const el = composerTextareaRef.current;
@@ -93,19 +105,48 @@ export function ChatComposer({ layoutMode = "docked" }: ChatComposerProps) {
     }
   }
 
+  function handleDragOver(event: DragEvent<HTMLDivElement>) {
+    if (!event.dataTransfer.types.includes("Files")) return;
+    event.preventDefault();
+    setIsDragOver(true);
+  }
+
+  function handleDragLeave(event: DragEvent<HTMLDivElement>) {
+    if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+    setIsDragOver(false);
+  }
+
+  function handleDrop(event: DragEvent<HTMLDivElement>) {
+    if (!event.dataTransfer.types.includes("Files")) return;
+    event.preventDefault();
+    event.stopPropagation();
+    setIsDragOver(false);
+    if (event.dataTransfer.files.length > 0) {
+      addAttachmentFiles(event.dataTransfer.files);
+    }
+  }
+
   return (
     <div
       className={cn(
         "w-full",
         layoutMode === "docked" &&
-          "bg-background/95 pb-safe px-3 pt-2 pb-3 sm:px-6",
+          "bg-background/95 pb-safe ps-safe pe-safe px-3 pt-2 pb-3 sm:px-6",
       )}
     >
       <form
         onSubmit={handleSubmit}
         className="mx-auto flex w-full max-w-3xl flex-col gap-1.5"
       >
-        <div className="bg-card border-border focus-within:border-ring/70 shadow-raised flex flex-col rounded-2xl border p-2.5 transition-colors">
+        <div
+          onDragOver={handleDragOver}
+          onDragLeave={handleDragLeave}
+          onDrop={handleDrop}
+          className={cn(
+            "bg-card border-border focus-within:border-ring/70 shadow-raised flex flex-col rounded-2xl border p-2.5 transition-colors",
+            isDragOver && "border-accent-blue ring-accent-blue/30 ring-2",
+          )}
+        >
           {/* Attachment preview chips */}
           {attachments.length > 0 && (
             <div className="mb-2 flex flex-wrap gap-2 px-1 pt-0.5">
@@ -113,9 +154,20 @@ export function ChatComposer({ layoutMode = "docked" }: ChatComposerProps) {
                 <AttachmentChip
                   key={item.id}
                   name={item.name}
+                  mimeType={item.mimeType}
                   sizeBytes={item.sizeBytes}
                   kind={item.kind}
                   previewUrl={item.previewUrl}
+                  onPreview={() =>
+                    setPreviewTarget({
+                      name: item.name,
+                      mimeType: item.mimeType,
+                      sizeBytes: item.sizeBytes,
+                      kind: item.kind,
+                      previewUrl: item.previewUrl,
+                      textExcerpt: item.textExcerpt,
+                    })
+                  }
                   onRemove={() => removeAttachment(item.id)}
                 />
               ))}
@@ -137,8 +189,8 @@ export function ChatComposer({ layoutMode = "docked" }: ChatComposerProps) {
           />
 
           {/* Bottom composer toolbar */}
-          <div className="mt-1 flex items-center justify-between gap-2 px-1">
-            <div className="flex min-w-0 items-center gap-1.5">
+          <div className="mt-1 flex items-center justify-between gap-1.5 px-1 sm:gap-2">
+            <div className="flex min-w-0 flex-wrap items-center gap-1 sm:gap-1.5">
               <input
                 ref={fileInputRef}
                 type="file"
@@ -160,10 +212,15 @@ export function ChatComposer({ layoutMode = "docked" }: ChatComposerProps) {
                 onClick={() => fileInputRef.current?.click()}
                 aria-label={t.composer.attachFile}
                 title={t.composer.attachFile}
-                className="text-muted-foreground hover:text-foreground size-8 rounded-full"
+                className="text-muted-foreground hover:text-foreground size-8 shrink-0 rounded-full"
               >
                 <Paperclip className="size-4" />
               </Button>
+
+              <ToolSelector
+                enabledTools={enabledTools}
+                onToggleTool={toggleTool}
+              />
 
               <ModelSelector
                 value={selectedModelId}
@@ -181,7 +238,7 @@ export function ChatComposer({ layoutMode = "docked" }: ChatComposerProps) {
                 onClick={stopGeneration}
                 aria-label={t.composer.stop}
                 title={t.composer.stop}
-                className="border-border size-8 rounded-full border"
+                className="border-border size-8 shrink-0 rounded-full border"
               >
                 <Square className="size-3.5 fill-current" />
               </Button>
@@ -192,7 +249,7 @@ export function ChatComposer({ layoutMode = "docked" }: ChatComposerProps) {
                 disabled={!canSend}
                 aria-label={t.composer.send}
                 title={t.composer.send}
-                className="size-8 rounded-full shadow-subtle"
+                className="size-8 shrink-0 rounded-full shadow-subtle"
               >
                 <ArrowUp className="size-4" />
               </Button>
@@ -204,6 +261,11 @@ export function ChatComposer({ layoutMode = "docked" }: ChatComposerProps) {
           {t.composer.shortcutHint}
         </p>
       </form>
+
+      <AttachmentPreviewDialog
+        attachment={previewTarget}
+        onClose={() => setPreviewTarget(null)}
+      />
     </div>
   );
 }

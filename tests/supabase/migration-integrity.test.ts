@@ -47,3 +47,34 @@ describe("supabase/migrations/001_initial_schema.sql", () => {
     expect(sql).toContain("create trigger on_auth_user_created");
   });
 });
+
+describe("supabase/migrations/002_storage_and_phase5.sql", () => {
+  const sql002Path = resolve(
+    process.cwd(),
+    "supabase/migrations/002_storage_and_phase5.sql",
+  );
+  const sql002 = readFileSync(sql002Path, "utf8");
+
+  it("adds messages.metadata jsonb object column and private chat-attachments bucket", () => {
+    expect(sql002).toContain("alter table public.messages");
+    expect(sql002).toContain("add column if not exists metadata jsonb");
+    expect(sql002).toContain("'chat-attachments'");
+    expect(sql002).toContain("10485760");
+    expect(sql002).toContain("false,");
+  });
+
+  it("enforces per-user folder RLS policies across SELECT, INSERT, UPDATE, and DELETE on storage.objects", () => {
+    for (const policy of [
+      "chat_attachments_select_own",
+      "chat_attachments_insert_own",
+      "chat_attachments_update_own",
+      "chat_attachments_delete_own",
+    ]) {
+      expect(sql002).toContain(policy);
+    }
+    expect(sql002).toContain("bucket_id = 'chat-attachments'");
+    expect(sql002).toContain(
+      "(storage.foldername(name))[1] = (select auth.uid())::text",
+    );
+  });
+});

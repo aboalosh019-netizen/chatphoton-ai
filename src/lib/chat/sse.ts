@@ -1,4 +1,5 @@
 import type { VerifiedModelId } from "@/config/models";
+import type { GroundingCitation, MessageAttachment } from "@/types/chat";
 
 export type ChatSseEvent =
   | {
@@ -7,10 +8,30 @@ export type ChatSseEvent =
       readonly title: string;
       readonly userMessageId: string | null;
       readonly model: VerifiedModelId;
+      readonly attachments?: readonly MessageAttachment[];
     }
   | {
       readonly type: "delta";
       readonly text: string;
+    }
+  | {
+      readonly type: "tool_call";
+      readonly callId: string;
+      readonly toolName: string;
+      readonly args: Readonly<Record<string, unknown>>;
+    }
+  | {
+      readonly type: "tool_result";
+      readonly callId: string;
+      readonly toolName: string;
+      readonly ok: boolean;
+      readonly summary: string;
+      readonly durationMs: number;
+    }
+  | {
+      readonly type: "citations";
+      readonly citations: readonly GroundingCitation[];
+      readonly searchQueries?: readonly string[];
     }
   | {
       readonly type: "done";

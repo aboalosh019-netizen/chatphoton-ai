@@ -2,15 +2,30 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import { moderateChatInput } from "@/lib/ai/moderation";
 import { resolveModelProvider } from "@/lib/ai/registry";
+import type { AIAttachmentPayload, AIMessage } from "@/lib/ai/types";
 import { deriveConversationTitle } from "@/lib/chat/conversation-utils";
 import { encodeChatSseEvent } from "@/lib/chat/sse";
+import {
+  validateChatAttachmentInput,
+  type ValidatedServerAttachment,
+} from "@/lib/security/attachment-validator";
 import {
   buildRateLimitHeaders,
   checkRateLimit,
 } from "@/lib/security/rate-limit";
 import { requireApiAuth } from "@/lib/supabase/auth-guard";
-import type { StoredAttachmentJson } from "@/lib/supabase/database.types";
+import type {
+  Json,
+  StoredAttachmentJson,
+  StoredMessageMetadataJson,
+  StoredToolInvocationJson,
+} from "@/lib/supabase/database.types";
+import {
+  rehydrateStoredAttachmentForAI,
+  uploadAttachmentToStorage,
+} from "@/lib/supabase/storage";
 import { chatRequestSchema } from "@/lib/validation/chat";
+import type { GroundingCitation, MessageAttachment } from "@/types/chat";
 
 const DEFAULT_FALLBACK_TITLE: Record<"en" | "ar", string> = {
   en: "New conversation",
@@ -89,7 +104,8 @@ export async function POST(request: NextRequest) {
   const {
     conversationId: requestedConversationId,
     model: requestedModelId,
-    messages,
+    messages: rawMessages,
+    enabledTools,
     systemInstruction: clientSystemInstruction,
     locale,
     regenerate,
@@ -114,7 +130,7 @@ export async function POST(request: NextRequest) {
   }
 
   const { model: verifiedModel, provider } = resolution;
-  const latestUserMessage = messages[messages.length - 1];
+  const latestUserMessage = rawMessages[rawMessages.length - 1];
   if (!latestUserMessage || latestUserMessage.role !== "user") {
     return NextResponse.json(
       {
@@ -123,6 +139,34 @@ export async function POST(request: NextRequest) {
       },
       { status: 400, headers: rateHeaders },
     );
+  }
+
+  // 5b. Validate every attachment's magic bytes, text safety, and storage path ownership BEFORE DB writes.
+  const latestValidatedInline = new Map<
+    string,
+    {
+      readonly validated: ValidatedServerAttachment;
+      readonly existingStoragePath?: string;
+    }
+  >();
+
+  for (let mIdx = 0; mIdx < rawMessages.length; mIdx += 1) {
+    const msg = rawMessages[mIdx]!;
+    for (const att of msg.attachments ?? []) {
+      const check = validateChatAttachmentInput(att, user.id);
+      if (!check.ok) {
+        return NextResponse.json(
+          { error: check.code, message: check.message },
+          { status: 400, headers: rateHeaders },
+        );
+      }
+      if (mIdx === rawMessages.length - 1 && check.mode === "inline") {
+        latestValidatedInline.set(att.id, {
+          validated: check.validated,
+          existingStoragePath: check.storagePath,
+        });
+      }
+    }
   }
 
   // 6. Verify conversation ownership under RLS or atomically create a new conversation.
@@ -191,8 +235,10 @@ export async function POST(request: NextRequest) {
     conversationTitle = createdConv.title;
   }
 
-  // 7. Persist user message (or prune trailing assistant reply when regenerating).
+  // 7. Persist user message + upload inline attachments to private Supabase Storage,
+  //    or prune trailing assistant reply when regenerating.
   let persistedUserMessageId: string | null = null;
+  let metaHydratedAttachments: MessageAttachment[] | undefined;
 
   if (regenerate && requestedConversationId) {
     const { data: latestDbMsg } = await supabase
@@ -212,15 +258,69 @@ export async function POST(request: NextRequest) {
         .eq("user_id", user.id);
     }
   } else {
-    const storedAttachments: StoredAttachmentJson[] = (
-      latestUserMessage.attachments ?? []
-    ).map((att) => ({
-      id: att.id,
-      name: att.name,
-      mimeType: att.mimeType,
-      sizeBytes: att.sizeBytes,
-      kind: att.kind,
-    }));
+    const storedAttachments: StoredAttachmentJson[] = [];
+    const clientHydratedAttachments: MessageAttachment[] = [];
+
+    for (const att of latestUserMessage.attachments ?? []) {
+      const inlineEntry = latestValidatedInline.get(att.id);
+      if (inlineEntry) {
+        const { validated, existingStoragePath } = inlineEntry;
+        let resolvedStoragePath = existingStoragePath;
+        let signedUrl: string | undefined;
+
+        if (!resolvedStoragePath) {
+          const uploaded = await uploadAttachmentToStorage(supabase, {
+            userId: user.id,
+            scopeSegment: conversationId,
+            attachmentId: att.id,
+            safeName: validated.safeName,
+            mimeType: validated.mimeType,
+            bytes: validated.bytes,
+          });
+          if (uploaded) {
+            resolvedStoragePath = uploaded.storagePath;
+            signedUrl = uploaded.signedUrl;
+          }
+        }
+
+        storedAttachments.push({
+          id: att.id,
+          name: validated.safeName,
+          mimeType: validated.mimeType,
+          sizeBytes: validated.sizeBytes,
+          kind: validated.kind,
+          ...(resolvedStoragePath ? { storagePath: resolvedStoragePath } : {}),
+          ...(validated.textExcerpt ? { textExcerpt: validated.textExcerpt } : {}),
+        });
+
+        clientHydratedAttachments.push({
+          id: att.id,
+          name: validated.safeName,
+          mimeType: validated.mimeType,
+          sizeBytes: validated.sizeBytes,
+          kind: validated.kind,
+          ...(resolvedStoragePath ? { storagePath: resolvedStoragePath } : {}),
+          ...(validated.textExcerpt ? { textExcerpt: validated.textExcerpt } : {}),
+          ...(signedUrl && validated.kind === "image"
+            ? { previewUrl: signedUrl }
+            : {}),
+          ...(signedUrl ? { downloadUrl: signedUrl } : {}),
+        });
+      } else {
+        storedAttachments.push({
+          id: att.id,
+          name: att.name,
+          mimeType: att.mimeType,
+          sizeBytes: att.sizeBytes,
+          kind: att.kind,
+          ...(att.storagePath ? { storagePath: att.storagePath } : {}),
+        });
+      }
+    }
+
+    if (clientHydratedAttachments.length > 0) {
+      metaHydratedAttachments = clientHydratedAttachments;
+    }
 
     const { data: insertedUserMsg, error: userMsgErr } = await supabase
       .from("messages")
@@ -247,6 +347,81 @@ export async function POST(request: NextRequest) {
     persistedUserMessageId = insertedUserMsg.id;
   }
 
+  // Re-hydrate any stored attachments (`storagePath` without inline `dataBase64`/`textContent`)
+  // across conversation turns so multi-turn follow-ups and `Regenerate` retain full vision/PDF/code context.
+  const hydratedMessagesForProvider: AIMessage[] = await Promise.all(
+    rawMessages.map(async (msg, mIdx) => {
+      if (!msg.attachments || msg.attachments.length === 0) {
+        return { role: msg.role, content: msg.content };
+      }
+
+      const resolvedAttachments: AIAttachmentPayload[] = [];
+      for (const att of msg.attachments) {
+        if (mIdx === rawMessages.length - 1) {
+          const inlineEntry = latestValidatedInline.get(att.id);
+          if (inlineEntry) {
+            resolvedAttachments.push({
+              id: att.id,
+              name: inlineEntry.validated.safeName,
+              mimeType: inlineEntry.validated.mimeType,
+              sizeBytes: inlineEntry.validated.sizeBytes,
+              kind: inlineEntry.validated.kind,
+              dataBase64: inlineEntry.validated.dataBase64,
+              textContent: inlineEntry.validated.textContent,
+            });
+            continue;
+          }
+        }
+
+        if (att.dataBase64 || att.textContent) {
+          resolvedAttachments.push({
+            id: att.id,
+            name: att.name,
+            mimeType: att.mimeType,
+            sizeBytes: att.sizeBytes,
+            kind: att.kind,
+            dataBase64: att.dataBase64,
+            textContent: att.textContent,
+          });
+          continue;
+        }
+
+        if (att.storagePath) {
+          const downloaded = await rehydrateStoredAttachmentForAI(
+            supabase,
+            user.id,
+            {
+              id: att.id,
+              name: att.name,
+              mimeType: att.mimeType,
+              sizeBytes: att.sizeBytes,
+              kind: att.kind,
+              storagePath: att.storagePath,
+            },
+          );
+          if (downloaded) {
+            resolvedAttachments.push(downloaded);
+            continue;
+          }
+        }
+
+        resolvedAttachments.push({
+          id: att.id,
+          name: att.name,
+          mimeType: att.mimeType,
+          sizeBytes: att.sizeBytes,
+          kind: att.kind,
+        });
+      }
+
+      return {
+        role: msg.role,
+        content: msg.content,
+        attachments: resolvedAttachments,
+      };
+    }),
+  );
+
   // Resolve system instruction (prefer explicit request value, fallback to DB user_preferences).
   let effectiveSystemInstruction = clientSystemInstruction;
   if (effectiveSystemInstruction === undefined) {
@@ -261,9 +436,11 @@ export async function POST(request: NextRequest) {
   }
 
   // 8. Pre-flight server-side moderation (never calls paid upstream API when blocked).
+  const latestHydratedMsg =
+    hydratedMessagesForProvider[hydratedMessagesForProvider.length - 1];
   const textToModerate = [
     latestUserMessage.content,
-    ...(latestUserMessage.attachments ?? []).map((a) => a.textContent ?? ""),
+    ...(latestHydratedMsg?.attachments ?? []).map((a) => a.textContent ?? ""),
   ]
     .filter(Boolean)
     .join("\n");
@@ -303,6 +480,9 @@ export async function POST(request: NextRequest) {
               title: conversationTitle,
               userMessageId: persistedUserMessageId,
               model: verifiedModel.id,
+              ...(metaHydratedAttachments
+                ? { attachments: metaHydratedAttachments }
+                : {}),
             }),
           ),
         );
@@ -334,12 +514,15 @@ export async function POST(request: NextRequest) {
     });
   }
 
-  // 9. Stream live tokens via SSE with AbortSignal cancellation & PostgreSQL persistence.
+  // 9. Stream live tokens & tool events via SSE with AbortSignal cancellation & PostgreSQL persistence.
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
       let assistantText = "";
       let finishReason: string | undefined;
       let emittedError = false;
+      const toolTraceMap = new Map<string, StoredToolInvocationJson>();
+      let finalCitations: readonly GroundingCitation[] = [];
+      let finalSearchQueries: readonly string[] = [];
 
       const safeEnqueue = (payload: string) => {
         if (request.signal.aborted) return;
@@ -357,14 +540,19 @@ export async function POST(request: NextRequest) {
           title: conversationTitle,
           userMessageId: persistedUserMessageId,
           model: verifiedModel.id,
+          ...(metaHydratedAttachments
+            ? { attachments: metaHydratedAttachments }
+            : {}),
         }),
       );
 
       try {
         const providerStream = provider.generateStream({
           model: verifiedModel.id,
-          messages,
+          messages: hydratedMessagesForProvider,
           systemInstruction: effectiveSystemInstruction,
+          enabledTools,
+          locale,
           signal: request.signal,
         });
 
@@ -380,6 +568,53 @@ export async function POST(request: NextRequest) {
               encodeChatSseEvent({
                 type: "delta",
                 text: event.text,
+              }),
+            );
+          } else if (event.type === "tool_call") {
+            toolTraceMap.set(event.callId, {
+              callId: event.callId,
+              toolName: event.toolName,
+              args: event.args as { [key: string]: Json | undefined },
+              status: "running",
+            });
+            safeEnqueue(
+              encodeChatSseEvent({
+                type: "tool_call",
+                callId: event.callId,
+                toolName: event.toolName,
+                args: event.args,
+              }),
+            );
+          } else if (event.type === "tool_result") {
+            const existing = toolTraceMap.get(event.callId);
+            toolTraceMap.set(event.callId, {
+              callId: event.callId,
+              toolName: event.toolName,
+              args: existing?.args ?? {},
+              status: event.ok ? "success" : "error",
+              summary: event.summary,
+              durationMs: event.durationMs,
+            });
+            safeEnqueue(
+              encodeChatSseEvent({
+                type: "tool_result",
+                callId: event.callId,
+                toolName: event.toolName,
+                ok: event.ok,
+                summary: event.summary,
+                durationMs: event.durationMs,
+              }),
+            );
+          } else if (event.type === "citations") {
+            finalCitations = event.citations;
+            finalSearchQueries = event.searchQueries ?? [];
+            safeEnqueue(
+              encodeChatSseEvent({
+                type: "citations",
+                citations: event.citations,
+                ...(event.searchQueries
+                  ? { searchQueries: event.searchQueries }
+                  : {}),
               }),
             );
           } else if (event.type === "done") {
@@ -411,22 +646,77 @@ export async function POST(request: NextRequest) {
       } finally {
         let persistedAssistantId: string | null = null;
 
-        // Persist completed or partially stopped assistant response to PostgreSQL.
+        // Persist completed or partially stopped assistant response + tool/citation metadata to PostgreSQL.
         if (assistantText.trim().length > 0) {
           try {
-            const { data: savedAssistant } = await supabase
-              .from("messages")
-              .insert({
-                conversation_id: conversationId,
-                user_id: user.id,
-                role: "assistant",
-                content: assistantText,
-                attachments: [],
-              })
-              .select("id")
-              .single();
+            const metadataJson: StoredMessageMetadataJson = {
+              ...(toolTraceMap.size > 0
+                ? { toolInvocations: Array.from(toolTraceMap.values()) }
+                : {}),
+              ...(finalCitations.length > 0
+                ? {
+                    citations: finalCitations.map((c) => ({
+                      title: c.title,
+                      url: c.url,
+                      ...(c.domain ? { domain: c.domain } : {}),
+                    })),
+                  }
+                : {}),
+              ...(finalSearchQueries.length > 0
+                ? { searchQueries: [...finalSearchQueries] }
+                : {}),
+            };
 
-            persistedAssistantId = savedAssistant?.id ?? null;
+            const hasMetadata = Object.keys(metadataJson).length > 0;
+
+            let savedId: string | null = null;
+            if (hasMetadata) {
+              const withMetaInsert = await supabase
+                .from("messages")
+                .insert({
+                  conversation_id: conversationId,
+                  user_id: user.id,
+                  role: "assistant",
+                  content: assistantText,
+                  attachments: [],
+                  metadata: metadataJson as unknown as Json,
+                })
+                .select("id")
+                .single();
+
+              if (withMetaInsert.error) {
+                // Fallback if Migration 002 (`metadata` column) has not been applied yet.
+                const legacyInsert = await supabase
+                  .from("messages")
+                  .insert({
+                    conversation_id: conversationId,
+                    user_id: user.id,
+                    role: "assistant",
+                    content: assistantText,
+                    attachments: [],
+                  })
+                  .select("id")
+                  .single();
+                savedId = legacyInsert.data?.id ?? null;
+              } else {
+                savedId = withMetaInsert.data?.id ?? null;
+              }
+            } else {
+              const plainInsert = await supabase
+                .from("messages")
+                .insert({
+                  conversation_id: conversationId,
+                  user_id: user.id,
+                  role: "assistant",
+                  content: assistantText,
+                  attachments: [],
+                })
+                .select("id")
+                .single();
+              savedId = plainInsert.data?.id ?? null;
+            }
+
+            persistedAssistantId = savedId;
 
             await supabase
               .from("conversations")

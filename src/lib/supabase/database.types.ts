@@ -12,6 +12,29 @@ export type StoredAttachmentJson = {
   mimeType: string;
   sizeBytes: number;
   kind: "image" | "document" | "code";
+  storagePath?: string;
+  textExcerpt?: string;
+};
+
+export type StoredToolInvocationJson = {
+  callId: string;
+  toolName: string;
+  args: { [key: string]: Json | undefined };
+  status: "running" | "success" | "error";
+  summary?: string;
+  durationMs?: number;
+};
+
+export type StoredCitationJson = {
+  title: string;
+  url: string;
+  domain?: string;
+};
+
+export type StoredMessageMetadataJson = {
+  toolInvocations?: StoredToolInvocationJson[];
+  citations?: StoredCitationJson[];
+  searchQueries?: string[];
 };
 
 export type Database = {
@@ -76,6 +99,7 @@ export type Database = {
           role: "user" | "assistant" | "system";
           content: string;
           attachments: Json;
+          metadata?: Json;
           created_at: string;
         };
         Insert: {
@@ -85,6 +109,7 @@ export type Database = {
           role: "user" | "assistant" | "system";
           content?: string;
           attachments?: Json;
+          metadata?: Json;
           created_at?: string;
         };
         Update: {
@@ -94,6 +119,7 @@ export type Database = {
           role?: "user" | "assistant" | "system";
           content?: string;
           attachments?: Json;
+          metadata?: Json;
           created_at?: string;
         };
         Relationships: [

@@ -16,9 +16,12 @@ import type {
 import type {
   ChatMessage,
   Conversation,
+  GroundingCitation,
   MessageAttachment,
+  ToolInvocation,
   UserProfileSummary,
 } from "@/types/chat";
+import { hydrateConversationsAttachmentUrls } from "@/lib/supabase/storage";
 
 /**
  * Creates a request-scoped server Supabase client wired to Next.js `cookies()`.
@@ -101,10 +104,85 @@ function parseAttachmentsJson(raw: unknown): readonly MessageAttachment[] | unde
         mimeType: rec.mimeType,
         sizeBytes: rec.sizeBytes,
         kind: rec.kind,
+        ...(typeof rec.storagePath === "string" && rec.storagePath.length > 0
+          ? { storagePath: rec.storagePath }
+          : {}),
+        ...(typeof rec.textExcerpt === "string" && rec.textExcerpt.length > 0
+          ? { textExcerpt: rec.textExcerpt }
+          : {}),
       });
     }
   }
   return parsed.length > 0 ? parsed : undefined;
+}
+
+function parseMessageMetadataJson(raw: unknown): {
+  readonly toolInvocations?: readonly ToolInvocation[];
+  readonly citations?: readonly GroundingCitation[];
+  readonly searchQueries?: readonly string[];
+} {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return {};
+  }
+  const rec = raw as Record<string, unknown>;
+
+  let toolInvocations: ToolInvocation[] | undefined;
+  if (Array.isArray(rec.toolInvocations)) {
+    const validCalls: ToolInvocation[] = [];
+    for (const entry of rec.toolInvocations) {
+      if (!entry || typeof entry !== "object") continue;
+      const call = entry as Record<string, unknown>;
+      if (typeof call.callId === "string" && typeof call.toolName === "string") {
+        const status =
+          call.status === "error"
+            ? "error"
+            : call.status === "running"
+              ? "running"
+              : "success";
+        validCalls.push({
+          callId: call.callId,
+          toolName: call.toolName,
+          args:
+            call.args && typeof call.args === "object" && !Array.isArray(call.args)
+              ? (call.args as Record<string, unknown>)
+              : {},
+          status,
+          ...(typeof call.summary === "string" ? { summary: call.summary } : {}),
+          ...(typeof call.durationMs === "number"
+            ? { durationMs: call.durationMs }
+            : {}),
+        });
+      }
+    }
+    if (validCalls.length > 0) toolInvocations = validCalls;
+  }
+
+  let citations: GroundingCitation[] | undefined;
+  if (Array.isArray(rec.citations)) {
+    const validCitations: GroundingCitation[] = [];
+    for (const entry of rec.citations) {
+      if (!entry || typeof entry !== "object") continue;
+      const cit = entry as Record<string, unknown>;
+      if (typeof cit.url === "string" && typeof cit.title === "string") {
+        validCitations.push({
+          title: cit.title,
+          url: cit.url,
+          ...(typeof cit.domain === "string" ? { domain: cit.domain } : {}),
+        });
+      }
+    }
+    if (validCitations.length > 0) citations = validCitations;
+  }
+
+  let searchQueries: string[] | undefined;
+  if (Array.isArray(rec.searchQueries)) {
+    const validQueries = rec.searchQueries.filter(
+      (q): q is string => typeof q === "string" && q.trim().length > 0,
+    );
+    if (validQueries.length > 0) searchQueries = validQueries;
+  }
+
+  return { toolInvocations, citations, searchQueries };
 }
 
 export function mapDbConversationToUi(
@@ -114,16 +192,22 @@ export function mapDbConversationToUi(
   const model = getModelById(conv.model);
   const mappedMessages: ChatMessage[] = messages
     .filter((m) => m.role === "user" || m.role === "assistant")
-    .map((m) => ({
-      id: m.id,
-      conversationId: m.conversation_id,
-      role: m.role === "assistant" ? "assistant" : "user",
-      content: m.content,
-      createdAt: m.created_at,
-      modelId: model.id,
-      attachments: parseAttachmentsJson(m.attachments),
-      status: "complete",
-    }));
+    .map((m) => {
+      const meta = parseMessageMetadataJson(m.metadata);
+      return {
+        id: m.id,
+        conversationId: m.conversation_id,
+        role: m.role === "assistant" ? "assistant" : "user",
+        content: m.content,
+        createdAt: m.created_at,
+        modelId: model.id,
+        attachments: parseAttachmentsJson(m.attachments),
+        ...(meta.toolInvocations ? { toolInvocations: meta.toolInvocations } : {}),
+        ...(meta.citations ? { citations: meta.citations } : {}),
+        ...(meta.searchQueries ? { searchQueries: meta.searchQueries } : {}),
+        status: "complete",
+      };
+    });
 
   return {
     id: conv.id,
@@ -191,14 +275,29 @@ export async function loadWorkspaceBootstrap(): Promise<WorkspaceServerBootstrap
   let messagesByConv = new Map<string, MessageRow[]>();
   if (convRows.length > 0) {
     const convIds = convRows.map((c) => c.id);
-    const msgsRes = await supabase
+    // Query `metadata` when Migration 002 is applied; fall back gracefully if only Migration 001 is present.
+    let msgsData: MessageRow[] | null = null;
+    const withMetaRes = await supabase
       .from("messages")
-      .select("id, conversation_id, user_id, role, content, attachments, created_at")
+      .select(
+        "id, conversation_id, user_id, role, content, attachments, metadata, created_at",
+      )
       .in("conversation_id", convIds)
       .order("created_at", { ascending: true });
 
+    if (withMetaRes.error) {
+      const legacyRes = await supabase
+        .from("messages")
+        .select("id, conversation_id, user_id, role, content, attachments, created_at")
+        .in("conversation_id", convIds)
+        .order("created_at", { ascending: true });
+      msgsData = legacyRes.data ?? [];
+    } else {
+      msgsData = withMetaRes.data ?? [];
+    }
+
     messagesByConv = new Map<string, MessageRow[]>();
-    for (const msg of msgsRes.data ?? []) {
+    for (const msg of msgsData) {
       const bucket = messagesByConv.get(msg.conversation_id) ?? [];
       bucket.push(msg);
       messagesByConv.set(msg.conversation_id, bucket);
@@ -218,12 +317,19 @@ export async function loadWorkspaceBootstrap(): Promise<WorkspaceServerBootstrap
     isAuthenticated: true,
   };
 
+  const mappedConversations = convRows.map((c) =>
+    mapDbConversationToUi(c, messagesByConv.get(c.id) ?? []),
+  );
+  const hydratedConversations = await hydrateConversationsAttachmentUrls(
+    supabase,
+    user.id,
+    mappedConversations,
+  );
+
   return {
     supabaseConfigured: true,
     userProfile,
-    initialConversations: convRows.map((c) =>
-      mapDbConversationToUi(c, messagesByConv.get(c.id) ?? []),
-    ),
+    initialConversations: hydratedConversations,
     dbPreferences: prefs
       ? {
           theme: prefs.theme,

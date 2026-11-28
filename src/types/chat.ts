@@ -2,6 +2,13 @@ import type { VerifiedModelId } from "@/config/models";
 
 export type AttachmentKind = "image" | "document" | "code";
 
+export type AIToolId =
+  | "web_search"
+  | "url_reader"
+  | "calculator"
+  | "datetime"
+  | "structured_analyzer";
+
 export interface ComposerAttachment {
   readonly id: string;
   readonly name: string;
@@ -10,6 +17,10 @@ export interface ComposerAttachment {
   readonly kind: AttachmentKind;
   /** Object URL generated strictly for local image thumbnail preview; revoked on cleanup. */
   readonly previewUrl?: string;
+  /** Optional text excerpt cached locally for instant code/document preview. */
+  readonly textExcerpt?: string;
+  /** Optional pre-uploaded Supabase Storage object path (`<userId>/...`). */
+  readonly storagePath?: string;
   /** Validated browser File handle encoded server-bound when sending a message. */
   readonly file?: File;
 }
@@ -21,6 +32,26 @@ export interface MessageAttachment {
   readonly sizeBytes: number;
   readonly kind: AttachmentKind;
   readonly previewUrl?: string;
+  readonly downloadUrl?: string;
+  readonly storagePath?: string;
+  readonly textExcerpt?: string;
+}
+
+export type ToolInvocationStatus = "running" | "success" | "error";
+
+export interface ToolInvocation {
+  readonly callId: string;
+  readonly toolName: string;
+  readonly args: Readonly<Record<string, unknown>>;
+  readonly status: ToolInvocationStatus;
+  readonly summary?: string;
+  readonly durationMs?: number;
+}
+
+export interface GroundingCitation {
+  readonly title: string;
+  readonly url: string;
+  readonly domain?: string;
 }
 
 export type MessageRole = "user" | "assistant";
@@ -39,6 +70,9 @@ export interface ChatMessage {
   readonly createdAt: string;
   readonly modelId?: VerifiedModelId;
   readonly attachments?: readonly MessageAttachment[];
+  readonly toolInvocations?: readonly ToolInvocation[];
+  readonly citations?: readonly GroundingCitation[];
+  readonly searchQueries?: readonly string[];
   readonly status: MessageStatus;
   readonly errorMessage?: string;
 }
