@@ -52,6 +52,9 @@ export const metadata: Metadata = {
   alternates: {
     canonical: "/",
   },
+  verification: {
+    google: "e_-aoJ1KtMIFyxvkx_MHjQjV3RsF9S-zMdv8AwOq0RY",
+  },
   appleWebApp: {
     capable: true,
     title: siteConfig.name,
