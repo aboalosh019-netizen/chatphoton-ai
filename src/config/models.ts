@@ -5,7 +5,7 @@
  *  1. Verified Google Gemini API models (`provider: "gemini"`, supporting native
  *     Google Search Grounding, modular function calling, and multimodal vision/PDFs).
  *  2. Cloud OpenAI-compatible models (`provider: "openai-compatible"`, hosted on
- *     external cloud inference APIs such as OpenRouter, Featherless, or RunPod;
+ *     external cloud inference APIs such as Unleashed, OpenRouter, Featherless, or RunPod;
  *     upstream model IDs are configurable via server environment variables).
  */
 
@@ -47,10 +47,27 @@ export interface AIModelConfig {
 
 const AI_MODELS_CATALOG = [
   {
-    id: "gemini-2.5-flash",
+    id: "gemini-3.5-flash-lite",
     provider: "gemini",
-    label: "Gemini 2.5 Flash",
-    shortLabel: "2.5 Flash",
+    label: "Gemini 3.5 Flash-Lite",
+    shortLabel: "3.5 Lite",
+    tier: "free",
+    category: "fast",
+    description: {
+      en: "Ultra-low latency responses for quick drafts, summaries, and Q&A.",
+      ar: "استجابة فائقة السرعة للمسودات السريعة والتلخيص والأسئلة المباشرة.",
+    },
+    contextWindowLabel: "1M",
+    supportsVision: true,
+    supportsDocuments: true,
+    supportsThinking: false,
+    isDefault: true,
+  },
+  {
+    id: "gemini-3.5-flash",
+    provider: "gemini",
+    label: "Gemini 3.5 Flash",
+    shortLabel: "3.5 Flash",
     tier: "free",
     category: "balanced",
     description: {
@@ -61,7 +78,22 @@ const AI_MODELS_CATALOG = [
     supportsVision: true,
     supportsDocuments: true,
     supportsThinking: true,
-    isDefault: true,
+  },
+  {
+    id: "gemini-3.1-flash-lite",
+    provider: "gemini",
+    label: "Gemini 3.1 Flash-Lite",
+    shortLabel: "3.1 Lite",
+    tier: "free",
+    category: "fast",
+    description: {
+      en: "Lightweight high-throughput Gemini model for fast everyday tasks.",
+      ar: "نموذج خفيف وعالي السرعة للمهام اليومية والمحادثات السريعة.",
+    },
+    contextWindowLabel: "1M",
+    supportsVision: true,
+    supportsDocuments: true,
+    supportsThinking: false,
   },
   {
     id: "qwen-2.5-3b",
@@ -105,8 +137,8 @@ const AI_MODELS_CATALOG = [
     category: "reasoning",
     uncensored: true,
     description: {
-      en: "Flagship 12B uncensored cloud model for deep creative writing and direct analysis.",
-      ar: "النموذج السحابي الرائد 12B غير المقيّد للكتابة الإبداعية المعمّقة والتحليل المباشر.",
+      en: "Flagship uncensored cloud model for deep creative writing and direct analysis.",
+      ar: "النموذج السحابي الرائد غير المقيّد للكتابة الإبداعية المعمّقة والتحليل المباشر.",
     },
     contextWindowLabel: "32K",
     supportsVision: false,
@@ -114,47 +146,15 @@ const AI_MODELS_CATALOG = [
     supportsThinking: false,
   },
   {
-    id: "gemini-3.5-flash-lite",
+    id: "gemini-3.6-flash",
     provider: "gemini",
-    label: "Gemini 3.5 Flash-Lite",
-    shortLabel: "3.5 Lite",
-    tier: "free",
-    category: "fast",
-    description: {
-      en: "Ultra-low latency responses for quick drafts, summaries, and Q&A.",
-      ar: "استجابة فائقة السرعة للمسودات السريعة والتلخيص والأسئلة المباشرة.",
-    },
-    contextWindowLabel: "1M",
-    supportsVision: true,
-    supportsDocuments: true,
-    supportsThinking: false,
-  },
-  {
-    id: "gemini-3.8-flash",
-    provider: "gemini",
-    label: "Gemini 3.8 Flash",
-    shortLabel: "3.8 Flash",
-    tier: "free",
-    category: "balanced",
-    description: {
-      en: "Next-generation high-velocity Flash tuned for agentic workflows.",
-      ar: "الجيل الأحدث من Flash عالي السرعة والمحسّن لسير العمل الذكي.",
-    },
-    contextWindowLabel: "1M",
-    supportsVision: true,
-    supportsDocuments: true,
-    supportsThinking: true,
-  },
-  {
-    id: "gemini-2.5-pro",
-    provider: "gemini",
-    label: "Gemini 2.5 Pro",
-    shortLabel: "2.5 Pro",
+    label: "Gemini 3.6 Flash",
+    shortLabel: "3.6 Flash",
     tier: "pro",
     category: "reasoning",
     description: {
-      en: "Deep reasoning for complex engineering, math, and long documents.",
-      ar: "استدلال عميق للهندسة المعقدة والرياضيات والمستندات الطويلة.",
+      en: "High-capability Gemini Flash tuned for deeper reasoning and engineering.",
+      ar: "إصدار متقدم من Gemini Flash للاستدلال المعمّق والبرمجة والتحليل.",
     },
     contextWindowLabel: "1M",
     supportsVision: true,
@@ -162,15 +162,15 @@ const AI_MODELS_CATALOG = [
     supportsThinking: true,
   },
   {
-    id: "gemini-3.1-pro-preview",
+    id: "gemini-3-flash-preview",
     provider: "gemini",
-    label: "Gemini 3.1 Pro (Preview)",
-    shortLabel: "3.1 Pro",
+    label: "Gemini 3 Flash (Preview)",
+    shortLabel: "3 Preview",
     tier: "pro",
     category: "preview",
     description: {
-      en: "Frontier Pro preview for multi-step architecture and research.",
-      ar: "نسخة معاينة متقدمة للبحث المعمق والتصميم المعماري متعدد الخطوات.",
+      en: "Preview Gemini model for multi-step analysis and research workflows.",
+      ar: "نسخة معاينة متقدمة للبحث والتحليل متعدد الخطوات.",
     },
     contextWindowLabel: "1M",
     supportsVision: true,
