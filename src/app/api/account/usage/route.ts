@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 
 import {
   buildRateLimitHeaders,
-  checkRateLimit,
+  checkDistributedRateLimit,
 } from "@/lib/security/rate-limit";
 import { requireApiAuth } from "@/lib/supabase/auth-guard";
 import { loadAccountUsageSnapshot } from "@/lib/supabase/quotas";
@@ -12,7 +12,7 @@ export async function GET() {
   if (!auth.ok) return auth.response;
 
   const { user, supabase } = auth;
-  const rateDecision = checkRateLimit(`usage:user:${user.id}`, {
+  const rateDecision = await checkDistributedRateLimit(`usage:user:${user.id}`, {
     limit: 60,
     windowMs: 60_000,
   });

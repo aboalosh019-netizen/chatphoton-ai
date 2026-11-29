@@ -7,7 +7,7 @@ import {
 } from "@/lib/security/attachment-validator";
 import {
   buildRateLimitHeaders,
-  checkRateLimit,
+  checkDistributedRateLimit,
 } from "@/lib/security/rate-limit";
 import { requireApiAuth } from "@/lib/supabase/auth-guard";
 import { uploadAttachmentToStorage } from "@/lib/supabase/storage";
@@ -38,7 +38,7 @@ export async function POST(request: NextRequest) {
 
   const { user, supabase } = auth;
 
-  const rateDecision = checkRateLimit(`upload:user:${user.id}`, {
+  const rateDecision = await checkDistributedRateLimit(`upload:user:${user.id}`, {
     limit: 30,
     windowMs: 60_000,
   });

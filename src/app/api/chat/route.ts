@@ -18,7 +18,7 @@ import {
 import { moderateChatInput } from "@/lib/security/moderation";
 import {
   buildRateLimitHeaders,
-  checkRateLimit,
+  checkDistributedRateLimit,
 } from "@/lib/security/rate-limit";
 import { requireApiAuth } from "@/lib/supabase/auth-guard";
 import type {
@@ -58,7 +58,7 @@ export async function POST(request: NextRequest) {
   const { user, supabase } = auth;
 
   // 2. Per-user sliding-window rate limit.
-  const rateDecision = checkRateLimit(`chat:user:${user.id}`);
+  const rateDecision = await checkDistributedRateLimit(`chat:user:${user.id}`);
   const rateHeaders = buildRateLimitHeaders(rateDecision);
   if (!rateDecision.allowed) {
     return NextResponse.json(

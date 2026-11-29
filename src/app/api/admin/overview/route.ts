@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { getCurrentUtcDateKey } from "@/config/plans";
 import {
   buildRateLimitHeaders,
-  checkRateLimit,
+  checkDistributedRateLimit,
 } from "@/lib/security/rate-limit";
 import { requireAdminAuth } from "@/lib/supabase/auth-guard";
 
@@ -13,7 +13,7 @@ export async function GET() {
 
   const { user, adminSupabase } = adminAuth;
 
-  const rateDecision = checkRateLimit(`admin:overview:${user.id}`, {
+  const rateDecision = await checkDistributedRateLimit(`admin:overview:${user.id}`, {
     limit: 40,
     windowMs: 60_000,
   });

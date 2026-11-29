@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import {
   buildRateLimitHeaders,
-  checkRateLimit,
+  checkDistributedRateLimit,
 } from "@/lib/security/rate-limit";
 import { generatePhotonRedeemCodeBatch } from "@/lib/security/redeem-codegen";
 import { requireAdminAuth } from "@/lib/supabase/auth-guard";
@@ -16,7 +16,7 @@ export async function GET() {
   if (!adminAuth.ok) return adminAuth.response;
 
   const { user, adminSupabase } = adminAuth;
-  const rateDecision = checkRateLimit(`admin:codes:get:${user.id}`, {
+  const rateDecision = await checkDistributedRateLimit(`admin:codes:get:${user.id}`, {
     limit: 60,
     windowMs: 60_000,
   });
@@ -68,7 +68,7 @@ export async function POST(request: NextRequest) {
   if (!adminAuth.ok) return adminAuth.response;
 
   const { user, adminSupabase } = adminAuth;
-  const rateDecision = checkRateLimit(`admin:codes:create:${user.id}`, {
+  const rateDecision = await checkDistributedRateLimit(`admin:codes:create:${user.id}`, {
     limit: 20,
     windowMs: 60_000,
   });
@@ -148,7 +148,7 @@ export async function PATCH(request: NextRequest) {
   if (!adminAuth.ok) return adminAuth.response;
 
   const { user, adminSupabase } = adminAuth;
-  const rateDecision = checkRateLimit(`admin:codes:patch:${user.id}`, {
+  const rateDecision = await checkDistributedRateLimit(`admin:codes:patch:${user.id}`, {
     limit: 40,
     windowMs: 60_000,
   });

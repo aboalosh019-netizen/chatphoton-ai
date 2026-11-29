@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import {
   buildRateLimitHeaders,
-  checkRateLimit,
+  checkDistributedRateLimit,
 } from "@/lib/security/rate-limit";
 import { requireApiAuth } from "@/lib/supabase/auth-guard";
 import { loadAccountUsageSnapshot } from "@/lib/supabase/quotas";
@@ -28,11 +28,14 @@ export async function POST(request: NextRequest) {
 
   const { user, supabase } = auth;
 
-  // Tight rate limit on code redemption to prevent brute-forcing activation codes.
-  const rateDecision = checkRateLimit(`redeem:user:${user.id}`, {
-    limit: 8,
-    windowMs: 60_000,
-  });
+  // Tight distributed rate limit on code redemption to prevent brute-forcing activation codes.
+  const rateDecision = await checkDistributedRateLimit(
+    `redeem:user:${user.id}`,
+    {
+      limit: 8,
+      windowMs: 60_000,
+    },
+  );
   const rateHeaders = buildRateLimitHeaders(rateDecision);
 
   if (!rateDecision.allowed) {
@@ -102,6 +105,30 @@ export async function POST(request: NextRequest) {
   const result = data as Record<string, unknown>;
 
   if (result.ok !== true) {
+    if (result.error === "RATE_LIMITED") {
+      const retryAfterSeconds =
+        typeof result.retry_after_seconds === "number"
+          ? result.retry_after_seconds
+          : 60;
+      return NextResponse.json(
+        {
+          error: "RATE_LIMITED",
+          message:
+            locale === "ar"
+              ? "عدد محاولات التفعيل كبير جداً. يرجى الانتظار قليلاً ثم المحاولة مجدداً."
+              : "Too many activation attempts. Please wait before trying again.",
+          retryAfterSeconds,
+        },
+        {
+          status: 429,
+          headers: {
+            ...rateHeaders,
+            "Retry-After": String(retryAfterSeconds),
+          },
+        },
+      );
+    }
+
     const rawErr =
       typeof result.error === "string" &&
       KNOWN_REDEEM_ERRORS.has(result.error as RedeemErrorCode)
@@ -140,6 +167,12 @@ export async function POST(request: NextRequest) {
       message: getRedeemSuccessMessage(durationDays, locale),
       usage: updatedUsage,
     },
-    { status: 200, headers: rateHeaders },
+    {
+      status: 200,
+      headers: {
+        ...rateHeaders,
+        "Cache-Control": "no-store",
+      },
+    },
   );
 }
