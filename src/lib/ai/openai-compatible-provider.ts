@@ -30,15 +30,13 @@ const BLOCKED_HOSTNAMES = new Set([
  * Operators can still override legacy keys via `.env.local`.
  */
 export const DEFAULT_CLOUD_MODEL_UPSTREAM_IDS = {
-  "deepseek-v3": "deepseek/deepseek-chat",
-  "qwen-2.5-72b": "qwen/qwen-2.5-72b-instruct",
-  "hermes-3-70b-uncensored": "nousresearch/hermes-3-llama-3.1-70b",
-  "dolphin-venice-24b":
-    "cognitivecomputations/dolphin-mistral-24b-venice-edition:free",
-  "qwen-2.5-3b": "qwen/qwen-2.5-7b-instruct",
-  "qwen-2.5-3b-uncensored":
-    "cognitivecomputations/dolphin-mistral-24b-venice-edition:free",
-  "dolphin-2.9.3-12b": "nousresearch/hermes-3-llama-3.1-70b",
+  "deepseek-v3": "nvidia/nemotron-3-ultra-550b-a55b:free",
+  "qwen-2.5-72b": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
+  "hermes-3-70b-uncensored": "nvidia/nemotron-3-ultra-550b-a55b:free",
+  "dolphin-venice-24b": "nvidia/nemotron-3.5-lightning:free",
+  "qwen-2.5-3b": "baidu/ernie-5.5-flash-preview:free",
+  "qwen-2.5-3b-uncensored": "recursive/flint-v1.0:free",
+  "dolphin-2.9.3-12b": "openrouter/free",
 } as const;
 
 export type CloudCatalogModelId = keyof typeof DEFAULT_CLOUD_MODEL_UPSTREAM_IDS;
