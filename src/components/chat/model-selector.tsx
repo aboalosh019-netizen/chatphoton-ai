@@ -182,6 +182,12 @@ export function ModelSelector({
                     )}
                   </div>
 
+                  {model.realModelName && (
+                    <div className="text-muted-foreground/80 mt-0.5 font-mono text-[10px] leading-tight">
+                      {model.realModelName}
+                    </div>
+                  )}
+
                   <p className="text-muted-foreground mt-0.5 text-[11px] leading-snug">
                     {model.description[locale]}
                   </p>
