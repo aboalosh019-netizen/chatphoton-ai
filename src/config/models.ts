@@ -1,12 +1,5 @@
 /**
  * Multi-provider model catalog for ChatPhoton AI.
- *
- * Includes:
- *  1. Verified Google Gemini API models (`provider: "gemini"`, supporting native
- *     Google Search Grounding, modular function calling, and multimodal vision/PDFs).
- *  2. Cloud OpenAI-compatible models (`provider: "openai-compatible"`, hosted on
- *     external cloud inference APIs such as Unleashed, OpenRouter, Featherless, or RunPod;
- *     upstream model IDs are configurable via server environment variables).
  */
 
 export type AIProviderId = "gemini" | "openai-compatible";
@@ -36,11 +29,6 @@ export interface AIModelConfig {
   readonly supportsVision: boolean;
   readonly supportsDocuments: boolean;
   readonly supportsThinking: boolean;
-  /**
-   * When `true`, local pre-flight prompt content moderation (`moderation.ts`) is
-   * bypassed and prompts are forwarded directly to the cloud model while keeping
-   * auth, rate limiting, Zod validation, daily quotas, and attachment security active.
-   */
   readonly uncensored?: boolean;
   readonly isDefault?: boolean;
 }
@@ -96,6 +84,22 @@ const AI_MODELS_CATALOG = [
     supportsThinking: false,
   },
   {
+    id: "deepseek-v3",
+    provider: "openai-compatible",
+    label: "DeepSeek V3",
+    shortLabel: "DeepSeek V3",
+    tier: "free",
+    category: "fast",
+    description: {
+      en: "Fast, cost-efficient cloud model excelling in Arabic and coding.",
+      ar: "نموذج سحابي سريع واقتصادي وممتاز جداً في العربية والبرمجة.",
+    },
+    contextWindowLabel: "64K",
+    supportsVision: false,
+    supportsDocuments: false,
+    supportsThinking: false,
+  },
+  {
     id: "qwen-2.5-3b",
     provider: "openai-compatible",
     label: "Qwen 2.5 3B",
@@ -120,8 +124,58 @@ const AI_MODELS_CATALOG = [
     category: "fast",
     uncensored: true,
     description: {
-      en: "Fast direct / abliterated 3B cloud model without local prompt filtering.",
+      en: "Fast direct / abliterated cloud model without local prompt filtering.",
       ar: "نموذج سحابي سريع ومباشر (غير مقيّد) للكتابة الحرة والحوار المباشر.",
+    },
+    contextWindowLabel: "32K",
+    supportsVision: false,
+    supportsDocuments: false,
+    supportsThinking: false,
+  },
+  {
+    id: "qwen-2.5-72b",
+    provider: "openai-compatible",
+    label: "Qwen 2.5 72B",
+    shortLabel: "Qwen 72B",
+    tier: "pro",
+    category: "reasoning",
+    description: {
+      en: "High-intelligence 72B cloud model for deep Arabic analysis and coding.",
+      ar: "نموذج قوي جداً في التحليل المعمّق واللغة العربية والبرمجة.",
+    },
+    contextWindowLabel: "32K",
+    supportsVision: false,
+    supportsDocuments: false,
+    supportsThinking: false,
+  },
+  {
+    id: "hermes-3-70b-uncensored",
+    provider: "openai-compatible",
+    label: "Hermes 3 70B Uncensored",
+    shortLabel: "Hermes 70B",
+    tier: "pro",
+    category: "reasoning",
+    uncensored: true,
+    description: {
+      en: "High-capability uncensored 70B model with minimal restrictions.",
+      ar: "نموذج 70B مكسور القيود بذكاء عالٍ للتحليل والكتابة الحرة.",
+    },
+    contextWindowLabel: "64K",
+    supportsVision: false,
+    supportsDocuments: false,
+    supportsThinking: false,
+  },
+  {
+    id: "dolphin-venice-24b",
+    provider: "openai-compatible",
+    label: "Dolphin Venice 24B Uncensored",
+    shortLabel: "Dolphin 24B",
+    tier: "pro",
+    category: "balanced",
+    uncensored: true,
+    description: {
+      en: "Uncensored Venice-tuned model for open creative writing and direct answers.",
+      ar: "نموذج مكسور القيود بالكامل للكتابة الإبداعية والأسئلة المباشرة.",
     },
     contextWindowLabel: "32K",
     supportsVision: false,

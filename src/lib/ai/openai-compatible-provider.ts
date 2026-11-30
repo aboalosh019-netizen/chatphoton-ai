@@ -26,15 +26,19 @@ const BLOCKED_HOSTNAMES = new Set([
 ]);
 
 /**
- * Default upstream OpenAI-compatible cloud model identifiers (e.g. OpenRouter /
- * Featherless / Together). Operators can override any of these via `.env.local`
- * (`CLOUD_MODEL_QWEN_3B`, `CLOUD_MODEL_QWEN_3B_UNCENSORED`, `CLOUD_MODEL_DOLPHIN_12B`)
- * without code changes.
+ * Default upstream OpenAI-compatible cloud model identifiers (OpenRouter).
+ * Operators can still override legacy keys via `.env.local`.
  */
 export const DEFAULT_CLOUD_MODEL_UPSTREAM_IDS = {
-  "qwen-2.5-3b": "qwen/qwen-2.5-3b-instruct",
-  "qwen-2.5-3b-uncensored": "huihui-ai/qwen2.5-3b-instruct-abliterated",
-  "dolphin-2.9.3-12b": "cognitivecomputations/dolphin-2.9.3-mistral-nemo-12b",
+  "deepseek-v3": "deepseek/deepseek-chat",
+  "qwen-2.5-72b": "qwen/qwen-2.5-72b-instruct",
+  "hermes-3-70b-uncensored": "nousresearch/hermes-3-llama-3.1-70b",
+  "dolphin-venice-24b":
+    "cognitivecomputations/dolphin-mistral-24b-venice-edition:free",
+  "qwen-2.5-3b": "qwen/qwen-2.5-7b-instruct",
+  "qwen-2.5-3b-uncensored":
+    "cognitivecomputations/dolphin-mistral-24b-venice-edition:free",
+  "dolphin-2.9.3-12b": "nousresearch/hermes-3-llama-3.1-70b",
 } as const;
 
 export type CloudCatalogModelId = keyof typeof DEFAULT_CLOUD_MODEL_UPSTREAM_IDS;
@@ -67,6 +71,9 @@ export function resolveUpstreamCloudModelId(
       env.CLOUD_MODEL_DOLPHIN_12B ??
       DEFAULT_CLOUD_MODEL_UPSTREAM_IDS["dolphin-2.9.3-12b"]
     );
+  }
+  if (modelId in DEFAULT_CLOUD_MODEL_UPSTREAM_IDS) {
+    return DEFAULT_CLOUD_MODEL_UPSTREAM_IDS[modelId as CloudCatalogModelId];
   }
   return modelId;
 }
@@ -145,7 +152,6 @@ function isBlockedIpv6(host: string): {
   if (normalized === "::" || normalized === "0:0:0:0:0:0:0:0") {
     return { isLoopback: false, isBlockedPrivate: true };
   }
-  // Unique-local (fc00::/7), link-local (fe80::/10), or IPv4-mapped IPv6 (::ffff:...)
   if (
     normalized.startsWith("fc") ||
     normalized.startsWith("fd") ||
@@ -161,13 +167,6 @@ function isBlockedIpv6(host: string): {
   return { isLoopback: false, isBlockedPrivate: false };
 }
 
-/**
- * Validates `OPENAI_COMPAT_BASE_URL` to prevent Server-Side Request Forgery (SSRF):
- * - Rejects non-http(s) protocols, embedded credentials, query strings, and fragments.
- * - Blocks private LAN, link-local, cloud metadata (`169.254.169.254`), and unspecified IPs in all environments.
- * - Requires `https:` in production (`NODE_ENV === "production"`), blocking loopback there.
- * - Permits `http://127.0.0.1`, `http://localhost`, and `http://[::1]` ONLY outside production.
- */
 export function validateOpenAICompatBaseUrl(
   rawUrl: string,
   nodeEnv: string = process.env.NODE_ENV ?? "development",
@@ -333,10 +332,6 @@ function buildOpenAIMessages(
   return formatted;
 }
 
-/**
- * Parses an OpenAI `/v1/chat/completions` `text/event-stream` response body
- * into normalized ChatPhoton `StreamEvent` items.
- */
 export async function* parseOpenAICompatSseStream(
   body: ReadableStream<Uint8Array>,
   signal?: AbortSignal,
@@ -441,8 +436,6 @@ export class OpenAICompatibleProvider implements AIProvider {
     if (!env.OPENAI_COMPAT_BASE_URL) {
       return false;
     }
-    // Remote cloud inference endpoints require OPENAI_COMPAT_API_KEY; local
-    // development loopback servers may omit it.
     if (!isLoopbackUrlString(env.OPENAI_COMPAT_BASE_URL)) {
       return Boolean(env.OPENAI_COMPAT_API_KEY);
     }
@@ -521,6 +514,13 @@ export class OpenAICompatibleProvider implements AIProvider {
     if (apiKey) {
       headers.Authorization = `Bearer ${apiKey}`;
     }
+    if (endpoint.includes("openrouter.ai")) {
+      headers["HTTP-Referer"] =
+        process.env.NEXT_PUBLIC_APP_URL ||
+        process.env.NEXT_PUBLIC_SITE_URL ||
+        "https://chatphoton.ai";
+      headers["X-Title"] = "ChatPhoton AI";
+    }
 
     const upstreamModelId = resolveUpstreamCloudModelId(
       options.model,
@@ -542,11 +542,9 @@ export class OpenAICompatibleProvider implements AIProvider {
             options.messages,
             options.systemInstruction,
           ),
+          max_tokens: options.maxOutputTokens ?? 2048,
           ...(options.temperature !== undefined
             ? { temperature: options.temperature }
-            : {}),
-          ...(options.maxOutputTokens !== undefined
-            ? { max_tokens: options.maxOutputTokens }
             : {}),
         }),
       });

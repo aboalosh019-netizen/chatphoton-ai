@@ -16,7 +16,7 @@ export interface PlanDefinition {
 /**
  * Authoritative Fair-Use daily limits and context window budgets for ChatPhoton AI.
  *  - Free tier: 10 fast-model messages/day, Pro-only models locked, 10-message context window.
- *  - Pro tier: 120 fast-model messages/day + 35 Pro-model messages/day, all models unlocked, 18-message context window.
+ *  - Pro tier: 200 fast-model messages/day + 200 Pro-model messages/day, all models unlocked, 12-message sliding window.
  */
 export const PLAN_LIMITS: Record<SubscriptionPlan, PlanDefinition> = {
   free: {
@@ -30,12 +30,12 @@ export const PLAN_LIMITS: Record<SubscriptionPlan, PlanDefinition> = {
   },
   pro: {
     id: "pro",
-    fastDailyLimit: 120,
-    proDailyLimit: 35,
+    fastDailyLimit: 200,
+    proDailyLimit: 200,
     allowProModels: true,
-    maxContextMessages: 18,
-    maxContextChars: 64_000,
-    maxEstimatedContextTokens: 16_000,
+    maxContextMessages: 12,
+    maxContextChars: 48_000,
+    maxEstimatedContextTokens: 12_000,
   },
 };
 
@@ -62,10 +62,6 @@ export interface EffectivePlanResolution {
   readonly isExpiredPro: boolean;
 }
 
-/**
- * Resolves a user's active subscription plan and logically auto-downgrades
- * expired `pro` subscriptions back to `free` on read/check.
- */
 export function resolveEffectivePlan(
   profile:
     | {
@@ -230,7 +226,7 @@ export function buildQuotaExceededMessage(params: {
 
   if (locale === "ar") {
     if (params.plan === "free") {
-      return `لقد استهلكت الحد اليومي للباقة المجانية (${params.limit} رسائل/يوم). يتجدد الرصيد عند ${resetFormatted}، أو يمكنك الترقية إلى باقة Pro للحصول على 120 رسالة سريعة + 35 رسالة لنماذج Pro يومياً.`;
+      return `لقد استهلكت الحد اليومي للباقة المجانية (${params.limit} رسائل/يوم). يتجدد الرصيد عند ${resetFormatted}، أو يمكنك الترقية إلى باقة Pro للحصول على 200 رسالة يومياً لجميع النماذج.`;
     }
     const bucketLabel = params.isProModelBucket
       ? "نماذج Pro"
@@ -239,7 +235,7 @@ export function buildQuotaExceededMessage(params: {
   }
 
   if (params.plan === "free") {
-    return `You have reached your Free daily limit (${params.limit} messages/day). Your quota resets at ${resetFormatted}, or upgrade to Pro for 120 fast messages + 35 Pro-model messages per day.`;
+    return `You have reached your Free daily limit (${params.limit} messages/day). Your quota resets at ${resetFormatted}, or upgrade to Pro for 200 messages/day across all models.`;
   }
 
   const bucketName = params.isProModelBucket ? "Pro models" : "fast models";

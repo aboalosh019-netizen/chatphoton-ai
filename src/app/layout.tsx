@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono, IBM_Plex_Sans_Arabic } from "next/font/google";
 import type { ReactNode } from "react";
 
+import { TermsModal } from "@/components/legal/terms-modal";
 import { LocaleProvider } from "@/components/providers/locale-provider";
 import { ThemeProvider } from "@/components/providers/theme-provider";
 import { Toaster } from "@/components/ui/sonner";
@@ -106,6 +107,7 @@ export default function RootLayout({
           <LocaleProvider>
             <TooltipProvider delayDuration={300}>
               {children}
+              <TermsModal />
               <Toaster position="top-center" />
             </TooltipProvider>
           </LocaleProvider>
