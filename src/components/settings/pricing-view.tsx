@@ -172,10 +172,23 @@ export function PricingView() {
                 </div>
 
                 <div>
-                  <p className="text-2xl font-bold tracking-tight text-foreground">
-                    {t.billing.proCardPrice}
-                  </p>
-                  <p className="text-muted-foreground mt-1 text-xs leading-relaxed">
+                  <div className="flex flex-wrap items-baseline gap-2">
+                    <p className="text-2xl font-bold tracking-tight text-foreground">
+                      {t.billing.proCardPrice}
+                    </p>
+                    <span className="text-muted-foreground text-xs font-medium">
+                      {locale === "ar" ? "/ شهرياً (30 يوماً)" : "/ month (30 days)"}
+                    </span>
+                  </div>
+                  <div className="border-primary/30 bg-primary/10 text-primary mt-2 inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-semibold">
+                    <Sparkles className="size-3 shrink-0" />
+                    <span>
+                      {locale === "ar"
+                        ? "عرض 3 أشهر: 25,000 د.ع / $19.99 (3 دورات شهرية · 90 يوماً)"
+                        : "3-Month Pass: $19.99 / 25,000 IQD (3 monthly cycles · 90 days)"}
+                    </span>
+                  </div>
+                  <p className="text-muted-foreground mt-2 text-xs leading-relaxed">
                     {t.billing.proCardSubtitle}
                   </p>
                 </div>
@@ -239,6 +252,23 @@ export function PricingView() {
                   ? "تواصل معنا مباشرة لإتمام الاشتراك واستلام كود التفعيل الفوري، ثم أدخله في الخانة بالأسفل لتفعيل باقة Pro على حسابك فوراً."
                   : "Contact us directly to complete your subscription and receive an instant activation code, then enter it below to unlock Pro immediately."}
               </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+              <span className="text-muted-foreground font-medium">
+                {locale === "ar" ? "طرق الدفع المتاحة:" : "Accepted payments:"}
+              </span>
+              {(locale === "ar"
+                ? ["زين كاش ZainCash", "ماستر كارد / كي كارد", "رصيد آسياسيل"]
+                : ["ZainCash", "MasterCard / QiCard", "Asiacell Balance"]
+              ).map((method) => (
+                <span
+                  key={method}
+                  className="border-border bg-muted/50 text-foreground rounded-md border px-2 py-0.5 font-medium"
+                >
+                  {method}
+                </span>
+              ))}
             </div>
 
             <div className="space-y-2.5">

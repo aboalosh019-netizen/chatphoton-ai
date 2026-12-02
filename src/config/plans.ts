@@ -30,8 +30,8 @@ export const PLAN_LIMITS: Record<SubscriptionPlan, PlanDefinition> = {
   },
   pro: {
     id: "pro",
-    fastDailyLimit: 200,
-    proDailyLimit: 200,
+    fastDailyLimit: 120,
+    proDailyLimit: 40,
     allowProModels: true,
     maxContextMessages: 12,
     maxContextChars: 48_000,
@@ -250,7 +250,7 @@ export function buildQuotaExceededMessage(params: {
 
   if (locale === "ar") {
     if (params.plan === "free") {
-      return `لقد استهلكت الحد اليومي للباقة المجانية (${params.limit} رسائل/يوم). يتجدد الرصيد عند ${resetFormatted}، أو يمكنك الترقية إلى باقة Pro للحصول على 200 رسالة يومياً لجميع النماذج.`;
+      return `لقد استهلكت الحد اليومي للباقة المجانية (${params.limit} رسائل/يوم). يتجدد الرصيد عند ${resetFormatted}، أو يمكنك الترقية إلى باقة Pro للحصول على 120 رسالة Fast + 40 رسالة Pro يومياً بحصتين منفصلتين.`;
     }
     const bucketLabel = params.isProModelBucket
       ? "نماذج Pro"
@@ -259,7 +259,7 @@ export function buildQuotaExceededMessage(params: {
   }
 
   if (params.plan === "free") {
-    return `You have reached your Free daily limit (${params.limit} messages/day). Your quota resets at ${resetFormatted}, or upgrade to Pro for 200 messages/day across all models.`;
+    return `You have reached your Free daily limit (${params.limit} messages/day). Your quota resets at ${resetFormatted}, or upgrade to Pro for 120 Fast + 40 Pro messages/day in separate buckets.`;
   }
 
   const bucketName = params.isProModelBucket ? "Pro models" : "fast models";

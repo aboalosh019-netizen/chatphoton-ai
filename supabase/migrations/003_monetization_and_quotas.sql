@@ -197,7 +197,7 @@ begin
     v_effective_limit := greatest(0, coalesce(p_limit, 0));
   else
     if v_effective_pro then
-      v_authoritative_cap := case when p_is_pro_model then 35 else 120 end;
+      v_authoritative_cap := case when p_is_pro_model then 40 else 120 end;
     else
       v_authoritative_cap := case when p_is_pro_model then 0 else 10 end;
     end if;
