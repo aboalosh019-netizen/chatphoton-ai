@@ -32,6 +32,7 @@ import {
   type ModelCapabilityCategory,
   type VerifiedModelId,
 } from "@/config/models";
+import { hasProModelAccess } from "@/config/plans";
 import { useNexaWorkspace } from "@/hooks/use-nexa-workspace";
 import { cn } from "@/lib/utils";
 
@@ -70,6 +71,8 @@ export function ModelSelector({
   const { locale, t } = useLocale();
   const { accountUsage } = useNexaWorkspace();
   const userIsPro = accountUsage.plan === "pro";
+  const canUseProModels = hasProModelAccess(accountUsage);
+  const trialActive = !userIsPro && canUseProModels;
 
   const active: AIModelConfig = getModelById(value);
 
@@ -126,7 +129,13 @@ export function ModelSelector({
         <DropdownMenuLabel className="flex items-center justify-between px-2 py-1 text-[11px]">
           <span>{t.header.modelCapabilities}</span>
           <span className="text-accent-blue font-mono text-[10px] uppercase">
-            {userIsPro ? t.billing.planPro : t.billing.planFree}
+            {userIsPro
+              ? t.billing.planPro
+              : trialActive
+                ? locale === "ar"
+                  ? "تجربة Pro"
+                  : "Pro Trial"
+                : t.billing.planFree}
           </span>
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
@@ -134,7 +143,7 @@ export function ModelSelector({
           {AI_MODELS.map((model) => {
             const selected = model.id === active.id;
             const proRequired = isProModel(model);
-            const lockedForUser = proRequired && !userIsPro;
+            const lockedForUser = proRequired && !canUseProModels;
             const uncensored = isUncensoredModel(model);
 
             return (

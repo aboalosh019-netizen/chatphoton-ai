@@ -45,6 +45,14 @@ export interface QuotaBucketSummary {
   readonly remaining: number;
 }
 
+export interface TrialStatusSummary {
+  readonly status: "eligible" | "active" | "exhausted" | "ineligible";
+  readonly messagesUsed: number;
+  readonly messagesLimit: number;
+  readonly messagesRemaining: number;
+  readonly expiresAt: string | null;
+}
+
 export interface AccountUsageSnapshot {
   readonly plan: SubscriptionPlan;
   readonly proExpiresAt: string | null;
@@ -54,6 +62,22 @@ export interface AccountUsageSnapshot {
   readonly resetAt: string;
   readonly fastModels: QuotaBucketSummary;
   readonly proModels: QuotaBucketSummary;
+  readonly trial?: TrialStatusSummary | null;
+}
+
+export function hasProModelAccess(
+  usage: Pick<AccountUsageSnapshot, "plan" | "trial">,
+  nowMs: number = Date.now(),
+): boolean {
+  if (usage.plan === "pro") return true;
+  const trial = usage.trial;
+  if (!trial) return false;
+  if (trial.status === "eligible") return true;
+  if (trial.status === "active") {
+    const notExpired = !trial.expiresAt || Date.parse(trial.expiresAt) > nowMs;
+    return notExpired && trial.messagesRemaining > 0;
+  }
+  return false;
 }
 
 export interface EffectivePlanResolution {

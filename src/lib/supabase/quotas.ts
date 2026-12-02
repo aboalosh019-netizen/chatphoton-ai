@@ -13,6 +13,7 @@ import {
   type SubscriptionPlan,
 } from "@/config/plans";
 import { isAdminEmail } from "@/lib/security/env";
+import { loadUserTrialSummary } from "@/lib/trialGuard";
 import type {
   ConsumeDailyQuotaRpcResult,
   Database,
@@ -116,6 +117,11 @@ export async function loadAccountUsageSnapshot(params: {
       .maybeSingle(),
   ]);
 
+  const trial =
+    planInfo.plan === "pro"
+      ? null
+      : await loadUserTrialSummary(params.userId, params.userEmail, now);
+
   const limits = PLAN_LIMITS[planInfo.plan];
   const fastUsed = dailyRes.error
     ? readFallbackMemoryCount(params.userId, usageDate, "fast")
@@ -141,6 +147,7 @@ export async function loadAccountUsageSnapshot(params: {
       limit: limits.proDailyLimit,
       remaining: Math.max(0, limits.proDailyLimit - proUsed),
     },
+    trial,
   };
 }
 

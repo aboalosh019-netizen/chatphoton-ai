@@ -2,6 +2,7 @@
 
 import {
   ChevronDown,
+  Clock,
   Laptop,
   Languages,
   LogIn,
@@ -22,7 +23,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useTheme } from "next-themes";
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 
 import { signOutAction } from "@/app/(auth)/actions";
 import { ModelSelector } from "@/components/chat/model-selector";
@@ -70,6 +71,60 @@ export function ChatHeader() {
   const [renamingOpen, setRenamingOpen] = useState(false);
   const [deletingOpen, setDeletingOpen] = useState(false);
   const [isSigningOut, startSignOut] = useTransition();
+  const [nowMs, setNowMs] = useState<number | null>(null);
+
+  const trial = accountUsage.trial ?? null;
+  const showTrialBar =
+    userProfile.isAuthenticated &&
+    accountUsage.plan !== "pro" &&
+    trial !== null &&
+    (trial.status === "active" || trial.status === "eligible");
+
+  useEffect(() => {
+    if (!showTrialBar || trial?.status !== "active") return;
+    setNowMs(Date.now());
+    const id = window.setInterval(() => setNowMs(Date.now()), 30_000);
+    return () => window.clearInterval(id);
+  }, [showTrialBar, trial?.status, trial?.expiresAt]);
+
+  let trialBannerText: string | null = null;
+  let trialExpiredLocally = false;
+  if (showTrialBar && trial) {
+    if (trial.status === "eligible") {
+      trialBannerText =
+        locale === "ar"
+          ? `تجربة Pro المجانية: ${trial.messagesLimit} رسالة لمدة 7 ساعات`
+          : `Free Pro Trial: ${trial.messagesLimit} messages for 7 hours`;
+    } else if (trial.status === "active") {
+      const expiresMs = trial.expiresAt ? Date.parse(trial.expiresAt) : NaN;
+      const diffMs =
+        nowMs !== null && !Number.isNaN(expiresMs) ? expiresMs - nowMs : null;
+
+      if (diffMs !== null && diffMs <= 0) {
+        trialExpiredLocally = true;
+        trialBannerText =
+          locale === "ar"
+            ? "انتهت فترة تجربة Pro المجانية"
+            : "Your Free Pro Trial has ended";
+      } else {
+        let timeStr = "";
+        if (diffMs !== null) {
+          const totalMins = Math.max(1, Math.ceil(diffMs / 60_000));
+          const hrs = Math.floor(totalMins / 60);
+          const mins = totalMins % 60;
+          if (locale === "ar") {
+            timeStr = hrs > 0 ? `${hrs}س ${mins}د` : `${mins}د`;
+          } else {
+            timeStr = hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`;
+          }
+        }
+        trialBannerText =
+          locale === "ar"
+            ? `تجربة Pro: متبقي ${trial.messagesRemaining}/${trial.messagesLimit} رسالة${timeStr ? ` • ${timeStr}` : ""}`
+            : `Pro Trial: ${trial.messagesRemaining}/${trial.messagesLimit} msgs left${timeStr ? ` • ${timeStr}` : ""}`;
+      }
+    }
+  }
 
   const statusLine = userProfile.isAuthenticated
     ? (userProfile.email ?? "")
@@ -342,6 +397,29 @@ export function ChatHeader() {
           </DropdownMenu>
         </div>
       </div>
+
+      {trialBannerText && (
+        <div className="border-border/60 bg-primary/5 flex items-center justify-between gap-2 border-t px-3 py-1 text-[11px] sm:px-5">
+          <div className="flex min-w-0 items-center gap-1.5">
+            <Clock
+              className={
+                trialExpiredLocally
+                  ? "text-destructive size-3.5 shrink-0"
+                  : "text-primary size-3.5 shrink-0"
+              }
+            />
+            <span className="truncate font-medium text-foreground/90">
+              {trialBannerText}
+            </span>
+          </div>
+          <Link
+            href="/pricing"
+            className="text-primary hover:text-primary/80 shrink-0 font-semibold underline-offset-2 hover:underline"
+          >
+            {locale === "ar" ? "ترقية إلى Pro" : "Upgrade to Pro"}
+          </Link>
+        </div>
+      )}
 
       <RenameConversationDialog
         conversation={renamingOpen ? activeConversation : null}

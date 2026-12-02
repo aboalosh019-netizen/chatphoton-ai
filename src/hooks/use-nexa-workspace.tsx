@@ -24,6 +24,7 @@ import {
 } from "@/config/models";
 import {
   buildDefaultAccountUsage,
+  hasProModelAccess,
   type AccountUsageSnapshot,
 } from "@/config/plans";
 import { DEFAULT_ENABLED_TOOLS, isAllowedToolId } from "@/config/tools";
@@ -160,9 +161,13 @@ export function NexaWorkspaceProvider({
   const initialDefaultModelConfig = getModelById(
     serverDbPreferences?.defaultModelId,
   );
+  const canAccessProModels = hasProModelAccess(accountUsage);
+
   const initialDefaultModel: VerifiedModelId =
     isProModel(initialDefaultModelConfig) &&
-    (bootstrap?.initialAccountUsage?.plan ?? "free") !== "pro"
+    !hasProModelAccess(
+      bootstrap?.initialAccountUsage ?? buildDefaultAccountUsage(),
+    )
       ? DEFAULT_MODEL_ID
       : initialDefaultModelConfig.id;
 
@@ -403,7 +408,7 @@ export function NexaWorkspaceProvider({
       const targetModel = getModelById(nextModelId);
 
       // Prompt upgrade when a Free-tier user selects a Pro-only model.
-      if (isProModel(targetModel) && accountUsage.plan !== "pro") {
+      if (isProModel(targetModel) && !canAccessProModels) {
         setUpgradePromptModel(targetModel);
         return;
       }
@@ -429,7 +434,7 @@ export function NexaWorkspaceProvider({
         }
       }
     },
-    [accountUsage.plan, activeConversationId, isAuthenticated],
+    [canAccessProModels, activeConversationId, isAuthenticated],
   );
 
   const loadPersistedConversation = useCallback(
@@ -472,7 +477,7 @@ export function NexaWorkspaceProvider({
           );
           const convModel = getModelById(json.conversation.modelId);
           setSelectedModelIdState(
-            isProModel(convModel) && accountUsage.plan !== "pro"
+            isProModel(convModel) && !canAccessProModels
               ? DEFAULT_MODEL_ID
               : convModel.id,
           );
@@ -500,7 +505,7 @@ export function NexaWorkspaceProvider({
       }
     },
     [
-      accountUsage.plan,
+      canAccessProModels,
       isAuthenticated,
       t.chat.loadConversationErrorDesc,
       t.chat.loadConversationErrorTitle,
@@ -520,7 +525,7 @@ export function NexaWorkspaceProvider({
       setActiveConversationId(conversationId);
       const targetModel = getModelById(target.modelId);
       setSelectedModelIdState(
-        isProModel(targetModel) && accountUsage.plan !== "pro"
+        isProModel(targetModel) && !canAccessProModels
           ? DEFAULT_MODEL_ID
           : targetModel.id,
       );
@@ -538,7 +543,7 @@ export function NexaWorkspaceProvider({
       }
     },
     [
-      accountUsage.plan,
+      canAccessProModels,
       conversations,
       isAuthenticated,
       isStreaming,
@@ -1594,7 +1599,7 @@ export function NexaWorkspaceProvider({
     (patch: Partial<WorkspacePreferences>) => {
       if (patch.defaultModelId) {
         const candidateModel = getModelById(patch.defaultModelId);
-        if (isProModel(candidateModel) && accountUsage.plan !== "pro") {
+        if (isProModel(candidateModel) && !canAccessProModels) {
           setUpgradePromptModel(candidateModel);
           return;
         }
@@ -1622,7 +1627,7 @@ export function NexaWorkspaceProvider({
       toast.success(t.settings.settingsSavedToast);
     },
     [
-      accountUsage.plan,
+      canAccessProModels,
       activeConversationId,
       persistPreferencesRemote,
       t.settings.settingsSavedToast,

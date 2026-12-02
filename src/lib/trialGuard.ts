@@ -3,6 +3,8 @@ import "server-only";
 import { createClient, type User } from "@supabase/supabase-js";
 import type { NextRequest } from "next/server";
 
+import type { TrialStatusSummary } from "@/config/plans";
+
 function getSupabaseAdmin() {
   return createClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -137,4 +139,94 @@ export async function verifyUserAccess(params: {
   }
 
   return { allowed: true, tier: "free", maxTokens: 600, contextWindow: 6 };
+}
+
+
+export async function loadUserTrialSummary(
+  userId: string,
+  userEmail: string | null | undefined,
+  now: Date = new Date(),
+): Promise<TrialStatusSummary | null> {
+  if (
+    !process.env.NEXT_PUBLIC_SUPABASE_URL ||
+    !process.env.SUPABASE_SERVICE_ROLE_KEY
+  ) {
+    return null;
+  }
+
+  try {
+    const supabaseAdmin = getSupabaseAdmin();
+    const { data: trial } = await supabaseAdmin
+      .from("user_trials")
+      .select("trial_expires_at, trial_messages_used")
+      .eq("user_id", userId)
+      .maybeSingle();
+
+    if (trial) {
+      const used = Number(trial.trial_messages_used ?? 0);
+      const expiresAt =
+        typeof trial.trial_expires_at === "string"
+          ? trial.trial_expires_at
+          : null;
+      const notExpired =
+        expiresAt !== null && Date.parse(expiresAt) > now.getTime();
+      const remaining = Math.max(0, TRIAL_MAX_MESSAGES - used);
+      const isActive = notExpired && remaining > 0;
+
+      return {
+        status: isActive ? "active" : "exhausted",
+        messagesUsed: used,
+        messagesLimit: TRIAL_MAX_MESSAGES,
+        messagesRemaining: isActive ? remaining : 0,
+        expiresAt,
+      };
+    }
+
+    if (!userEmail) {
+      return {
+        status: "ineligible",
+        messagesUsed: 0,
+        messagesLimit: TRIAL_MAX_MESSAGES,
+        messagesRemaining: 0,
+        expiresAt: null,
+      };
+    }
+
+    const { normalized, isDisposable } = normalizeEmail(userEmail);
+    if (isDisposable) {
+      return {
+        status: "ineligible",
+        messagesUsed: 0,
+        messagesLimit: TRIAL_MAX_MESSAGES,
+        messagesRemaining: 0,
+        expiresAt: null,
+      };
+    }
+
+    const { data: emailUsed } = await supabaseAdmin
+      .from("user_trials")
+      .select("user_id")
+      .eq("normalized_email", normalized)
+      .maybeSingle();
+
+    if (emailUsed) {
+      return {
+        status: "ineligible",
+        messagesUsed: 0,
+        messagesLimit: TRIAL_MAX_MESSAGES,
+        messagesRemaining: 0,
+        expiresAt: null,
+      };
+    }
+
+    return {
+      status: "eligible",
+      messagesUsed: 0,
+      messagesLimit: TRIAL_MAX_MESSAGES,
+      messagesRemaining: TRIAL_MAX_MESSAGES,
+      expiresAt: null,
+    };
+  } catch {
+    return null;
+  }
 }
