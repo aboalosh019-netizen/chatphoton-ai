@@ -2,10 +2,10 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import { isProModel } from "@/config/models";
 import {
-  buildProRequiredMessage,
   buildQuotaExceededMessage,
   checkModelAccessForPlan,
 } from "@/config/plans";
+import { verifyUserAccess } from "@/lib/trialGuard";
 import { trimConversationContext } from "@/lib/ai/context-trimmer";
 import { resolveModelProvider } from "@/lib/ai/registry";
 import type { AIAttachmentPayload, AIMessage } from "@/lib/ai/types";
@@ -180,55 +180,68 @@ export async function POST(request: NextRequest) {
     }
   }
 
-  // 5c. Enforce subscription plan check & Pro model tier gating (403 PRO_REQUIRED).
+  // 5c. Enforce subscription plan check, 7-hour trial guard, & Pro model tier gating.
   const planResolution = await loadUserEffectivePlan(supabase, user.id);
   const effectivePlan = planResolution.plan;
+  const isPaidPro = effectivePlan !== "free";
+  const proModelBucket = isProModel(verifiedModel);
+  const requiresProAccess =
+    proModelBucket || !checkModelAccessForPlan("free", verifiedModel).allowed;
 
-  const modelAccess = checkModelAccessForPlan(effectivePlan, verifiedModel);
-  if (!modelAccess.allowed) {
+  const guardResult = await verifyUserAccess({
+    req: request,
+    user,
+    isPaidPro,
+    isProModel: requiresProAccess,
+    lastMessageText: latestUserMessage.content,
+  });
+
+  if (!guardResult.allowed) {
     return NextResponse.json(
       {
-        error: "PRO_REQUIRED",
-        message: buildProRequiredMessage(verifiedModel.label, locale),
-        requiredPlan: "pro",
+        error: guardResult.status === 403 ? "PRO_REQUIRED" : "VALIDATION_ERROR",
+        message: guardResult.error,
+        ...(requiresProAccess ? { requiredPlan: "pro" } : {}),
         currentPlan: effectivePlan,
         modelId: verifiedModel.id,
         upgradeUrl: "/pricing",
       },
-      { status: 403, headers: rateHeaders },
+      { status: guardResult.status, headers: rateHeaders },
     );
   }
 
-  // 5d. Enforce atomic daily Fair-Use quota (429 QUOTA_EXCEEDED) BEFORE calling paid AI APIs.
-  const proModelBucket = isProModel(verifiedModel);
-  const quotaDecision = await consumeUserDailyQuota({
-    supabase,
-    userId: user.id,
-    plan: effectivePlan,
-    isProModel: proModelBucket,
-  });
+  // 5d. Enforce atomic daily Fair-Use quota (429 QUOTA_EXCEEDED) for Pro & Free tiers.
+  //     (Trial users are atomically capped at 15 messages / 7h by trialGuard.)
+  if (guardResult.tier !== "trial") {
+    const quotaDecision = await consumeUserDailyQuota({
+      supabase,
+      userId: user.id,
+      plan: effectivePlan,
+      isProModel: proModelBucket,
+    });
 
-  if (!quotaDecision.allowed) {
-    return NextResponse.json(
-      {
-        error: "QUOTA_EXCEEDED",
-        message: buildQuotaExceededMessage({
+    if (!quotaDecision.allowed) {
+      return NextResponse.json(
+        {
+          error: "QUOTA_EXCEEDED",
+          message: buildQuotaExceededMessage({
+            plan: effectivePlan,
+            isProModelBucket: proModelBucket,
+            limit: quotaDecision.limit,
+            resetAt: quotaDecision.reset_at,
+            locale,
+          }),
           plan: effectivePlan,
-          isProModelBucket: proModelBucket,
+          bucket: proModelBucket ? "pro" : "fast",
+          used: quotaDecision.used,
           limit: quotaDecision.limit,
+          remaining: 0,
           resetAt: quotaDecision.reset_at,
-          locale,
-        }),
-        plan: effectivePlan,
-        bucket: proModelBucket ? "pro" : "fast",
-        used: quotaDecision.used,
-        limit: quotaDecision.limit,
-        remaining: 0,
-        resetAt: quotaDecision.reset_at,
-        upgradeUrl: "/pricing",
-      },
-      { status: 429, headers: rateHeaders },
-    );
+          upgradeUrl: "/pricing",
+        },
+        { status: 429, headers: rateHeaders },
+      );
+    }
   }
 
   // 6. Verify conversation ownership under RLS or atomically create a new conversation.
@@ -411,10 +424,12 @@ export async function POST(request: NextRequest) {
 
   // 7b. Trim raw history window according to plan BEFORE rehydrating heavy storage payloads
   //     (saves unnecessary Storage downloads on pruned older turns AND cuts upstream API token costs).
+  const effectiveContextPlan =
+    guardResult.tier === "trial" ? "pro" : effectivePlan;
   const preTrimmedRawMessages = trimConversationContext(
     rawMessages,
-    effectivePlan,
-  ).messages;
+    effectiveContextPlan,
+  ).messages.slice(-guardResult.contextWindow);
 
   // Re-hydrate any stored attachments (`storagePath` without inline `dataBase64`/`textContent`)
   // across kept conversation turns so multi-turn follow-ups and `Regenerate` retain full context.
@@ -495,8 +510,8 @@ export async function POST(request: NextRequest) {
   // Enforce final character/token budget after attachment text hydration as well.
   const trimmedForProvider = trimConversationContext(
     hydratedMessagesForProvider,
-    effectivePlan,
-  ).messages;
+    effectiveContextPlan,
+  ).messages.slice(-guardResult.contextWindow);
 
   // Resolve system instruction (prefer explicit request value, fallback to DB user_preferences).
   let effectiveSystemInstruction = clientSystemInstruction;
@@ -633,6 +648,7 @@ export async function POST(request: NextRequest) {
           enabledTools,
           locale,
           signal: request.signal,
+          maxOutputTokens: guardResult.maxTokens,
         });
 
         for await (const event of providerStream) {
