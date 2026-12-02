@@ -82,9 +82,12 @@ export function ChatHeader() {
 
   useEffect(() => {
     if (!showTrialBar || trial?.status !== "active") return;
-    setNowMs(Date.now());
-    const id = window.setInterval(() => setNowMs(Date.now()), 30_000);
-    return () => window.clearInterval(id);
+    const initTimer = window.setTimeout(() => setNowMs(Date.now()), 0);
+    const intervalId = window.setInterval(() => setNowMs(Date.now()), 30_000);
+    return () => {
+      window.clearTimeout(initTimer);
+      window.clearInterval(intervalId);
+    };
   }, [showTrialBar, trial?.status, trial?.expiresAt]);
 
   let trialBannerText: string | null = null;
@@ -93,8 +96,8 @@ export function ChatHeader() {
     if (trial.status === "eligible") {
       trialBannerText =
         locale === "ar"
-          ? `تجربة Pro المجانية: ${trial.messagesLimit} رسالة لمدة 7 ساعات`
-          : `Free Pro Trial: ${trial.messagesLimit} messages for 7 hours`;
+          ? `التجربة المجانية (النماذج السريعة): ${trial.messagesLimit} رسالة لمدة 7 ساعات`
+          : `Free Trial (Fast models): ${trial.messagesLimit} messages for 7 hours`;
     } else if (trial.status === "active") {
       const expiresMs = trial.expiresAt ? Date.parse(trial.expiresAt) : NaN;
       const diffMs =
@@ -104,8 +107,8 @@ export function ChatHeader() {
         trialExpiredLocally = true;
         trialBannerText =
           locale === "ar"
-            ? "انتهت فترة تجربة Pro المجانية"
-            : "Your Free Pro Trial has ended";
+            ? "انتهت فترة التجربة المجانية"
+            : "Your Free Trial has ended";
       } else {
         let timeStr = "";
         if (diffMs !== null) {
@@ -120,8 +123,8 @@ export function ChatHeader() {
         }
         trialBannerText =
           locale === "ar"
-            ? `تجربة Pro: متبقي ${trial.messagesRemaining}/${trial.messagesLimit} رسالة${timeStr ? ` • ${timeStr}` : ""}`
-            : `Pro Trial: ${trial.messagesRemaining}/${trial.messagesLimit} msgs left${timeStr ? ` • ${timeStr}` : ""}`;
+            ? `التجربة المجانية: متبقي ${trial.messagesRemaining}/${trial.messagesLimit} رسالة سريعة${timeStr ? ` • ${timeStr}` : ""}`
+            : `Free Trial: ${trial.messagesRemaining}/${trial.messagesLimit} Fast msgs left${timeStr ? ` • ${timeStr}` : ""}`;
       }
     }
   }

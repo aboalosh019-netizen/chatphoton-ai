@@ -14,6 +14,10 @@ describe("Phase 7 Launch Readiness — GET /api/health", () => {
     vi.stubEnv("GEMINI_API_KEY", "");
     vi.stubEnv("OPENAI_COMPAT_BASE_URL", "");
     vi.stubEnv("OPENAI_COMPAT_API_KEY", "");
+    vi.stubEnv("VENICE_BASE_URL", "");
+    vi.stubEnv("VENICE_API_KEY", "");
+    vi.stubEnv("UNLEASHED_BASE_URL", "");
+    vi.stubEnv("UNLEASHED_API_KEY", "");
     vi.stubEnv("ADMIN_EMAILS", "");
   });
 

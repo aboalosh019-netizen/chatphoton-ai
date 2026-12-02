@@ -77,8 +77,8 @@ export function resolveModelProvider(
 
   const provider = getProviderById(verifiedModel.provider, providerOverrides);
 
-  if (!provider.isConfigured()) {
-    const missingKeys = provider.getMissingEnvKeys();
+  if (!provider.isConfigured(verifiedModel.id)) {
+    const missingKeys = provider.getMissingEnvKeys(verifiedModel.id);
     return {
       ok: false,
       status: 503,

@@ -9,11 +9,14 @@ import {
   type StreamEvent,
 } from "@/lib/ai/types";
 import {
+  DEFAULT_VENICE_BASE_URL,
   getMissingEnvKeys,
   getServerEnv,
   type EnvKey,
   type ServerEnv,
 } from "@/lib/security/env";
+
+export { DEFAULT_VENICE_BASE_URL };
 
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "::1"]);
 
@@ -38,6 +41,13 @@ export const DEFAULT_CLOUD_MODEL_UPSTREAM_IDS = {
   "dolphin-2.9.3-12b": "openrouter/free",
 } as const;
 
+/**
+ * Dedicated upstream model identifiers routed directly to Venice AI (`https://api.venice.ai/api/v1`).
+ */
+export const VENICE_MODEL_UPSTREAM_IDS = {
+  "venice-uncensored-1-2": "venice-uncensored-1-2",
+} as const;
+
 export const DEFAULT_UNLEASHED_BASE_URL = "https://api.unleashedapi.com/v1";
 
 /**
@@ -50,7 +60,14 @@ export const UNLEASHED_MODEL_UPSTREAM_IDS = {
 } as const;
 
 export type CloudCatalogModelId = keyof typeof DEFAULT_CLOUD_MODEL_UPSTREAM_IDS;
+export type VeniceCatalogModelId = keyof typeof VENICE_MODEL_UPSTREAM_IDS;
 export type UnleashedCatalogModelId = keyof typeof UNLEASHED_MODEL_UPSTREAM_IDS;
+
+export function isVeniceCatalogModelId(
+  modelId: string,
+): modelId is VeniceCatalogModelId {
+  return modelId in VENICE_MODEL_UPSTREAM_IDS;
+}
 
 export function isUnleashedCatalogModelId(
   modelId: string,
@@ -70,6 +87,9 @@ export function resolveUpstreamCloudModelId(
   >,
 ): string {
   const env = envOverrides ?? getServerEnv();
+  if (isVeniceCatalogModelId(modelId)) {
+    return VENICE_MODEL_UPSTREAM_IDS[modelId];
+  }
   if (isUnleashedCatalogModelId(modelId)) {
     return UNLEASHED_MODEL_UPSTREAM_IDS[modelId];
   }
@@ -167,7 +187,7 @@ function isBlockedIpv6(host: string): {
   if (normalized === "::1" || normalized === "0:0:0:0:0:0:0:1") {
     return { isLoopback: true, isBlockedPrivate: false };
   }
-  if (normalized === "::" || normalized === "0:0:0:0:0:0:0:0") {
+  if (normalized === "::" || normalized === "0:0:0:0:0:0:0") {
     return { isLoopback: false, isBlockedPrivate: true };
   }
   if (
@@ -426,6 +446,8 @@ export async function* parseOpenAICompatSseStream(
 export interface OpenAICompatibleProviderConfig {
   readonly baseUrl?: string;
   readonly apiKey?: string;
+  readonly veniceBaseUrl?: string;
+  readonly veniceApiKey?: string;
   readonly nodeEnv?: string;
   readonly fetchImpl?: typeof fetch;
   readonly modelOverrides?: Partial<
@@ -446,22 +468,47 @@ export class OpenAICompatibleProvider implements AIProvider {
     this.customConfig = config;
   }
 
-  isConfigured(): boolean {
+  isConfigured(modelId?: string): boolean {
     if (this.customConfig?.baseUrl) {
       return this.customConfig.baseUrl.trim().length > 0;
     }
+
     const env = getServerEnv();
     const hasOpenAICompat = Boolean(
       env.OPENAI_COMPAT_BASE_URL &&
         (isLoopbackUrlString(env.OPENAI_COMPAT_BASE_URL) ||
           env.OPENAI_COMPAT_API_KEY),
     );
+    const hasVenice = Boolean(
+      (this.customConfig?.veniceApiKey ?? env.VENICE_API_KEY)?.trim(),
+    );
     const hasUnleashed = Boolean(env.UNLEASHED_API_KEY);
-    return hasOpenAICompat || hasUnleashed;
+
+    if (modelId) {
+      if (isVeniceCatalogModelId(modelId)) {
+        return hasVenice;
+      }
+      if (isUnleashedCatalogModelId(modelId)) {
+        return hasUnleashed;
+      }
+      return hasOpenAICompat;
+    }
+
+    return hasOpenAICompat || hasVenice || hasUnleashed;
   }
 
-  getMissingEnvKeys(): readonly string[] {
+  getMissingEnvKeys(modelId?: string): readonly string[] {
     if (this.customConfig?.baseUrl) return [];
+
+    if (modelId && isVeniceCatalogModelId(modelId)) {
+      if (this.customConfig?.veniceApiKey?.trim()) return [];
+      return getMissingEnvKeys("venice");
+    }
+
+    if (modelId && isUnleashedCatalogModelId(modelId)) {
+      return getMissingEnvKeys("unleashed");
+    }
+
     const env = getServerEnv();
     const missing: EnvKey[] = [...getMissingEnvKeys("openaiCompat")];
     if (
@@ -478,12 +525,20 @@ export class OpenAICompatibleProvider implements AIProvider {
     options: GenerateStreamOptions,
   ): AsyncGenerator<StreamEvent, void, unknown> {
     const env = getServerEnv();
+    const isVeniceModel = isVeniceCatalogModelId(options.model);
+    const useVeniceEndpoint = !this.customConfig?.baseUrl && isVeniceModel;
     const useUnleashed =
-      !this.customConfig?.baseUrl && isUnleashedCatalogModelId(options.model);
+      !this.customConfig?.baseUrl &&
+      !useVeniceEndpoint &&
+      isUnleashedCatalogModelId(options.model);
 
-    const rawBaseUrl = useUnleashed
-      ? (env.UNLEASHED_BASE_URL ?? DEFAULT_UNLEASHED_BASE_URL)
-      : (this.customConfig?.baseUrl ?? env.OPENAI_COMPAT_BASE_URL);
+    const rawBaseUrl = useVeniceEndpoint
+      ? (this.customConfig?.veniceBaseUrl ??
+        env.VENICE_BASE_URL ??
+        DEFAULT_VENICE_BASE_URL)
+      : useUnleashed
+        ? (env.UNLEASHED_BASE_URL ?? DEFAULT_UNLEASHED_BASE_URL)
+        : (this.customConfig?.baseUrl ?? env.OPENAI_COMPAT_BASE_URL);
 
     if (!rawBaseUrl) {
       yield {
@@ -515,9 +570,21 @@ export class OpenAICompatibleProvider implements AIProvider {
       return;
     }
 
-    const apiKey = useUnleashed
-      ? env.UNLEASHED_API_KEY
-      : (this.customConfig?.apiKey ?? env.OPENAI_COMPAT_API_KEY);
+    const apiKey = useVeniceEndpoint
+      ? (this.customConfig?.veniceApiKey ?? env.VENICE_API_KEY)
+      : useUnleashed
+        ? env.UNLEASHED_API_KEY
+        : (this.customConfig?.apiKey ?? env.OPENAI_COMPAT_API_KEY);
+
+    if (useVeniceEndpoint && !apiKey) {
+      yield {
+        type: "error",
+        code: "PROVIDER_NOT_CONFIGURED",
+        message:
+          "Venice AI API key is not configured on the server (missing VENICE_API_KEY).",
+      };
+      return;
+    }
 
     if (useUnleashed && !apiKey) {
       yield {
@@ -530,6 +597,7 @@ export class OpenAICompatibleProvider implements AIProvider {
     }
 
     if (
+      !useVeniceEndpoint &&
       !useUnleashed &&
       !this.customConfig?.baseUrl &&
       !isLoopbackUrlString(rawBaseUrl) &&
@@ -579,9 +647,16 @@ export class OpenAICompatibleProvider implements AIProvider {
             options.messages,
             options.systemInstruction,
           ),
-          max_tokens: options.maxOutputTokens ?? 2048,
+          max_tokens: options.maxOutputTokens ?? 2000,
           ...(options.temperature !== undefined
             ? { temperature: options.temperature }
+            : {}),
+          ...(isVeniceModel
+            ? {
+                venice_parameters: {
+                  include_venice_system_prompt: false,
+                },
+              }
             : {}),
         }),
       });

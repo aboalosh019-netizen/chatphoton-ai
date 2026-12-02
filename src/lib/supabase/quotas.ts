@@ -4,20 +4,23 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import {
   PLAN_LIMITS,
+  ROLLING_CYCLE_DAYS,
   getCurrentUtcDateKey,
   getDailyQuotaLimit,
   getNextUtcMidnightIso,
+  getRollingCycleQuotaLimit,
+  getRollingCycleStartUtcDateKey,
   resolveEffectivePlan,
   type AccountUsageSnapshot,
   type EffectivePlanResolution,
   type SubscriptionPlan,
 } from "@/config/plans";
 import { isAdminEmail } from "@/lib/security/env";
-import { loadUserTrialSummary } from "@/lib/trialGuard";
 import type {
   ConsumeDailyQuotaRpcResult,
   Database,
 } from "@/lib/supabase/database.types";
+import { loadUserTrialSummary } from "@/lib/trialGuard";
 
 /**
  * Fallback in-memory counter used ONLY if Migration 003 (`consume_daily_quota` RPC)
@@ -26,16 +29,43 @@ import type {
  */
 const fallbackMemoryUsage = new Map<string, number>();
 
+function sumFallbackRollingCycleCount(
+  userId: string,
+  bucket: "fast" | "pro",
+  now: Date = new Date(),
+): number {
+  let total = 0;
+  for (let offset = 0; offset < ROLLING_CYCLE_DAYS; offset += 1) {
+    const day = new Date(
+      Date.UTC(
+        now.getUTCFullYear(),
+        now.getUTCMonth(),
+        now.getUTCDate() - offset,
+        0,
+        0,
+        0,
+        0,
+      ),
+    );
+    const key = `${userId}:${getCurrentUtcDateKey(day)}:${bucket}`;
+    total += fallbackMemoryUsage.get(key) ?? 0;
+  }
+  return total;
+}
+
 function consumeFallbackMemoryQuota(
   userId: string,
   isProModel: boolean,
   limit: number,
+  cycleLimit: number,
   now: Date = new Date(),
 ): ConsumeDailyQuotaRpcResult {
   const usageDate = getCurrentUtcDateKey(now);
   const resetAt = getNextUtcMidnightIso(now);
-  const bucketKey = `${userId}:${usageDate}:${isProModel ? "pro" : "fast"}`;
+  const bucket = isProModel ? "pro" : "fast";
+  const bucketKey = `${userId}:${usageDate}:${bucket}`;
   const current = fallbackMemoryUsage.get(bucketKey) ?? 0;
+  const cycleUsed = sumFallbackRollingCycleCount(userId, bucket, now);
 
   if (limit <= 0 || current >= limit) {
     return {
@@ -45,18 +75,42 @@ function consumeFallbackMemoryQuota(
       limit,
       usage_date: usageDate,
       reset_at: resetAt,
+      cap_period: "daily",
+      cycle_used: cycleUsed,
+      cycle_limit: cycleLimit,
+    };
+  }
+
+  if (cycleLimit <= 0 || cycleUsed >= cycleLimit) {
+    return {
+      allowed: false,
+      used: current,
+      remaining: 0,
+      limit,
+      usage_date: usageDate,
+      reset_at: resetAt,
+      cap_period: "cycle_30d",
+      cycle_used: cycleUsed,
+      cycle_limit: cycleLimit,
     };
   }
 
   const nextUsed = current + 1;
+  const nextCycleUsed = cycleUsed + 1;
   fallbackMemoryUsage.set(bucketKey, nextUsed);
   return {
     allowed: true,
     used: nextUsed,
-    remaining: Math.max(0, limit - nextUsed),
+    remaining: Math.min(
+      Math.max(0, limit - nextUsed),
+      Math.max(0, cycleLimit - nextCycleUsed),
+    ),
     limit,
     usage_date: usageDate,
     reset_at: resetAt,
+    cap_period: "daily",
+    cycle_used: nextCycleUsed,
+    cycle_limit: cycleLimit,
   };
 }
 
@@ -152,8 +206,8 @@ export async function loadAccountUsageSnapshot(params: {
 }
 
 /**
- * Atomically consumes 1 message from the user's daily bucket (`fast` or `pro`) via
- * PostgreSQL `consume_daily_quota` RPC.
+ * Atomically consumes 1 message from the user's strictly separated bucket (`fast` or `pro`),
+ * enforcing both the daily Fair-Use cap and the rolling 30-day cycle cap.
  */
 export async function consumeUserDailyQuota(params: {
   readonly supabase: SupabaseClient<Database>;
@@ -164,6 +218,46 @@ export async function consumeUserDailyQuota(params: {
 }): Promise<ConsumeDailyQuotaRpcResult> {
   const now = params.now ?? new Date();
   const limit = getDailyQuotaLimit(params.plan, params.isProModel);
+  const cycleLimit = getRollingCycleQuotaLimit(params.plan, params.isProModel);
+  const usageDate = getCurrentUtcDateKey(now);
+  const resetAt = getNextUtcMidnightIso(now);
+  const cycleStartDate = getRollingCycleStartUtcDateKey(now);
+
+  // Pre-verify rolling 30-day cycle cap against `daily_usage` so even DBs awaiting SQL re-sync enforce it.
+  const { data: cycleRows, error: cycleErr } = await params.supabase
+    .from("daily_usage")
+    .select("usage_date, messages_used, pro_model_messages_used")
+    .eq("user_id", params.userId)
+    .gte("usage_date", cycleStartDate)
+    .lte("usage_date", usageDate);
+
+  if (!cycleErr && Array.isArray(cycleRows)) {
+    let rollingUsed = 0;
+    let todayUsed = 0;
+    for (const row of cycleRows) {
+      const count = params.isProModel
+        ? (row.pro_model_messages_used ?? 0)
+        : (row.messages_used ?? 0);
+      rollingUsed += count;
+      if (row.usage_date === usageDate) {
+        todayUsed = count;
+      }
+    }
+
+    if (cycleLimit <= 0 || rollingUsed >= cycleLimit) {
+      return {
+        allowed: false,
+        used: todayUsed,
+        remaining: 0,
+        limit,
+        usage_date: usageDate,
+        reset_at: resetAt,
+        cap_period: limit <= 0 || todayUsed >= limit ? "daily" : "cycle_30d",
+        cycle_used: rollingUsed,
+        cycle_limit: cycleLimit,
+      };
+    }
+  }
 
   const { data, error } = await params.supabase.rpc("consume_daily_quota", {
     p_user_id: params.userId,
@@ -177,23 +271,26 @@ export async function consumeUserDailyQuota(params: {
       params.userId,
       params.isProModel,
       limit,
+      cycleLimit,
       now,
     );
   }
 
   const rec = data as Record<string, unknown>;
+  const capPeriod =
+    rec.cap_period === "cycle_30d" ? ("cycle_30d" as const) : ("daily" as const);
+
   return {
     allowed: rec.allowed === true,
     used: typeof rec.used === "number" ? rec.used : 0,
     remaining: typeof rec.remaining === "number" ? rec.remaining : 0,
     limit: typeof rec.limit === "number" ? rec.limit : limit,
     usage_date:
-      typeof rec.usage_date === "string"
-        ? rec.usage_date
-        : getCurrentUtcDateKey(now),
-    reset_at:
-      typeof rec.reset_at === "string"
-        ? rec.reset_at
-        : getNextUtcMidnightIso(now),
+      typeof rec.usage_date === "string" ? rec.usage_date : usageDate,
+    reset_at: typeof rec.reset_at === "string" ? rec.reset_at : resetAt,
+    cap_period: capPeriod,
+    ...(typeof rec.cycle_used === "number" ? { cycle_used: rec.cycle_used } : {}),
+    cycle_limit:
+      typeof rec.cycle_limit === "number" ? rec.cycle_limit : cycleLimit,
   };
 }

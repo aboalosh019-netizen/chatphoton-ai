@@ -44,6 +44,9 @@ export type ConsumeDailyQuotaRpcResult = {
   limit: number;
   usage_date: string;
   reset_at: string;
+  cap_period?: "daily" | "cycle_30d";
+  cycle_used?: number;
+  cycle_limit?: number;
 };
 
 export type RedeemProCodeRpcResult =

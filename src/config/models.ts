@@ -136,6 +136,24 @@ const AI_MODELS_CATALOG = [
     supportsThinking: false,
   },
   {
+    id: "venice-uncensored-1-2",
+    provider: "openai-compatible",
+    label: "Venice Uncensored 1.2",
+    shortLabel: "Venice 1.2",
+    realModelName: "Venice Uncensored 1.2",
+    tier: "pro",
+    category: "balanced",
+    uncensored: true,
+    description: {
+      en: "Direct, uncensored multimodal intelligence with vision support and zero content filtering.",
+      ar: "نموذج Venice غير المقيّد (إصدار 1.2) يدعم تحليل الصور والإجابات المباشرة والحرة بدون فلاتر.",
+    },
+    contextWindowLabel: "128K",
+    supportsVision: true,
+    supportsDocuments: false,
+    supportsThinking: false,
+  },
+  {
     id: "qwen-2.5-72b",
     provider: "openai-compatible",
     label: "Photon Reasoning",
@@ -295,6 +313,7 @@ export type VerifiedModelConfig = Omit<AIModelConfig, "id"> & {
 };
 
 const TEMPORARILY_HIDDEN_MODEL_IDS = new Set<VerifiedModelId>([
+  "venice-uncensored-1-2",
   "deepseek-v4.1-flash-abliterated",
   "deepseek-v4.1-flash-fast",
   "minimax-m3.1-flash",

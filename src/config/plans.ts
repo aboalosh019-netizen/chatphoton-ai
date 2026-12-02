@@ -7,35 +7,84 @@ export interface PlanDefinition {
   readonly id: SubscriptionPlan;
   readonly fastDailyLimit: number;
   readonly proDailyLimit: number;
+  readonly fastCycleLimit: number;
+  readonly proCycleLimit: number;
   readonly allowProModels: boolean;
+  readonly maxInputChars: number;
   readonly maxContextMessages: number;
   readonly maxContextChars: number;
   readonly maxEstimatedContextTokens: number;
+  readonly maxOutputTokens: number;
+  readonly maxImagesPerMessage: number;
 }
 
+export interface TrialLimitsDefinition {
+  readonly durationHours: number;
+  readonly totalFastMessages: number;
+  readonly allowProModels: false;
+  readonly maxInputChars: number;
+  readonly maxContextMessages: number;
+  readonly maxContextChars: number;
+  readonly maxEstimatedContextTokens: number;
+  readonly maxOutputTokens: number;
+  readonly maxImagesPerMessage: number;
+}
+
+export const ROLLING_CYCLE_DAYS = 30;
+
 /**
- * Authoritative Fair-Use daily limits and context window budgets for ChatPhoton AI.
- *  - Free tier: 10 fast-model messages/day, Pro-only models locked, 10-message context window.
- *  - Pro tier: 200 fast-model messages/day + 200 Pro-model messages/day, all models unlocked, 12-message sliding window.
+ * One-time 7-hour trial limits for verified new accounts:
+ *  - 15 messages total on FAST MODELS ONLY (all Pro models including Venice strictly locked).
+ *  - Max 2,000 input chars/message, 4,000-token context window (16,000 chars), maxTokens = 1,024.
+ */
+export const TRIAL_LIMITS: TrialLimitsDefinition = {
+  durationHours: 7,
+  totalFastMessages: 15,
+  allowProModels: false,
+  maxInputChars: 2_000,
+  maxContextMessages: 10,
+  maxContextChars: 16_000,
+  maxEstimatedContextTokens: 4_000,
+  maxOutputTokens: 1_024,
+  maxImagesPerMessage: 2,
+};
+
+/**
+ * Authoritative Fair-Use daily & rolling 30-day cycle limits and token budgets for ChatPhoton AI:
+ *  - Free tier: 10 Fast msgs/day, 200 Fast msgs/30-day cycle, 0 Pro msgs, max 1,000 input chars,
+ *    4,000-token context window (16,000 chars), maxTokens = 1,024.
+ *  - Pro tier: 100 Fast + 100 Pro msgs/day (strictly separate buckets, never interchangeable),
+ *    rolling 30-day cycle cap of 2,000 Fast + 1,500 Pro (3,500/cycle), max 4,000 input chars,
+ *    8,000-token context window (32,000 chars), maxTokens = 2,000, max 2 images/message.
  */
 export const PLAN_LIMITS: Record<SubscriptionPlan, PlanDefinition> = {
   free: {
     id: "free",
     fastDailyLimit: 10,
     proDailyLimit: 0,
+    fastCycleLimit: 200,
+    proCycleLimit: 0,
     allowProModels: false,
+    maxInputChars: 1_000,
     maxContextMessages: 10,
-    maxContextChars: 24_000,
-    maxEstimatedContextTokens: 6_000,
+    maxContextChars: 16_000,
+    maxEstimatedContextTokens: 4_000,
+    maxOutputTokens: 1_024,
+    maxImagesPerMessage: 2,
   },
   pro: {
     id: "pro",
-    fastDailyLimit: 120,
-    proDailyLimit: 40,
+    fastDailyLimit: 100,
+    proDailyLimit: 100,
+    fastCycleLimit: 2_000,
+    proCycleLimit: 1_500,
     allowProModels: true,
-    maxContextMessages: 12,
-    maxContextChars: 48_000,
-    maxEstimatedContextTokens: 12_000,
+    maxInputChars: 4_000,
+    maxContextMessages: 16,
+    maxContextChars: 32_000,
+    maxEstimatedContextTokens: 8_000,
+    maxOutputTokens: 2_000,
+    maxImagesPerMessage: 2,
   },
 };
 
@@ -65,19 +114,14 @@ export interface AccountUsageSnapshot {
   readonly trial?: TrialStatusSummary | null;
 }
 
+/**
+ * Only active paid/redeemed Pro accounts may access Pro-tier models.
+ * Trial and Free accounts are strictly blocked from all Pro models (including Venice).
+ */
 export function hasProModelAccess(
   usage: Pick<AccountUsageSnapshot, "plan" | "trial">,
-  nowMs: number = Date.now(),
 ): boolean {
-  if (usage.plan === "pro") return true;
-  const trial = usage.trial;
-  if (!trial) return false;
-  if (trial.status === "eligible") return true;
-  if (trial.status === "active") {
-    const notExpired = !trial.expiresAt || Date.parse(trial.expiresAt) > nowMs;
-    return notExpired && trial.messagesRemaining > 0;
-  }
-  return false;
+  return usage.plan === "pro";
 }
 
 export interface EffectivePlanResolution {
@@ -165,8 +209,34 @@ export function getDailyQuotaLimit(
   return isProModelBucket ? cfg.proDailyLimit : cfg.fastDailyLimit;
 }
 
+export function getRollingCycleQuotaLimit(
+  plan: SubscriptionPlan,
+  isProModelBucket: boolean,
+): number {
+  const cfg = PLAN_LIMITS[plan];
+  return isProModelBucket ? cfg.proCycleLimit : cfg.fastCycleLimit;
+}
+
 export function getCurrentUtcDateKey(now: Date = new Date()): string {
   return now.toISOString().slice(0, 10);
+}
+
+export function getRollingCycleStartUtcDateKey(
+  now: Date = new Date(),
+  days: number = ROLLING_CYCLE_DAYS,
+): string {
+  const start = new Date(
+    Date.UTC(
+      now.getUTCFullYear(),
+      now.getUTCMonth(),
+      now.getUTCDate() - Math.max(0, days - 1),
+      0,
+      0,
+      0,
+      0,
+    ),
+  );
+  return start.toISOString().slice(0, 10);
 }
 
 export function getNextUtcMidnightIso(now: Date = new Date()): string {
@@ -233,9 +303,9 @@ export function buildProRequiredMessage(
   locale: Locale = "en",
 ): string {
   if (locale === "ar") {
-    return `نموذج ${modelLabel} متاح لمشتركي باقة Pro فقط. رقِّ حسابك أو فعِّل كود اشتراك من صفحة الباقات للمتابعة.`;
+    return `نموذج ${modelLabel} متاح لمشتركي باقة Pro المدفوعة فقط (غير متاح في الباقة المجانية أو فترة التجربة). رقِّ حسابك أو فعِّل كود اشتراك من صفحة الباقات للمتابعة.`;
   }
-  return `${modelLabel} requires a ChatPhoton Pro plan. Upgrade or redeem an activation code on /pricing to unlock all Pro models.`;
+  return `${modelLabel} requires a paid ChatPhoton Pro plan (locked during Free and Trial tiers). Upgrade or redeem an activation code on /pricing to unlock all Pro models.`;
 }
 
 export function buildQuotaExceededMessage(params: {
@@ -244,24 +314,49 @@ export function buildQuotaExceededMessage(params: {
   readonly limit: number;
   readonly resetAt: string;
   readonly locale?: Locale;
+  readonly capPeriod?: "daily" | "cycle_30d";
+  readonly cycleLimit?: number;
 }): string {
   const locale = params.locale === "ar" ? "ar" : "en";
   const resetFormatted = formatUtcResetTime(params.resetAt, locale);
 
+  if (params.capPeriod === "cycle_30d") {
+    const cycleCap =
+      params.cycleLimit ??
+      getRollingCycleQuotaLimit(params.plan, params.isProModelBucket);
+
+    if (locale === "ar") {
+      if (params.plan === "free") {
+        return `لقد استهلكت حد دورة الـ 30 يوماً للباقة المجانية (${cycleCap} رسالة سريعة/30 يوماً). يمكنك الترقية إلى باقة Pro للحصول على 100 رسالة Fast + 100 رسالة Pro يومياً (حتى 2,000 Fast + 1,500 Pro لكل دورة 30 يوماً).`;
+      }
+      const bucketLabel = params.isProModelBucket
+        ? "نماذج Pro"
+        : "النماذج السريعة";
+      return `تم الوصول إلى حد الاستخدام العادل المتجدد لآخر 30 يوماً لـ ${bucketLabel} (${cycleCap} رسالة/30 يوماً). حصتا Fast و Pro منفصلتان تماماً، ويتجدد الرصيد تدريجياً عند ${resetFormatted}.`;
+    }
+
+    if (params.plan === "free") {
+      return `You have reached your Free 30-day cycle limit (${cycleCap} Fast messages/30 days). Upgrade to Pro for 100 Fast + 100 Pro messages/day (up to 2,000 Fast + 1,500 Pro per 30-day cycle).`;
+    }
+
+    const bucketName = params.isProModelBucket ? "Pro models" : "fast models";
+    return `You have reached your rolling 30-day Fair-Use cap for ${bucketName} (${cycleCap} messages/30 days). Fast and Pro buckets are strictly separate; quota rolls forward daily at ${resetFormatted}.`;
+  }
+
   if (locale === "ar") {
     if (params.plan === "free") {
-      return `لقد استهلكت الحد اليومي للباقة المجانية (${params.limit} رسائل/يوم). يتجدد الرصيد عند ${resetFormatted}، أو يمكنك الترقية إلى باقة Pro للحصول على 120 رسالة Fast + 40 رسالة Pro يومياً بحصتين منفصلتين.`;
+      return `لقد استهلكت الحد اليومي للباقة المجانية (${params.limit} رسائل سريعة/يوم). يتجدد الرصيد عند ${resetFormatted}، أو يمكنك الترقية إلى باقة Pro للحصول على 100 رسالة Fast + 100 رسالة Pro يومياً بحصتين منفصلتين.`;
     }
     const bucketLabel = params.isProModelBucket
       ? "نماذج Pro"
       : "النماذج السريعة";
-    return `تم الوصول إلى حد الاستخدام العادل اليومي لـ ${bucketLabel} (${params.limit} رسالة/يوم). سيتجدد رصيدك تلقائياً عند ${resetFormatted}.`;
+    return `تم الوصول إلى حد الاستخدام العادل اليومي لـ ${bucketLabel} (${params.limit} رسالة/يوم). حصتا Fast و Pro منفصلتان تماماً. سيتجدد رصيدك تلقائياً عند ${resetFormatted}.`;
   }
 
   if (params.plan === "free") {
-    return `You have reached your Free daily limit (${params.limit} messages/day). Your quota resets at ${resetFormatted}, or upgrade to Pro for 120 Fast + 40 Pro messages/day in separate buckets.`;
+    return `You have reached your Free daily limit (${params.limit} Fast messages/day). Your quota resets at ${resetFormatted}, or upgrade to Pro for 100 Fast + 100 Pro messages/day in separate buckets.`;
   }
 
   const bucketName = params.isProModelBucket ? "Pro models" : "fast models";
-  return `You have reached today's Fair-Use limit for ${bucketName} (${params.limit} messages/day). Your daily quota resets automatically at ${resetFormatted}.`;
+  return `You have reached today's Fair-Use limit for ${bucketName} (${params.limit} messages/day). Fast and Pro buckets are strictly separate. Your daily quota resets automatically at ${resetFormatted}.`;
 }

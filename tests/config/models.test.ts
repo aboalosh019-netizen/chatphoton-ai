@@ -11,7 +11,7 @@ import {
 } from "@/config/models";
 
 describe("ChatPhoton AI multi-provider model registry", () => {
-  it("exposes verified Gemini and cloud OpenAI-compatible models with unique IDs", () => {
+  it("exposes verified Gemini, cloud, and Venice Uncensored 1.2 models with unique IDs", () => {
     expect(AI_MODELS.length).toBeGreaterThanOrEqual(8);
     const ids = new Set<string>();
 
@@ -23,27 +23,27 @@ describe("ChatPhoton AI multi-provider model registry", () => {
       ids.add(model.id);
     }
 
-    // Verify the 3 cloud models and their exact tier + uncensored flags
-    const qwenFree = findVerifiedModelById("qwen-2.5-3b");
-    expect(qwenFree?.provider).toBe("openai-compatible");
-    expect(qwenFree?.tier).toBe("free");
-    expect(isUncensoredModel(qwenFree!)).toBe(false);
+    // Verify Venice Uncensored 1.2 Pro-only + uncensored + vision + 128K flags
+    const venice = findVerifiedModelById("venice-uncensored-1-2");
+    expect(venice).toBeDefined();
+    expect(venice?.provider).toBe("openai-compatible");
+    expect(venice?.tier).toBe("pro");
+    expect(isProModel(venice!)).toBe(true);
+    expect(isUncensoredModel(venice!)).toBe(true);
+    expect(venice?.supportsVision).toBe(true);
+    expect(venice?.contextWindowLabel).toBe("128K");
 
-    const qwenUncensored = findVerifiedModelById("qwen-2.5-3b-uncensored");
-    expect(qwenUncensored?.provider).toBe("openai-compatible");
-    expect(qwenUncensored?.tier).toBe("free");
-    expect(isUncensoredModel(qwenUncensored!)).toBe(true);
+    // Verify the 3 UnleashedAPI models remain hidden
+    expect(isAllowedModelId("deepseek-v4.1-flash-abliterated")).toBe(false);
+    expect(isAllowedModelId("deepseek-v4.1-flash-fast")).toBe(false);
+    expect(isAllowedModelId("minimax-m3.1-flash")).toBe(false);
 
-    const dolphin12b = findVerifiedModelById("dolphin-2.9.3-12b");
-    expect(dolphin12b?.provider).toBe("openai-compatible");
-    expect(dolphin12b?.tier).toBe("pro");
-    expect(isProModel(dolphin12b!)).toBe(true);
-    expect(isUncensoredModel(dolphin12b!)).toBe(true);
-
-    // Verify Gemini Flash stays free and Gemini Pro is pro-gated
-    expect(findVerifiedModelById("gemini-2.5-flash")?.tier).toBe("free");
-    expect(findVerifiedModelById("gemini-2.5-pro")?.tier).toBe("pro");
-    expect(findVerifiedModelById("gemini-3.1-pro-preview")?.tier).toBe("pro");
+    // Verify Free vs Pro Gemini & cloud models
+    expect(findVerifiedModelById("gemini-3.5-flash-lite")?.tier).toBe("free");
+    expect(findVerifiedModelById("gemini-3.5-flash")?.tier).toBe("free");
+    expect(findVerifiedModelById("qwen-2.5-3b")?.tier).toBe("free");
+    expect(findVerifiedModelById("gemini-3.6-flash")?.tier).toBe("pro");
+    expect(findVerifiedModelById("dolphin-2.9.3-12b")?.tier).toBe("pro");
   });
 
   it("includes DEFAULT_MODEL_ID in AI_MODELS", () => {

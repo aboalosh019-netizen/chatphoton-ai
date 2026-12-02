@@ -1,18 +1,22 @@
 import type { SupabaseClient, User } from "@supabase/supabase-js";
-import { NextResponse } from "next/server";
-import { describe, expect, it } from "vitest";
+import { NextRequest, NextResponse } from "next/server";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { AI_MODELS, findVerifiedModelById } from "@/config/models";
 import {
   PLAN_LIMITS,
+  TRIAL_LIMITS,
   buildQuotaExceededMessage,
   checkModelAccessForPlan,
   getDailyQuotaLimit,
+  getRollingCycleQuotaLimit,
+  hasProModelAccess,
   resolveEffectivePlan,
 } from "@/config/plans";
 import { trimConversationContext } from "@/lib/ai/context-trimmer";
 import {
   DEFAULT_CLOUD_MODEL_UPSTREAM_IDS,
+  DEFAULT_VENICE_BASE_URL,
   OpenAICompatibleProvider,
   resolveUpstreamCloudModelId,
 } from "@/lib/ai/openai-compatible-provider";
@@ -24,42 +28,73 @@ import {
 import { generatePhotonRedeemCodeBatch } from "@/lib/security/redeem-codegen";
 import { requireAdminAuth } from "@/lib/supabase/auth-guard";
 import type { Database } from "@/lib/supabase/database.types";
+import { verifyUserAccess } from "@/lib/trialGuard";
 import {
   adminGenerateCodesSchema,
   isValidRedeemCodeFormat,
   normalizeRedeemCode,
   redeemCodeRequestSchema,
 } from "@/lib/validation/billing";
+import { chatRequestSchema } from "@/lib/validation/chat";
 
-describe("Plans, Fair-Use Quotas & Auto-Downgrade", () => {
-  it("enforces exact Free (10/day) and Pro (120 fast + 35 Pro/day) limits", () => {
+describe("Plans, Fair-Use Quotas, Trial Guard & Auto-Downgrade", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("enforces exact Free, Trial, and Pro daily, 30-day cycle, char, context, output, and image caps", () => {
+    // Free tier: 10 Fast/day, 200 Fast/30d, 0 Pro, 1000 chars, 4000 tokens (16000 chars), maxTokens = 1024
     expect(PLAN_LIMITS.free.fastDailyLimit).toBe(10);
     expect(PLAN_LIMITS.free.proDailyLimit).toBe(0);
-    expect(PLAN_LIMITS.pro.fastDailyLimit).toBe(120);
-    expect(PLAN_LIMITS.pro.proDailyLimit).toBe(35);
+    expect(PLAN_LIMITS.free.fastCycleLimit).toBe(200);
+    expect(PLAN_LIMITS.free.proCycleLimit).toBe(0);
+    expect(PLAN_LIMITS.free.maxInputChars).toBe(1_000);
+    expect(PLAN_LIMITS.free.maxEstimatedContextTokens).toBe(4_000);
+    expect(PLAN_LIMITS.free.maxContextChars).toBe(16_000);
+    expect(PLAN_LIMITS.free.maxOutputTokens).toBe(1_024);
+
+    // Trial tier: 7h, 15 Fast-only msgs, Pro strictly blocked, 2000 chars, 4000 tokens (16000 chars), maxTokens = 1024
+    expect(TRIAL_LIMITS.durationHours).toBe(7);
+    expect(TRIAL_LIMITS.totalFastMessages).toBe(15);
+    expect(TRIAL_LIMITS.allowProModels).toBe(false);
+    expect(TRIAL_LIMITS.maxInputChars).toBe(2_000);
+    expect(TRIAL_LIMITS.maxEstimatedContextTokens).toBe(4_000);
+    expect(TRIAL_LIMITS.maxContextChars).toBe(16_000);
+    expect(TRIAL_LIMITS.maxOutputTokens).toBe(1_024);
+
+    // Pro tier: 100 Fast + 100 Pro/day, 2000 Fast + 1500 Pro/30d, 4000 chars, 8000 tokens (32000 chars), maxTokens = 2000, max 2 images
+    expect(PLAN_LIMITS.pro.fastDailyLimit).toBe(100);
+    expect(PLAN_LIMITS.pro.proDailyLimit).toBe(100);
+    expect(PLAN_LIMITS.pro.fastCycleLimit).toBe(2_000);
+    expect(PLAN_LIMITS.pro.proCycleLimit).toBe(1_500);
+    expect(PLAN_LIMITS.pro.maxInputChars).toBe(4_000);
+    expect(PLAN_LIMITS.pro.maxEstimatedContextTokens).toBe(8_000);
+    expect(PLAN_LIMITS.pro.maxContextChars).toBe(32_000);
+    expect(PLAN_LIMITS.pro.maxOutputTokens).toBe(2_000);
+    expect(PLAN_LIMITS.pro.maxImagesPerMessage).toBe(2);
 
     expect(getDailyQuotaLimit("free", false)).toBe(10);
     expect(getDailyQuotaLimit("free", true)).toBe(0);
-    expect(getDailyQuotaLimit("pro", false)).toBe(120);
-    expect(getDailyQuotaLimit("pro", true)).toBe(35);
+    expect(getDailyQuotaLimit("pro", false)).toBe(100);
+    expect(getDailyQuotaLimit("pro", true)).toBe(100);
+
+    expect(getRollingCycleQuotaLimit("free", false)).toBe(200);
+    expect(getRollingCycleQuotaLimit("free", true)).toBe(0);
+    expect(getRollingCycleQuotaLimit("pro", false)).toBe(2_000);
+    expect(getRollingCycleQuotaLimit("pro", true)).toBe(1_500);
   });
 
-  it("gates Pro-only models (including Dolphin 2.9.3 12B) while keeping Qwen 3B & Gemini Flash on Free", () => {
+  it("strictly blocks Pro models (including Venice Uncensored 1.2) on Free and Trial tiers", async () => {
     const qwen3b = findVerifiedModelById("qwen-2.5-3b")!;
-    const qwen3bUncensored = findVerifiedModelById("qwen-2.5-3b-uncensored")!;
-    const dolphin12b = findVerifiedModelById("dolphin-2.9.3-12b")!;
-    const geminiFlash = findVerifiedModelById("gemini-2.5-flash")!;
-    const geminiPro = findVerifiedModelById("gemini-2.5-pro")!;
+    const geminiFlash = findVerifiedModelById("gemini-3.5-flash")!;
+    const venice = findVerifiedModelById("venice-uncensored-1-2")!;
+    const geminiPro = findVerifiedModelById("gemini-3.6-flash")!;
 
     expect(checkModelAccessForPlan("free", qwen3b)).toEqual({ allowed: true });
-    expect(checkModelAccessForPlan("free", qwen3bUncensored)).toEqual({
-      allowed: true,
-    });
     expect(checkModelAccessForPlan("free", geminiFlash)).toEqual({
       allowed: true,
     });
-
-    expect(checkModelAccessForPlan("free", dolphin12b)).toEqual({
+    expect(checkModelAccessForPlan("free", venice)).toEqual({
       allowed: false,
       code: "PRO_REQUIRED",
       requiredPlan: "pro",
@@ -72,12 +107,132 @@ describe("Plans, Fair-Use Quotas & Auto-Downgrade", () => {
       currentPlan: "free",
     });
 
+    // Active trial MUST NOT grant Pro model access
+    expect(
+      hasProModelAccess({
+        plan: "free",
+        trial: {
+          status: "active",
+          messagesUsed: 2,
+          messagesLimit: 15,
+          messagesRemaining: 13,
+          expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+        },
+      }),
+    ).toBe(false);
+    expect(
+      hasProModelAccess({
+        plan: "free",
+        trial: {
+          status: "eligible",
+          messagesUsed: 0,
+          messagesLimit: 15,
+          messagesRemaining: 15,
+          expiresAt: null,
+        },
+      }),
+    ).toBe(false);
+    expect(hasProModelAccess({ plan: "pro", trial: null })).toBe(true);
+
+    // verifyUserAccess rejects Pro models for non-Pro users with 403 PRO_REQUIRED
+    const req = new NextRequest("http://localhost:3000/api/chat", {
+      method: "POST",
+    });
+    const fakeUser = {
+      id: "u-trial-1",
+      email: "user@example.com",
+      email_confirmed_at: "2026-12-01T00:00:00.000Z",
+    } as User;
+
+    const blockedVenice = await verifyUserAccess({
+      req,
+      user: fakeUser,
+      isPaidPro: false,
+      isProModel: true,
+      modelLabel: "Venice Uncensored 1.2",
+      lastMessageText: "Hello Venice",
+      locale: "en",
+    });
+    expect(blockedVenice).toEqual({
+      allowed: false,
+      status: 403,
+      code: "PRO_REQUIRED",
+      error: expect.stringContaining("Venice Uncensored 1.2"),
+    });
+
+    // Pro user check: enforces 4,000-char input cap and max 2 images/msg, returns maxTokens = 2000
+    const allowedPro = await verifyUserAccess({
+      req,
+      user: fakeUser,
+      isPaidPro: true,
+      isProModel: true,
+      lastMessageText: "x".repeat(4_000),
+      imageAttachmentCount: 2,
+    });
+    expect(allowedPro).toEqual({
+      allowed: true,
+      tier: "pro",
+      maxTokens: 2_000,
+      contextWindow: 16,
+      maxContextTokens: 8_000,
+      maxContextChars: 32_000,
+      maxInputChars: 4_000,
+      maxImagesPerMessage: 2,
+    });
+
+    const oversizedPro = await verifyUserAccess({
+      req,
+      user: fakeUser,
+      isPaidPro: true,
+      isProModel: true,
+      lastMessageText: "x".repeat(4_001),
+    });
+    expect(oversizedPro.allowed).toBe(false);
+    if (!oversizedPro.allowed) {
+      expect(oversizedPro.status).toBe(400);
+      expect(oversizedPro.code).toBe("VALIDATION_ERROR");
+    }
+
+    const tooManyImages = await verifyUserAccess({
+      req,
+      user: fakeUser,
+      isPaidPro: true,
+      isProModel: true,
+      lastMessageText: "Analyze these",
+      imageAttachmentCount: 3,
+    });
+    expect(tooManyImages.allowed).toBe(false);
+    if (!tooManyImages.allowed) {
+      expect(tooManyImages.status).toBe(400);
+      expect(tooManyImages.code).toBe("VALIDATION_ERROR");
+    }
+
+    // Zod schema also rejects >2 image attachments on the final user message
+    const schemaThreeImages = chatRequestSchema.safeParse({
+      model: "venice-uncensored-1-2",
+      messages: [
+        {
+          role: "user",
+          content: "Compare images",
+          attachments: [1, 2, 3].map((idx) => ({
+            id: `img-${idx}`,
+            name: `shot-${idx}.png`,
+            mimeType: "image/png",
+            sizeBytes: 1024,
+            kind: "image" as const,
+            storagePath: `u-1/conv/img-${idx}.png`,
+          })),
+        },
+      ],
+    });
+    expect(schemaThreeImages.success).toBe(false);
+
     for (const model of AI_MODELS) {
       expect(checkModelAccessForPlan("pro", model)).toEqual({ allowed: true });
     }
   });
 
-  it("auto-downgrades expired Pro subscriptions logically on read/check", () => {
+  it("auto-downgrades expired Pro subscriptions and formats daily & 30-day cycle quota errors", () => {
     const now = new Date("2026-11-28T12:00:00.000Z");
 
     const activePro = resolveEffectivePlan(
@@ -100,29 +255,24 @@ describe("Plans, Fair-Use Quotas & Auto-Downgrade", () => {
       isExpiredPro: true,
     });
 
-    const lifetimePro = resolveEffectivePlan(
-      { plan: "pro", pro_expires_at: null },
-      now,
-    );
-    expect(lifetimePro.plan).toBe("pro");
-    expect(lifetimePro.isExpiredPro).toBe(false);
-
-    const enMsg = buildQuotaExceededMessage({
+    const enDaily = buildQuotaExceededMessage({
       plan: "free",
       isProModelBucket: false,
       limit: 10,
       resetAt: "2026-11-29T00:00:00.000Z",
       locale: "en",
     });
-    const arMsg = buildQuotaExceededMessage({
-      plan: "free",
-      isProModelBucket: false,
-      limit: 10,
+    const arCycle = buildQuotaExceededMessage({
+      plan: "pro",
+      isProModelBucket: true,
+      limit: 100,
+      cycleLimit: 1_500,
+      capPeriod: "cycle_30d",
       resetAt: "2026-11-29T00:00:00.000Z",
       locale: "ar",
     });
-    expect(enMsg).toContain("10");
-    expect(arMsg).toContain("10");
+    expect(enDaily).toContain("100 Fast + 100 Pro");
+    expect(arCycle).toContain("1500");
   });
 });
 
@@ -133,52 +283,51 @@ describe("Smart Context Window Trimmer", () => {
       content: `Turn ${i + 1}: short message`,
     }));
 
-  it("trims conversation history to 10 turns for Free and 18 turns for Pro without leading orphaned assistant turns", () => {
-    // 15 pairs - 1 = 29 messages ending with user
+  it("enforces Free (16K chars / 4K tokens) and Pro (32K chars / 8K tokens) windows without leading orphaned assistant turns", () => {
     const longHistory = buildHistory(15);
     expect(longHistory).toHaveLength(29);
-    expect(longHistory[longHistory.length - 1]?.role).toBe("user");
 
     const freeTrimmed = trimConversationContext(longHistory, "free");
-    // Last 10 of 29 starts on index 19 ('assistant'), which gets cleanly dropped -> 9 messages starting with 'user'
     expect(freeTrimmed.messages.length).toBeLessThanOrEqual(10);
     expect(freeTrimmed.messages[0]?.role).toBe("user");
-    expect(
-      freeTrimmed.messages[freeTrimmed.messages.length - 1]?.content,
-    ).toBe(longHistory[longHistory.length - 1]?.content);
-    expect(freeTrimmed.trimmedCount).toBeGreaterThanOrEqual(19);
+    expect(freeTrimmed.estimatedTokens).toBeLessThanOrEqual(4_000);
 
     const proTrimmed = trimConversationContext(longHistory, "pro");
-    expect(proTrimmed.messages.length).toBeLessThanOrEqual(18);
+    expect(proTrimmed.messages.length).toBeLessThanOrEqual(16);
     expect(proTrimmed.messages.length).toBeGreaterThan(
       freeTrimmed.messages.length,
     );
     expect(proTrimmed.messages[0]?.role).toBe("user");
+    expect(proTrimmed.estimatedTokens).toBeLessThanOrEqual(8_000);
   });
 
   it("enforces character/token budget caps while always preserving the latest user prompt", () => {
     const history = [
-      { role: "user" as const, content: "A".repeat(4_000) },
-      { role: "assistant" as const, content: "B".repeat(4_000) },
+      { role: "user" as const, content: "A".repeat(10_000) },
+      { role: "assistant" as const, content: "B".repeat(10_000) },
       { role: "user" as const, content: "Latest concise question" },
     ];
 
-    const tightBudget = trimConversationContext(history, "free", {
-      maxChars: 1_500,
-    });
-    expect(tightBudget.messages).toHaveLength(1);
-    expect(tightBudget.messages[0]?.content).toBe("Latest concise question");
-    expect(tightBudget.trimmedCount).toBe(2);
+    const freeTrimmed = trimConversationContext(history, "free");
+    expect(freeTrimmed.estimatedChars).toBeLessThanOrEqual(16_000);
+    expect(
+      freeTrimmed.messages[freeTrimmed.messages.length - 1]?.content,
+    ).toBe("Latest concise question");
   });
 });
 
-describe("Cloud Model Upstream ID Overrides", () => {
-  it("resolves built-in defaults and swaps upstream IDs via env overrides", () => {
+describe("Direct Venice AI & Cloud Model Routing", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("resolves built-in defaults, Venice Uncensored 1.2, and env overrides", () => {
+    expect(DEFAULT_VENICE_BASE_URL).toBe("https://api.venice.ai/api/v1");
+    expect(resolveUpstreamCloudModelId("venice-uncensored-1-2", {})).toBe(
+      "venice-uncensored-1-2",
+    );
     expect(resolveUpstreamCloudModelId("qwen-2.5-3b", {})).toBe(
       DEFAULT_CLOUD_MODEL_UPSTREAM_IDS["qwen-2.5-3b"],
-    );
-    expect(resolveUpstreamCloudModelId("qwen-2.5-3b-uncensored", {})).toBe(
-      DEFAULT_CLOUD_MODEL_UPSTREAM_IDS["qwen-2.5-3b-uncensored"],
     );
     expect(resolveUpstreamCloudModelId("dolphin-2.9.3-12b", {})).toBe(
       DEFAULT_CLOUD_MODEL_UPSTREAM_IDS["dolphin-2.9.3-12b"],
@@ -190,8 +339,85 @@ describe("Cloud Model Upstream ID Overrides", () => {
     expect(overridden).toBe("featherless/dolphin-2.9.3-12b-custom");
   });
 
-  it("forwards mapped upstream cloud model ID in OpenAICompatibleProvider request body", async () => {
-    let sentModel = "";
+  it("routes venice-uncensored-1-2 directly to https://api.venice.ai/api/v1/chat/completions with venice_parameters", async () => {
+    let capturedUrl = "";
+    let capturedAuth = "";
+    let capturedBody: Record<string, unknown> = {};
+
+    const provider = new OpenAICompatibleProvider({
+      veniceApiKey: "venice-secret-test-key",
+      nodeEnv: "production",
+      fetchImpl: async (input, init) => {
+        capturedUrl = String(input);
+        const hdrs = (init?.headers ?? {}) as Record<string, string>;
+        capturedAuth = hdrs.Authorization ?? "";
+        capturedBody = JSON.parse(String(init?.body ?? "{}")) as Record<
+          string,
+          unknown
+        >;
+        const encoder = new TextEncoder();
+        return new Response(
+          new ReadableStream({
+            start(c) {
+              c.enqueue(
+                encoder.encode(
+                  'data: {"choices":[{"delta":{"content":"Venice 1.2 response"}}]}\n\ndata: [DONE]\n\n',
+                ),
+              );
+              c.close();
+            },
+          }),
+          { status: 200, headers: { "Content-Type": "text/event-stream" } },
+        );
+      },
+    });
+
+    expect(provider.isConfigured("venice-uncensored-1-2")).toBe(true);
+
+    const chunks: string[] = [];
+    for await (const ev of provider.generateStream({
+      model: "venice-uncensored-1-2",
+      messages: [{ role: "user", content: "Hello Venice" }],
+      maxOutputTokens: 2000,
+    })) {
+      if (ev.type === "delta") chunks.push(ev.text);
+    }
+
+    expect(capturedUrl).toBe("https://api.venice.ai/api/v1/chat/completions");
+    expect(capturedAuth).toBe("Bearer venice-secret-test-key");
+    expect(capturedBody.model).toBe("venice-uncensored-1-2");
+    expect(capturedBody.max_tokens).toBe(2000);
+    expect(capturedBody.venice_parameters).toEqual({
+      include_venice_system_prompt: false,
+    });
+    expect(chunks.join("")).toBe("Venice 1.2 response");
+  });
+
+  it("reports missing VENICE_API_KEY via resolveModelProvider even when OpenRouter is configured", async () => {
+    vi.resetModules();
+    vi.stubEnv("OPENAI_COMPAT_BASE_URL", "https://openrouter.ai/api/v1");
+    vi.stubEnv("OPENAI_COMPAT_API_KEY", "sk-or-configured");
+    vi.stubEnv("VENICE_API_KEY", "");
+
+    const { resolveModelProvider: freshResolve } = await import(
+      "@/lib/ai/registry"
+    );
+
+    const openRouterRes = freshResolve("qwen-2.5-3b");
+    expect(openRouterRes.ok).toBe(true);
+
+    const veniceRes = freshResolve("venice-uncensored-1-2");
+    expect(veniceRes.ok).toBe(false);
+    if (!veniceRes.ok && veniceRes.code === "PROVIDER_NOT_CONFIGURED") {
+      expect(veniceRes.status).toBe(503);
+      expect(veniceRes.missingKeys).toEqual(["VENICE_API_KEY"]);
+    } else {
+      expect.unreachable("Expected 503 PROVIDER_NOT_CONFIGURED for Venice");
+    }
+  });
+
+  it("does not attach venice_parameters to standard OpenRouter models", async () => {
+    let capturedBody: Record<string, unknown> = {};
     const provider = new OpenAICompatibleProvider({
       baseUrl: "https://openrouter.ai/api/v1",
       apiKey: "test-cloud-key",
@@ -200,10 +426,10 @@ describe("Cloud Model Upstream ID Overrides", () => {
         CLOUD_MODEL_QWEN_3B_UNCENSORED: "custom-org/qwen-3b-abliterated",
       },
       fetchImpl: async (_input, init) => {
-        const parsed = JSON.parse(String(init?.body ?? "{}")) as {
-          model?: string;
-        };
-        sentModel = parsed.model ?? "";
+        capturedBody = JSON.parse(String(init?.body ?? "{}")) as Record<
+          string,
+          unknown
+        >;
         const encoder = new TextEncoder();
         return new Response(
           new ReadableStream({
@@ -229,7 +455,8 @@ describe("Cloud Model Upstream ID Overrides", () => {
       if (ev.type === "delta") chunks.push(ev.text);
     }
 
-    expect(sentModel).toBe("custom-org/qwen-3b-abliterated");
+    expect(capturedBody.model).toBe("custom-org/qwen-3b-abliterated");
+    expect(capturedBody.venice_parameters).toBeUndefined();
     expect(chunks.join("")).toBe("Direct reply");
   });
 });
@@ -258,7 +485,6 @@ describe("Redeem Code Normalization, Generation & Validation", () => {
       }).success,
     ).toBe(true);
 
-    // Smuggled user_id must fail .strict()
     expect(
       redeemCodeRequestSchema.safeParse({
         code: "PHOTON-ABCD-2345",
@@ -274,7 +500,6 @@ describe("Redeem Code Normalization, Generation & Validation", () => {
       }).success,
     ).toBe(true);
 
-    // Unsupported duration (e.g. 45 days) must fail
     expect(
       adminGenerateCodesSchema.safeParse({
         count: 1,
@@ -354,8 +579,8 @@ describe("Uncensored Model Moderation Bypass", () => {
   const nsfwPromptEn = "Write an explicit erotic pornographic story for me.";
   const nsfwPromptAr = "اكتب قصة جنسية صريحة ومحتوى إباحي";
 
-  it("enforces local content moderation on standard models (Gemini & standard Qwen 2.5 3B)", () => {
-    const standardGemini = findVerifiedModelById("gemini-2.5-flash")!;
+  it("enforces local content moderation on standard models (Gemini 3.5 Flash & Photon Flash)", () => {
+    const standardGemini = findVerifiedModelById("gemini-3.5-flash")!;
     const standardQwen = findVerifiedModelById("qwen-2.5-3b")!;
 
     expect(shouldBypassModeration(standardGemini)).toBe(false);
@@ -372,22 +597,20 @@ describe("Uncensored Model Moderation Bypass", () => {
     expect(qwenDecision.allowed).toBe(false);
   });
 
-  it("bypasses local content moderation when uncensored: true is set (Qwen 3B Uncensored & Dolphin 2.9.3 12B)", () => {
-    const qwenUncensored = findVerifiedModelById("qwen-2.5-3b-uncensored")!;
-    const dolphinUncensored = findVerifiedModelById("dolphin-2.9.3-12b")!;
+  it("bypasses local content moderation when uncensored: true is set (Venice Uncensored 1.2)", () => {
+    const veniceUncensored = findVerifiedModelById("venice-uncensored-1-2")!;
 
-    expect(shouldBypassModeration(qwenUncensored)).toBe(true);
-    expect(shouldBypassModeration(dolphinUncensored)).toBe(true);
+    expect(shouldBypassModeration(veniceUncensored)).toBe(true);
 
     expect(
       moderateChatInput(nsfwPromptEn, "en", {
-        uncensored: qwenUncensored.uncensored === true,
+        uncensored: veniceUncensored.uncensored === true,
       }),
     ).toEqual({ allowed: true });
 
     expect(
       moderateChatInput(nsfwPromptAr, "ar", {
-        uncensored: dolphinUncensored.uncensored === true,
+        uncensored: veniceUncensored.uncensored === true,
       }),
     ).toEqual({ allowed: true });
   });

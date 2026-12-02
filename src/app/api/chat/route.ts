@@ -180,7 +180,7 @@ export async function POST(request: NextRequest) {
     }
   }
 
-  // 5c. Enforce subscription plan check, 7-hour trial guard, & Pro model tier gating.
+  // 5c. Enforce subscription plan check, Fast-only 7-hour trial guard, input/image caps, & Pro model tier gating.
   const planResolution = await loadUserEffectivePlan(supabase, user.id);
   const effectivePlan = planResolution.plan;
   const isPaidPro = effectivePlan !== "free";
@@ -188,20 +188,36 @@ export async function POST(request: NextRequest) {
   const requiresProAccess =
     proModelBucket || !checkModelAccessForPlan("free", verifiedModel).allowed;
 
+  const latestImageAttachmentCount = (latestUserMessage.attachments ?? []).filter(
+    (att) => {
+      const sniffed = latestValidatedInline.get(att.id);
+      if (sniffed) {
+        return sniffed.validated.kind === "image";
+      }
+      return (
+        att.kind === "image" ||
+        att.mimeType.trim().toLowerCase().startsWith("image/")
+      );
+    },
+  ).length;
+
   const guardResult = await verifyUserAccess({
     req: request,
     user,
     isPaidPro,
     isProModel: requiresProAccess,
+    modelLabel: verifiedModel.label,
     lastMessageText: latestUserMessage.content,
+    imageAttachmentCount: latestImageAttachmentCount,
+    locale,
   });
 
   if (!guardResult.allowed) {
     return NextResponse.json(
       {
-        error: guardResult.status === 403 ? "PRO_REQUIRED" : "VALIDATION_ERROR",
+        error: guardResult.code,
         message: guardResult.error,
-        ...(requiresProAccess ? { requiredPlan: "pro" } : {}),
+        ...(guardResult.code === "PRO_REQUIRED" ? { requiredPlan: "pro" } : {}),
         currentPlan: effectivePlan,
         modelId: verifiedModel.id,
         upgradeUrl: "/pricing",
@@ -210,8 +226,8 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  // 5d. Enforce atomic daily Fair-Use quota (429 QUOTA_EXCEEDED) for Pro & Free tiers.
-  //     (Trial users are atomically capped at 15 messages / 7h by trialGuard.)
+  // 5d. Enforce atomic daily & rolling 30-day Fair-Use quota (429 QUOTA_EXCEEDED) for Pro & Free tiers.
+  //     (Trial users are atomically capped at 15 Fast-only messages / 7h by trialGuard.)
   if (guardResult.tier !== "trial") {
     const quotaDecision = await consumeUserDailyQuota({
       supabase,
@@ -230,11 +246,20 @@ export async function POST(request: NextRequest) {
             limit: quotaDecision.limit,
             resetAt: quotaDecision.reset_at,
             locale,
+            capPeriod: quotaDecision.cap_period,
+            cycleLimit: quotaDecision.cycle_limit,
           }),
           plan: effectivePlan,
           bucket: proModelBucket ? "pro" : "fast",
+          capPeriod: quotaDecision.cap_period ?? "daily",
           used: quotaDecision.used,
           limit: quotaDecision.limit,
+          ...(quotaDecision.cycle_used !== undefined
+            ? { cycleUsed: quotaDecision.cycle_used }
+            : {}),
+          ...(quotaDecision.cycle_limit !== undefined
+            ? { cycleLimit: quotaDecision.cycle_limit }
+            : {}),
           remaining: 0,
           resetAt: quotaDecision.reset_at,
           upgradeUrl: "/pricing",
@@ -422,14 +447,19 @@ export async function POST(request: NextRequest) {
     persistedUserMessageId = insertedUserMsg.id;
   }
 
-  // 7b. Trim raw history window according to plan BEFORE rehydrating heavy storage payloads
+  // 7b. Trim raw history window according to tier token/char ceiling BEFORE rehydrating heavy storage payloads
   //     (saves unnecessary Storage downloads on pruned older turns AND cuts upstream API token costs).
-  const effectiveContextPlan =
-    guardResult.tier === "trial" ? "pro" : effectivePlan;
+  const contextTrimPlan = guardResult.tier === "pro" ? "pro" : "free";
+  const contextTrimOpts = {
+    maxMessages: guardResult.contextWindow,
+    maxChars: guardResult.maxContextChars,
+    maxEstimatedTokens: guardResult.maxContextTokens,
+  };
   const preTrimmedRawMessages = trimConversationContext(
     rawMessages,
-    effectiveContextPlan,
-  ).messages.slice(-guardResult.contextWindow);
+    contextTrimPlan,
+    contextTrimOpts,
+  ).messages;
 
   // Re-hydrate any stored attachments (`storagePath` without inline `dataBase64`/`textContent`)
   // across kept conversation turns so multi-turn follow-ups and `Regenerate` retain full context.
@@ -510,8 +540,9 @@ export async function POST(request: NextRequest) {
   // Enforce final character/token budget after attachment text hydration as well.
   const trimmedForProvider = trimConversationContext(
     hydratedMessagesForProvider,
-    effectiveContextPlan,
-  ).messages.slice(-guardResult.contextWindow);
+    contextTrimPlan,
+    contextTrimOpts,
+  ).messages;
 
   // Resolve system instruction (prefer explicit request value, fallback to DB user_preferences).
   let effectiveSystemInstruction = clientSystemInstruction;

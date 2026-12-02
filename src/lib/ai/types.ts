@@ -88,8 +88,8 @@ export interface GenerateStreamOptions {
 
 export interface AIProvider {
   readonly id: AIProviderId;
-  isConfigured(): boolean;
-  getMissingEnvKeys(): readonly string[];
+  isConfigured(modelId?: string): boolean;
+  getMissingEnvKeys(modelId?: string): readonly string[];
   generateStream(options: GenerateStreamOptions): AsyncIterable<StreamEvent>;
 }
 

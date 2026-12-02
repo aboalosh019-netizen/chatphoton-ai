@@ -107,8 +107,8 @@ export const LEGAL_COPY: Record<
           id: "fair-use-quotas",
           heading: "3. Plans & Fair-Use Daily Quotas",
           paragraphs: [
-            "Free accounts include 10 fast-model messages per UTC day with a 10-message rolling context window. ChatPhoton Pro accounts include a Fair-Use allowance of 120 fast-model messages plus 35 Pro-model messages per UTC day, access to Pro-tier models (including Dolphin 2.9.3 12B Uncensored and Gemini Pro), and an expanded 18-message context window.",
-            "Daily counters reset automatically at 00:00 UTC. Automated scraping, account sharing, or bypassing rate limits and quota guards is prohibited.",
+            "Free accounts include 10 Fast-model messages per UTC day (up to 200 Fast messages per rolling 30-day cycle, 0 Pro messages, 1,000-character input cap, and a 4,000-token context window). Eligible new accounts receive a one-time 7-hour Free Trial of 15 Fast-model messages (2,000-character input cap; Pro models remain strictly locked). ChatPhoton Pro accounts include strictly separate Fair-Use buckets of 100 Fast-model messages plus 100 Pro-model messages per UTC day (up to 2,000 Fast + 1,500 Pro messages per rolling 30-day cycle), access to all Pro-tier models (including Venice Uncensored 1.2 with Vision and Gemini 3.6 Flash), a 4,000-character input cap, an 8,000-token context window, and up to 2 image attachments per message.",
+            "Daily counters reset automatically at 00:00 UTC, and 3-month passes grant 3 separate renewing 30-day cycles (90 days), not a lump-sum balance. Automated scraping, account sharing, disposable-email trial farming, or bypassing rate limits and quota guards is prohibited.",
           ],
         },
         {
@@ -216,8 +216,8 @@ export const LEGAL_COPY: Record<
           id: "fair-use-quotas",
           heading: "3. الباقات وحصص الاستخدام العادل اليومية",
           paragraphs: [
-            "تمنح الباقة المجانية 10 رسائل يومياً للنماذج السريعة مع نافذة سياق لآخر 10 رسائل. وتمنح باقة ChatPhoton Pro حصة استخدام عادل قدرها 120 رسالة للنماذج السريعة + 35 رسالة لنماذج Pro يومياً، مع فتح جميع نماذج Pro (بما فيها Dolphin 12B و Gemini Pro) ونافذة سياق موسّعة لآخر 18 رسالة.",
-            "تتجدد الحصص اليومية تلقائياً عند الساعة 00:00 بتوقيت UTC. ويُمنع الأتمتة المفرطة أو مشاركة الحسابات أو محاولة التحايل على حدود الطلبات.",
+            "تمنح الباقة المجانية 10 رسائل يومياً للنماذج السريعة (حتى 200 رسالة سريعة لكل دورة متجددة مدتها 30 يوماً، و0 لرسائل Pro، بحد 1,000 حرف للرسالة ونافذة سياق 4,000 توكن). وتحصل الحسابات الجديدة المؤهلة على تجربة مجانية لمرة واحدة لمدة 7 ساعات تشمل 15 رسالة على النماذج السريعة فقط (تظل جميع نماذج Pro مقفلة). وتمنح باقة ChatPhoton Pro حصتين منفصلتين تماماً بواقع 100 رسالة للنماذج السريعة + 100 رسالة لنماذج Pro يومياً (وبسقف متجدد لآخر 30 يوماً قدره 2,000 Fast + 1,500 Pro)، مع فتح جميع نماذج Pro بما فيها Venice Uncensored 1.2 (يدعم الصور) و Gemini 3.6 Flash، وحد 4,000 حرف للرسالة وسياق 8,000 توكن وحتى صورتين لكل رسالة.",
+            "تتجدد الحصص اليومية تلقائياً عند الساعة 00:00 بتوقيت UTC، وتمنح باقة الـ 3 أشهر 3 دورات شهرية متجددة ومنفصلة (90 يوماً) وليست رصيداً مجمّعاً. ويُمنع الأتمتة المفرطة أو مشاركة الحسابات أو التحايل على ضوابط التجربة والحصص.",
           ],
         },
         {

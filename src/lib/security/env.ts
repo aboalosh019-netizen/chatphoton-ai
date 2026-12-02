@@ -20,6 +20,7 @@ const optional = <T extends z.ZodType>(schema: T) =>
   z.preprocess(emptyToUndefined, schema.optional());
 
 export const DEFAULT_APP_URL = "http://localhost:3000";
+export const DEFAULT_VENICE_BASE_URL = "https://api.venice.ai/api/v1";
 
 const publicSchema = z.object({
   NEXT_PUBLIC_SUPABASE_URL: optional(httpUrl),
@@ -35,6 +36,8 @@ const serverSchema = z.object({
   GEMINI_API_KEY: optional(nonEmpty),
   OPENAI_COMPAT_BASE_URL: optional(httpUrl),
   OPENAI_COMPAT_API_KEY: optional(nonEmpty),
+  VENICE_BASE_URL: optional(httpUrl),
+  VENICE_API_KEY: optional(nonEmpty),
   UNLEASHED_BASE_URL: optional(httpUrl),
   UNLEASHED_API_KEY: optional(nonEmpty),
   CLOUD_MODEL_QWEN_3B: optional(nonEmpty),
@@ -87,6 +90,8 @@ function readRawEnv(): RawEnv {
     GEMINI_API_KEY: process.env.GEMINI_API_KEY,
     OPENAI_COMPAT_BASE_URL: process.env.OPENAI_COMPAT_BASE_URL,
     OPENAI_COMPAT_API_KEY: process.env.OPENAI_COMPAT_API_KEY,
+    VENICE_BASE_URL: process.env.VENICE_BASE_URL,
+    VENICE_API_KEY: process.env.VENICE_API_KEY,
     UNLEASHED_BASE_URL: process.env.UNLEASHED_BASE_URL,
     UNLEASHED_API_KEY: process.env.UNLEASHED_API_KEY,
     CLOUD_MODEL_QWEN_3B: process.env.CLOUD_MODEL_QWEN_3B,
@@ -149,6 +154,7 @@ const SERVICE_KEYS = {
   ],
   gemini: ["GEMINI_API_KEY"],
   openaiCompat: ["OPENAI_COMPAT_BASE_URL"],
+  venice: ["VENICE_API_KEY"],
   unleashed: ["UNLEASHED_API_KEY"],
 } as const satisfies Record<string, readonly EnvKey[]>;
 
@@ -164,5 +170,6 @@ export const isConfigured = {
   supabaseAdmin: (): boolean => getMissingEnvKeys("supabaseAdmin").length === 0,
   gemini: (): boolean => getMissingEnvKeys("gemini").length === 0,
   openaiCompat: (): boolean => getMissingEnvKeys("openaiCompat").length === 0,
+  venice: (): boolean => getMissingEnvKeys("venice").length === 0,
   unleashed: (): boolean => getMissingEnvKeys("unleashed").length === 0,
 } as const satisfies Record<ConfigurableService, () => boolean>;

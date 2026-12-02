@@ -72,7 +72,14 @@ export function ModelSelector({
   const { accountUsage } = useNexaWorkspace();
   const userIsPro = accountUsage.plan === "pro";
   const canUseProModels = hasProModelAccess(accountUsage);
-  const trialActive = !userIsPro && canUseProModels;
+  const trial = accountUsage.trial;
+  const trialActive =
+    !userIsPro &&
+    Boolean(
+      trial &&
+        (trial.status === "eligible" ||
+          (trial.status === "active" && trial.messagesRemaining > 0)),
+    );
 
   const active: AIModelConfig = getModelById(value);
 
@@ -133,8 +140,8 @@ export function ModelSelector({
               ? t.billing.planPro
               : trialActive
                 ? locale === "ar"
-                  ? "تجربة Pro"
-                  : "Pro Trial"
+                  ? "تجربة سريعة"
+                  : "Fast Trial"
                 : t.billing.planFree}
           </span>
         </DropdownMenuLabel>

@@ -37,6 +37,7 @@ import {
   deriveConversationTitle,
   groupConversations,
   MAX_ATTACHMENTS_PER_MESSAGE,
+  MAX_IMAGE_ATTACHMENTS_PER_MESSAGE,
   validateAttachmentFile,
 } from "@/lib/chat/conversation-utils";
 import { parseChatSseStream } from "@/lib/chat/sse";
@@ -677,6 +678,20 @@ export function NexaWorkspaceProvider({
             continue;
           }
 
+          if (validation.kind === "image") {
+            const existingImages = next.filter(
+              (item) => item.kind === "image",
+            ).length;
+            if (existingImages >= MAX_IMAGE_ATTACHMENTS_PER_MESSAGE) {
+              toast.warning(
+                locale === "ar"
+                  ? `يمكنك إرفاق صورتين (${MAX_IMAGE_ATTACHMENTS_PER_MESSAGE}) كحد أقصى في كل رسالة.`
+                  : `You can attach up to ${MAX_IMAGE_ATTACHMENTS_PER_MESSAGE} images per message.`,
+              );
+              continue;
+            }
+          }
+
           const itemId = createClientId();
           let previewUrl: string | undefined;
           if (validation.kind === "image" && typeof URL !== "undefined") {
@@ -719,6 +734,7 @@ export function NexaWorkspaceProvider({
       }
     },
     [
+      locale,
       t.composer.blockedFileToast,
       t.composer.emptyFileToast,
       t.composer.fileTooLargeToast,

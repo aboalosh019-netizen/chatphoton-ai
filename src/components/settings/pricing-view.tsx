@@ -119,8 +119,8 @@ export function PricingView() {
                     <Clock className="mt-0.5 size-3.5 shrink-0" />
                     <span>
                       {locale === "ar"
-                        ? "تشمل تجربة Pro مجانية لمدة 7 ساعات (15 رسالة) للحسابات الجديدة"
-                        : "Includes a 7-hour Free Pro Trial (15 messages) for new accounts"}
+                        ? "تشمل تجربة مجانية لمرة واحدة لمدة 7 ساعات (15 رسالة على النماذج السريعة فقط · حتى 2,000 حرف)"
+                        : "Includes a one-time 7-hour Free Trial (15 Fast-model messages only · up to 2,000 chars)"}
                     </span>
                   </li>
                   {t.billing.freeFeatures.map((feat) => (
@@ -184,8 +184,8 @@ export function PricingView() {
                     <Sparkles className="size-3 shrink-0" />
                     <span>
                       {locale === "ar"
-                        ? "عرض 3 أشهر: 25,000 د.ع / $19.99 (3 دورات شهرية · 90 يوماً)"
-                        : "3-Month Pass: $19.99 / 25,000 IQD (3 monthly cycles · 90 days)"}
+                        ? "عرض 3 أشهر: 25,000 د.ع / $19.99 (3 دورات شهرية متجددة · 90 يوماً)"
+                        : "3-Month Pass: 25,000 IQD / $19.99 (3 renewing monthly cycles · 90 days)"}
                     </span>
                   </div>
                   <p className="text-muted-foreground mt-2 text-xs leading-relaxed">

@@ -6,6 +6,7 @@ import type {
 
 export const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024; // 10 MB per file
 export const MAX_ATTACHMENTS_PER_MESSAGE = 5;
+export const MAX_IMAGE_ATTACHMENTS_PER_MESSAGE = 2;
 
 const IMAGE_MIME_TYPES = new Set([
   "image/png",

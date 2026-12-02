@@ -9,14 +9,17 @@ export function TermsModal() {
   const [checked, setChecked] = useState(false);
 
   useEffect(() => {
-    try {
-      const saved = window.localStorage.getItem(TERMS_STORAGE_KEY);
-      if (saved !== "true") {
+    const timer = window.setTimeout(() => {
+      try {
+        const saved = window.localStorage.getItem(TERMS_STORAGE_KEY);
+        if (saved !== "true") {
+          setAccepted(false);
+        }
+      } catch {
         setAccepted(false);
       }
-    } catch {
-      setAccepted(false);
-    }
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, []);
 
   const handleAccept = () => {

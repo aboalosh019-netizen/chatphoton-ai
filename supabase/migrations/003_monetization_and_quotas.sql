@@ -136,6 +136,9 @@ create policy "redeem_redemptions_select_own"
 -- ----------------------------------------------------------------------------
 -- 4. Atomic RPC: `public.consume_daily_quota`
 -- ----------------------------------------------------------------------------
+-- Authoritative Fair-Use Quotas (strictly separate Fast & Pro buckets):
+--   - Free tier: 10 Fast msgs/day, 200 Fast msgs/rolling 30-day cycle, 0 Pro msgs
+--   - Pro tier:  100 Fast + 100 Pro msgs/day, 2,000 Fast + 1,500 Pro msgs/rolling 30-day cycle
 
 create or replace function public.consume_daily_quota(
   p_user_id uuid,
@@ -155,14 +158,17 @@ declare
   );
   v_now timestamptz := now();
   v_today date := (v_now at time zone 'utc')::date;
+  v_cycle_start date := (v_today - 29);
   v_reset_at timestamptz := ((v_today + 1)::timestamp at time zone 'utc');
   v_profile_plan text := 'free';
   v_profile_expires timestamptz := null;
   v_effective_pro boolean := false;
-  v_authoritative_cap integer;
+  v_authoritative_daily_cap integer;
+  v_authoritative_cycle_cap integer;
   v_effective_limit integer;
   v_new_used integer;
   v_current_used integer := 0;
+  v_cycle_used integer := 0;
 begin
   if p_user_id is null then
     raise exception 'INVALID_USER_ID';
@@ -191,41 +197,84 @@ begin
        and plan = 'pro';
   end if;
 
+  -- Strictly separate Fast vs Pro authoritative daily and rolling 30-day cycle caps
+  if v_effective_pro then
+    v_authoritative_daily_cap := case when p_is_pro_model then 100 else 100 end;
+    v_authoritative_cycle_cap := case when p_is_pro_model then 1500 else 2000 end;
+  else
+    v_authoritative_daily_cap := case when p_is_pro_model then 0 else 10 end;
+    v_authoritative_cycle_cap := case when p_is_pro_model then 0 else 200 end;
+  end if;
+
   -- Clamp non-service-role callers to authoritative plan ceilings so clients
   -- can never pass an inflated `p_limit` directly via PostgREST.
   if v_caller_role = 'service_role' then
-    v_effective_limit := greatest(0, coalesce(p_limit, 0));
+    v_effective_limit := greatest(0, coalesce(p_limit, v_authoritative_daily_cap));
   else
-    if v_effective_pro then
-      v_authoritative_cap := case when p_is_pro_model then 40 else 120 end;
-    else
-      v_authoritative_cap := case when p_is_pro_model then 0 else 10 end;
-    end if;
-    v_effective_limit := least(greatest(0, coalesce(p_limit, 0)), v_authoritative_cap);
+    v_effective_limit := least(greatest(0, coalesce(p_limit, 0)), v_authoritative_daily_cap);
   end if;
 
   insert into public.daily_usage (user_id, usage_date, messages_used, pro_model_messages_used, updated_at)
   values (p_user_id, v_today, 0, 0, v_now)
   on conflict (user_id, usage_date) do nothing;
 
-  if v_effective_limit <= 0 then
-    if p_is_pro_model then
-      select d.pro_model_messages_used
-        into v_current_used
-        from public.daily_usage d
-       where d.user_id = p_user_id and d.usage_date = v_today;
-    else
-      select d.messages_used
-        into v_current_used
-        from public.daily_usage d
-       where d.user_id = p_user_id and d.usage_date = v_today;
-    end if;
+  -- Lock today's usage row for this user to serialize concurrent daily + 30-day cycle checks
+  if p_is_pro_model then
+    select d.pro_model_messages_used
+      into v_current_used
+      from public.daily_usage d
+     where d.user_id = p_user_id and d.usage_date = v_today
+       for update;
 
+    select coalesce(sum(d.pro_model_messages_used), 0)::integer
+      into v_cycle_used
+      from public.daily_usage d
+     where d.user_id = p_user_id
+       and d.usage_date >= v_cycle_start
+       and d.usage_date <= v_today;
+  else
+    select d.messages_used
+      into v_current_used
+      from public.daily_usage d
+     where d.user_id = p_user_id and d.usage_date = v_today
+       for update;
+
+    select coalesce(sum(d.messages_used), 0)::integer
+      into v_cycle_used
+      from public.daily_usage d
+     where d.user_id = p_user_id
+       and d.usage_date >= v_cycle_start
+       and d.usage_date <= v_today;
+  end if;
+
+  v_current_used := coalesce(v_current_used, 0);
+  v_cycle_used := coalesce(v_cycle_used, 0);
+
+  -- 1) Daily bucket cap check
+  if v_effective_limit <= 0 or v_current_used >= v_effective_limit then
     return jsonb_build_object(
       'allowed', false,
-      'used', coalesce(v_current_used, 0),
+      'used', v_current_used,
       'remaining', 0,
       'limit', v_effective_limit,
+      'cap_period', 'daily',
+      'cycle_used', v_cycle_used,
+      'cycle_limit', v_authoritative_cycle_cap,
+      'usage_date', v_today::text,
+      'reset_at', v_reset_at
+    );
+  end if;
+
+  -- 2) Rolling 30-day cycle bucket cap check
+  if v_authoritative_cycle_cap <= 0 or v_cycle_used >= v_authoritative_cycle_cap then
+    return jsonb_build_object(
+      'allowed', false,
+      'used', v_current_used,
+      'remaining', 0,
+      'limit', v_effective_limit,
+      'cap_period', 'cycle_30d',
+      'cycle_used', v_cycle_used,
+      'cycle_limit', v_authoritative_cycle_cap,
       'usage_date', v_today::text,
       'reset_at', v_reset_at
     );
@@ -253,30 +302,27 @@ begin
     return jsonb_build_object(
       'allowed', true,
       'used', v_new_used,
-      'remaining', greatest(0, v_effective_limit - v_new_used),
+      'remaining', least(
+        greatest(0, v_effective_limit - v_new_used),
+        greatest(0, v_authoritative_cycle_cap - (v_cycle_used + 1))
+      ),
       'limit', v_effective_limit,
+      'cap_period', 'daily',
+      'cycle_used', v_cycle_used + 1,
+      'cycle_limit', v_authoritative_cycle_cap,
       'usage_date', v_today::text,
       'reset_at', v_reset_at
     );
   end if;
 
-  if p_is_pro_model then
-    select d.pro_model_messages_used
-      into v_current_used
-      from public.daily_usage d
-     where d.user_id = p_user_id and d.usage_date = v_today;
-  else
-    select d.messages_used
-      into v_current_used
-      from public.daily_usage d
-     where d.user_id = p_user_id and d.usage_date = v_today;
-  end if;
-
   return jsonb_build_object(
     'allowed', false,
-    'used', coalesce(v_current_used, v_effective_limit),
+    'used', v_current_used,
     'remaining', 0,
     'limit', v_effective_limit,
+    'cap_period', 'daily',
+    'cycle_used', v_cycle_used,
+    'cycle_limit', v_authoritative_cycle_cap,
     'usage_date', v_today::text,
     'reset_at', v_reset_at
   );

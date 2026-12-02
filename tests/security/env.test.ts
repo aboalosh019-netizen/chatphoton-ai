@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   DEFAULT_APP_URL,
+  DEFAULT_VENICE_BASE_URL,
   EnvValidationError,
   parseEnv,
 } from "@/lib/security/env";
@@ -12,6 +13,8 @@ const ENV_KEYS = [
   "NEXT_PUBLIC_APP_URL",
   "SUPABASE_SERVICE_ROLE_KEY",
   "GEMINI_API_KEY",
+  "VENICE_API_KEY",
+  "VENICE_BASE_URL",
 ] as const;
 
 /** Fresh module instance so the lazy cache does not leak between tests. */
@@ -25,6 +28,9 @@ describe("parseEnv", () => {
     const env = parseEnv({});
     expect(env.NEXT_PUBLIC_SUPABASE_URL).toBeUndefined();
     expect(env.GEMINI_API_KEY).toBeUndefined();
+    expect(env.VENICE_API_KEY).toBeUndefined();
+    expect(env.VENICE_BASE_URL).toBeUndefined();
+    expect(DEFAULT_VENICE_BASE_URL).toBe("https://api.venice.ai/api/v1");
     expect(env.NEXT_PUBLIC_APP_URL).toBe(DEFAULT_APP_URL);
   });
 
@@ -36,6 +42,9 @@ describe("parseEnv", () => {
     });
     expect(env.NEXT_PUBLIC_SUPABASE_URL).toBeUndefined();
     expect(env.GEMINI_API_KEY).toBeUndefined();
+    expect(env.VENICE_API_KEY).toBeUndefined();
+    expect(env.VENICE_BASE_URL).toBeUndefined();
+    expect(DEFAULT_VENICE_BASE_URL).toBe("https://api.venice.ai/api/v1");
     expect(env.NEXT_PUBLIC_APP_URL).toBe(DEFAULT_APP_URL);
   });
 

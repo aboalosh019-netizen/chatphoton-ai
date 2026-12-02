@@ -8,6 +8,7 @@ export const MAX_CHAT_MESSAGE_CHARS = 32_000;
 export const MAX_CHAT_HISTORY_MESSAGES = 60;
 export const MAX_CHAT_TOTAL_CHARS = 240_000;
 export const MAX_SYSTEM_INSTRUCTION_CHARS = 8_000;
+export const MAX_IMAGES_PER_CHAT_MESSAGE = 2;
 
 export const chatAttachmentPayloadSchema = z
   .object({
@@ -78,6 +79,20 @@ export const chatRequestSchema = z
       .refine((msgs) => msgs[msgs.length - 1]?.role === "user", {
         message: "The final message in a chat request must have role 'user'.",
       })
+      .refine(
+        (msgs) => {
+          const last = msgs[msgs.length - 1];
+          const imageCount = (last?.attachments ?? []).filter(
+            (att) =>
+              att.kind === "image" ||
+              att.mimeType.trim().toLowerCase().startsWith("image/"),
+          ).length;
+          return imageCount <= MAX_IMAGES_PER_CHAT_MESSAGE;
+        },
+        {
+          message: `You can attach up to ${MAX_IMAGES_PER_CHAT_MESSAGE} images per message.`,
+        },
+      )
       .refine(
         (msgs) =>
           msgs.reduce((sum, msg) => sum + msg.content.length, 0) <=

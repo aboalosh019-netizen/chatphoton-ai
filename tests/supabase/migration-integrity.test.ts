@@ -137,5 +137,13 @@ describe("supabase/migrations/003_monetization_and_quotas.sql", () => {
     ]) {
       expect(sql003).toContain(code);
     }
+
+    // Verify exact daily (100 Fast + 100 Pro; 10 Free) & rolling 30-day cycle caps (2000 Fast + 1500 Pro; 200 Free)
+    expect(sql003).toContain("case when p_is_pro_model then 100 else 100 end");
+    expect(sql003).toContain("case when p_is_pro_model then 1500 else 2000 end");
+    expect(sql003).toContain("case when p_is_pro_model then 0 else 10 end");
+    expect(sql003).toContain("case when p_is_pro_model then 0 else 200 end");
+    expect(sql003).toContain("v_today - 29");
+    expect(sql003).toContain("'cycle_30d'");
   });
 });
