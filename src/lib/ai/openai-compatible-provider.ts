@@ -27,7 +27,6 @@ const BLOCKED_HOSTNAMES = new Set([
 
 /**
  * Default upstream OpenAI-compatible cloud model identifiers (OpenRouter).
- * Operators can still override legacy keys via `.env.local`.
  */
 export const DEFAULT_CLOUD_MODEL_UPSTREAM_IDS = {
   "deepseek-v3": "nvidia/nemotron-3-ultra-550b-a55b:free",
@@ -39,7 +38,25 @@ export const DEFAULT_CLOUD_MODEL_UPSTREAM_IDS = {
   "dolphin-2.9.3-12b": "openrouter/free",
 } as const;
 
+export const DEFAULT_UNLEASHED_BASE_URL = "https://api.unleashedapi.com/v1";
+
+/**
+ * Dedicated upstream model identifiers routed to UnleashedAPI.
+ */
+export const UNLEASHED_MODEL_UPSTREAM_IDS = {
+  "deepseek-v4.1-flash-abliterated": "deepseek-v4.1-flash-abliterated",
+  "deepseek-v4.1-flash-fast": "deepseek-v4.1-flash-fast",
+  "minimax-m3.1-flash": "minimax-m3.1-flash",
+} as const;
+
 export type CloudCatalogModelId = keyof typeof DEFAULT_CLOUD_MODEL_UPSTREAM_IDS;
+export type UnleashedCatalogModelId = keyof typeof UNLEASHED_MODEL_UPSTREAM_IDS;
+
+export function isUnleashedCatalogModelId(
+  modelId: string,
+): modelId is UnleashedCatalogModelId {
+  return modelId in UNLEASHED_MODEL_UPSTREAM_IDS;
+}
 
 export function resolveUpstreamCloudModelId(
   modelId: string,
@@ -53,6 +70,9 @@ export function resolveUpstreamCloudModelId(
   >,
 ): string {
   const env = envOverrides ?? getServerEnv();
+  if (isUnleashedCatalogModelId(modelId)) {
+    return UNLEASHED_MODEL_UPSTREAM_IDS[modelId];
+  }
   if (modelId === "qwen-2.5-3b") {
     return (
       env.CLOUD_MODEL_QWEN_3B ?? DEFAULT_CLOUD_MODEL_UPSTREAM_IDS["qwen-2.5-3b"]
@@ -431,13 +451,13 @@ export class OpenAICompatibleProvider implements AIProvider {
       return this.customConfig.baseUrl.trim().length > 0;
     }
     const env = getServerEnv();
-    if (!env.OPENAI_COMPAT_BASE_URL) {
-      return false;
-    }
-    if (!isLoopbackUrlString(env.OPENAI_COMPAT_BASE_URL)) {
-      return Boolean(env.OPENAI_COMPAT_API_KEY);
-    }
-    return true;
+    const hasOpenAICompat = Boolean(
+      env.OPENAI_COMPAT_BASE_URL &&
+        (isLoopbackUrlString(env.OPENAI_COMPAT_BASE_URL) ||
+          env.OPENAI_COMPAT_API_KEY),
+    );
+    const hasUnleashed = Boolean(env.UNLEASHED_API_KEY);
+    return hasOpenAICompat || hasUnleashed;
   }
 
   getMissingEnvKeys(): readonly string[] {
@@ -458,7 +478,12 @@ export class OpenAICompatibleProvider implements AIProvider {
     options: GenerateStreamOptions,
   ): AsyncGenerator<StreamEvent, void, unknown> {
     const env = getServerEnv();
-    const rawBaseUrl = this.customConfig?.baseUrl ?? env.OPENAI_COMPAT_BASE_URL;
+    const useUnleashed =
+      !this.customConfig?.baseUrl && isUnleashedCatalogModelId(options.model);
+
+    const rawBaseUrl = useUnleashed
+      ? (env.UNLEASHED_BASE_URL ?? DEFAULT_UNLEASHED_BASE_URL)
+      : (this.customConfig?.baseUrl ?? env.OPENAI_COMPAT_BASE_URL);
 
     if (!rawBaseUrl) {
       yield {
@@ -490,8 +515,22 @@ export class OpenAICompatibleProvider implements AIProvider {
       return;
     }
 
-    const apiKey = this.customConfig?.apiKey ?? env.OPENAI_COMPAT_API_KEY;
+    const apiKey = useUnleashed
+      ? env.UNLEASHED_API_KEY
+      : (this.customConfig?.apiKey ?? env.OPENAI_COMPAT_API_KEY);
+
+    if (useUnleashed && !apiKey) {
+      yield {
+        type: "error",
+        code: "PROVIDER_NOT_CONFIGURED",
+        message:
+          "UnleashedAPI key is not configured on the server (missing UNLEASHED_API_KEY).",
+      };
+      return;
+    }
+
     if (
+      !useUnleashed &&
       !this.customConfig?.baseUrl &&
       !isLoopbackUrlString(rawBaseUrl) &&
       !apiKey

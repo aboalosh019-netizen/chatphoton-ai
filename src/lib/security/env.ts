@@ -4,18 +4,8 @@ import { z } from "zod";
 
 /**
  * Server-side environment validation for ChatPhoton AI.
- *
- * Design goals:
- *  - Importing this module never throws, so `next build` succeeds even when
- *    credentials are not yet configured (all keys are optional at parse time).
- *  - Malformed values (e.g. an invalid URL) fail loudly with an aggregated
- *    error that names the variables but NEVER echoes their values.
- *  - Required-at-use semantics via `requireEnv()`, so route handlers can return
- *    a clean "not configured" response instead of crashing.
- *  - Secrets are only ever read here; this module is guarded by `server-only`.
  */
 
-/** Treat empty / whitespace-only strings as "not set". */
 const emptyToUndefined = (value: unknown): unknown =>
   typeof value === "string" && value.trim() === "" ? undefined : value;
 
@@ -31,7 +21,6 @@ const optional = <T extends z.ZodType>(schema: T) =>
 
 export const DEFAULT_APP_URL = "http://localhost:3000";
 
-/** Values that are safe to expose to the browser (anon key is protected by RLS). */
 const publicSchema = z.object({
   NEXT_PUBLIC_SUPABASE_URL: optional(httpUrl),
   NEXT_PUBLIC_SUPABASE_ANON_KEY: optional(nonEmpty),
@@ -41,12 +30,13 @@ const publicSchema = z.object({
   ),
 });
 
-/** Server-only secrets and cloud model routing config. Never prefix with NEXT_PUBLIC_. */
 const serverSchema = z.object({
   SUPABASE_SERVICE_ROLE_KEY: optional(nonEmpty),
   GEMINI_API_KEY: optional(nonEmpty),
   OPENAI_COMPAT_BASE_URL: optional(httpUrl),
   OPENAI_COMPAT_API_KEY: optional(nonEmpty),
+  UNLEASHED_BASE_URL: optional(httpUrl),
+  UNLEASHED_API_KEY: optional(nonEmpty),
   CLOUD_MODEL_QWEN_3B: optional(nonEmpty),
   CLOUD_MODEL_QWEN_3B_UNCENSORED: optional(nonEmpty),
   CLOUD_MODEL_DOLPHIN_12B: optional(nonEmpty),
@@ -88,10 +78,6 @@ export class MissingEnvError extends Error {
   }
 }
 
-/**
- * Reads the raw values. `NEXT_PUBLIC_*` variables are referenced statically so
- * Next.js can inline them where needed; secrets are read only on the server.
- */
 function readRawEnv(): RawEnv {
   return {
     NEXT_PUBLIC_SUPABASE_URL: process.env.NEXT_PUBLIC_SUPABASE_URL,
@@ -101,6 +87,8 @@ function readRawEnv(): RawEnv {
     GEMINI_API_KEY: process.env.GEMINI_API_KEY,
     OPENAI_COMPAT_BASE_URL: process.env.OPENAI_COMPAT_BASE_URL,
     OPENAI_COMPAT_API_KEY: process.env.OPENAI_COMPAT_API_KEY,
+    UNLEASHED_BASE_URL: process.env.UNLEASHED_BASE_URL,
+    UNLEASHED_API_KEY: process.env.UNLEASHED_API_KEY,
     CLOUD_MODEL_QWEN_3B: process.env.CLOUD_MODEL_QWEN_3B,
     CLOUD_MODEL_QWEN_3B_UNCENSORED: process.env.CLOUD_MODEL_QWEN_3B_UNCENSORED,
     CLOUD_MODEL_DOLPHIN_12B: process.env.CLOUD_MODEL_DOLPHIN_12B,
@@ -108,7 +96,6 @@ function readRawEnv(): RawEnv {
   };
 }
 
-/** Pure parser (exported for testing). Throws `EnvValidationError` on malformed values. */
 export function parseEnv(raw: RawEnv): ServerEnv {
   const result = envSchema.safeParse(raw, { reportInput: false });
   if (!result.success) {
@@ -119,13 +106,11 @@ export function parseEnv(raw: RawEnv): ServerEnv {
 
 let cachedEnv: ServerEnv | undefined;
 
-/** Lazily validated, cached, typed environment. */
 export function getServerEnv(): ServerEnv {
   cachedEnv ??= parseEnv(readRawEnv());
   return cachedEnv;
 }
 
-/** Returns the value of `key`, or throws `MissingEnvError` if it is not set. */
 export function requireEnv<K extends EnvKey>(key: K): NonNullable<ServerEnv[K]> {
   const value = getServerEnv()[key];
   if (value === undefined || value === null) {
@@ -134,10 +119,6 @@ export function requireEnv<K extends EnvKey>(key: K): NonNullable<ServerEnv[K]> 
   return value as NonNullable<ServerEnv[K]>;
 }
 
-/**
- * Parses a comma-separated `ADMIN_EMAILS` string into a normalized lowercase set.
- * Fails closed (empty set) when unset.
- */
 export function parseAdminEmails(rawAdminEmails?: string): ReadonlySet<string> {
   const raw = rawAdminEmails ?? getServerEnv().ADMIN_EMAILS;
   if (!raw) return new Set();
@@ -168,11 +149,11 @@ const SERVICE_KEYS = {
   ],
   gemini: ["GEMINI_API_KEY"],
   openaiCompat: ["OPENAI_COMPAT_BASE_URL"],
+  unleashed: ["UNLEASHED_API_KEY"],
 } as const satisfies Record<string, readonly EnvKey[]>;
 
 export type ConfigurableService = keyof typeof SERVICE_KEYS;
 
-/** Lists the env vars a service still needs (for setup guidance, never values). */
 export function getMissingEnvKeys(service: ConfigurableService): EnvKey[] {
   const env = getServerEnv();
   return SERVICE_KEYS[service].filter((key) => env[key] === undefined);
@@ -183,4 +164,5 @@ export const isConfigured = {
   supabaseAdmin: (): boolean => getMissingEnvKeys("supabaseAdmin").length === 0,
   gemini: (): boolean => getMissingEnvKeys("gemini").length === 0,
   openaiCompat: (): boolean => getMissingEnvKeys("openaiCompat").length === 0,
+  unleashed: (): boolean => getMissingEnvKeys("unleashed").length === 0,
 } as const satisfies Record<ConfigurableService, () => boolean>;
