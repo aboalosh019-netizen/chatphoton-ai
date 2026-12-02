@@ -3,9 +3,13 @@
 import {
   ArrowLeft,
   Check,
+  Clock,
   Crown,
+  ExternalLink,
   Flame,
   KeyRound,
+  MessageCircle,
+  Send,
   Sparkles,
   Zap,
 } from "lucide-react";
@@ -24,10 +28,29 @@ import { AI_MODELS } from "@/config/models";
 import { useNexaWorkspace } from "@/hooks/use-nexa-workspace";
 import { cn } from "@/lib/utils";
 
+const WHATSAPP_NUMBER = "9647770873663";
+const WHATSAPP_HANDLE = "c_e4";
+const TIKTOK_HANDLE = "chatphoton";
+const TELEGRAM_HANDLE = "py2_7";
+
 export function PricingView() {
   const { locale, t } = useLocale();
-  const { accountUsage } = useNexaWorkspace();
+  const { accountUsage, userProfile } = useNexaWorkspace();
   const isPro = accountUsage.plan === "pro";
+
+  const userEmail =
+    userProfile.isAuthenticated && userProfile.email
+      ? userProfile.email
+      : null;
+
+  const whatsappText =
+    locale === "ar"
+      ? `مرحباً، أريد شراء كود تفعيل باقة Pro في ChatPhoton AI.${userEmail ? `\nإيميل حسابي: ${userEmail}` : ""}`
+      : `Hello, I would like to purchase a ChatPhoton AI Pro activation code.${userEmail ? `\nMy account email: ${userEmail}` : ""}`;
+
+  const whatsappUrl = `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(whatsappText)}`;
+  const tiktokUrl = `https://www.tiktok.com/@${TIKTOK_HANDLE}`;
+  const telegramUrl = `https://t.me/${TELEGRAM_HANDLE}`;
 
   return (
     <div className="flex h-dvh flex-1 flex-col overflow-hidden">
@@ -92,6 +115,14 @@ export function PricingView() {
                 </div>
 
                 <ul className="border-border space-y-2.5 border-t pt-4">
+                  <li className="flex items-start gap-2.5 text-xs font-medium text-primary">
+                    <Clock className="mt-0.5 size-3.5 shrink-0" />
+                    <span>
+                      {locale === "ar"
+                        ? "تشمل تجربة Pro مجانية لمدة 7 ساعات (15 رسالة) للحسابات الجديدة"
+                        : "Includes a 7-hour Free Pro Trial (15 messages) for new accounts"}
+                    </span>
+                  </li>
                   {t.billing.freeFeatures.map((feat) => (
                     <li
                       key={feat}
@@ -162,17 +193,140 @@ export function PricingView() {
                 </ul>
               </div>
 
-              <div className="mt-6 pt-2">
+              <div className="mt-6 space-y-2 pt-2">
                 <a
-                  href="#redeem-activation-code"
+                  href="#get-activation-code"
                   className="bg-primary text-primary-foreground hover:bg-primary/90 inline-flex h-9 w-full items-center justify-center gap-2 rounded-lg px-4 text-xs font-medium shadow-subtle transition-colors"
                 >
-                  <KeyRound className="size-3.5" />
-                  <span>{t.billing.redeemHeading}</span>
+                  <MessageCircle className="size-3.5" />
+                  <span>
+                    {locale === "ar"
+                      ? "اشترك واحصل على كود التفعيل"
+                      : "Subscribe & Get Activation Code"}
+                  </span>
+                </a>
+                <a
+                  href="#redeem-activation-code"
+                  className="border-border bg-muted/40 hover:bg-muted text-foreground inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-lg border px-3 text-[11px] font-medium transition-colors"
+                >
+                  <KeyRound className="size-3" />
+                  <span>
+                    {locale === "ar"
+                      ? "لديك كود تفعيل بالفعل؟ فعّله الآن"
+                      : "Already have a code? Redeem now"}
+                  </span>
                 </a>
               </div>
             </section>
           </div>
+
+          {/* Buy Activation Code via Direct Contact */}
+          <section
+            id="get-activation-code"
+            className="bg-card border-primary/30 space-y-4 rounded-2xl border p-6 shadow-subtle"
+          >
+            <div className="space-y-1">
+              <div className="flex items-center gap-2">
+                <MessageCircle className="text-primary size-4" />
+                <h2 className="text-base font-semibold text-foreground">
+                  {locale === "ar"
+                    ? "شراء كود تفعيل باقة Pro"
+                    : "Purchase a Pro Activation Code"}
+                </h2>
+              </div>
+              <p className="text-muted-foreground text-xs leading-relaxed">
+                {locale === "ar"
+                  ? "تواصل معنا مباشرة لإتمام الاشتراك واستلام كود التفعيل الفوري، ثم أدخله في الخانة بالأسفل لتفعيل باقة Pro على حسابك فوراً."
+                  : "Contact us directly to complete your subscription and receive an instant activation code, then enter it below to unlock Pro immediately."}
+              </p>
+            </div>
+
+            <div className="space-y-2.5">
+              {/* Primary WhatsApp CTA */}
+              <a
+                href={whatsappUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 text-xs font-semibold text-white shadow-subtle transition-colors hover:bg-emerald-500 sm:text-sm"
+              >
+                <MessageCircle className="size-4 shrink-0" />
+                <span>
+                  {locale === "ar"
+                    ? "تواصل عبر واتساب (الأسرع)"
+                    : "Order via WhatsApp (Fastest)"}
+                </span>
+                <span
+                  dir="ltr"
+                  className="rounded-md bg-white/15 px-1.5 py-0.5 font-mono text-[11px] font-medium"
+                >
+                  @{WHATSAPP_HANDLE}
+                </span>
+                <ExternalLink className="size-3.5 shrink-0 opacity-85" />
+              </a>
+
+              {/* Secondary TikTok & Telegram Buttons */}
+              <div className="grid gap-2.5 sm:grid-cols-2">
+                <a
+                  href={tiktokUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="border-border bg-muted/40 hover:bg-muted text-foreground inline-flex h-10 items-center justify-between gap-2 rounded-xl border px-3.5 text-xs font-medium transition-colors"
+                >
+                  <span className="inline-flex items-center gap-2 truncate">
+                    <Sparkles className="text-primary size-3.5 shrink-0" />
+                    <span className="truncate">
+                      {locale === "ar" ? "تيك توك" : "TikTok"}
+                    </span>
+                    <span
+                      dir="ltr"
+                      className="text-muted-foreground font-mono text-[11px]"
+                    >
+                      @{TIKTOK_HANDLE}
+                    </span>
+                  </span>
+                  <ExternalLink className="text-muted-foreground size-3.5 shrink-0" />
+                </a>
+
+                <a
+                  href={telegramUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="border-border bg-muted/40 hover:bg-muted text-foreground inline-flex h-10 items-center justify-between gap-2 rounded-xl border px-3.5 text-xs font-medium transition-colors"
+                >
+                  <span className="inline-flex min-w-0 items-center gap-2">
+                    <Send className="text-accent-blue size-3.5 shrink-0" />
+                    <span className="truncate">
+                      {locale === "ar" ? "تيليغرام" : "Telegram"}
+                    </span>
+                    <span
+                      dir="ltr"
+                      className="text-muted-foreground font-mono text-[11px]"
+                    >
+                      @{TELEGRAM_HANDLE}
+                    </span>
+                    <span className="text-muted-foreground hidden text-[10px] sm:inline">
+                      {locale === "ar" ? "(يحتاج بروكسي)" : "(proxy)"}
+                    </span>
+                  </span>
+                  <ExternalLink className="text-muted-foreground size-3.5 shrink-0" />
+                </a>
+              </div>
+            </div>
+
+            {userEmail && (
+              <p className="text-muted-foreground text-[11px]">
+                {locale === "ar"
+                  ? "إيميل حسابك الذي سيُرسل تلقائياً: "
+                  : "Your account email (pre-filled on WhatsApp): "}
+                <span
+                  dir="ltr"
+                  className="font-mono font-medium text-foreground"
+                >
+                  {userEmail}
+                </span>
+              </p>
+            )}
+          </section>
 
           {/* Redeem Activation Code Section */}
           <section
