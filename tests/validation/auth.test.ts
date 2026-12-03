@@ -1,16 +1,8 @@
-import { NextRequest } from "next/server";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
-import { checkCanonicalGmailConflict } from "@/lib/supabase/anti-farming";
 import {
-  DUPLICATE_GMAIL_ACCOUNT_MESSAGE,
-  GMAIL_ONLY_SIGNUP_MESSAGE,
-  canonicalizeEmail,
   forgotPasswordSchema,
-  hasCanonicalEmailConflict,
-  isStrictGmailRegistrationEmail,
   loginSchema,
-  mapSignUpAuthError,
   resetPasswordSchema,
   sanitizeRedirectPath,
   signUpSchema,
@@ -22,200 +14,18 @@ import {
   updatePreferencesSchema,
 } from "@/lib/validation/conversations";
 
-describe("auth validation, Gmail-only registration & canonical email uniqueness", () => {
-  afterEach(() => {
-    vi.unstubAllEnvs();
-    vi.restoreAllMocks();
-  });
-
-  it("normalizes @gmail.com email and validates sign-up payloads", () => {
+describe("auth validation & redirect sanitization", () => {
+  it("normalizes email and validates sign-up payloads", () => {
     const res = signUpSchema.safeParse({
       displayName: "  Ada Lovelace  ",
-      email: "  ADA.Lovelace@Gmail.com  ",
+      email: "ADA@Example.com",
       password: "strong-password-123",
     });
     expect(res.success).toBe(true);
     if (res.success) {
       expect(res.data.displayName).toBe("Ada Lovelace");
-      expect(res.data.email).toBe("ada.lovelace@gmail.com");
+      expect(res.data.email).toBe("ada@example.com");
     }
-  });
-
-  it("strictly rejects non-@gmail.com domains and degenerate local-parts on sign-up", () => {
-    const blockedEmails = [
-      "ada@example.com",
-      "user@yahoo.com",
-      "user@outlook.com",
-      "throwaway@tempmail.org",
-      "ada@googlemail.com",
-      "ada@sub.gmail.com",
-      "ada@gmail.com.evil.org",
-      "+onlyalias@gmail.com",
-      ".@gmail.com",
-    ];
-
-    for (const email of blockedEmails) {
-      const res = signUpSchema.safeParse({
-        displayName: "Test User",
-        email,
-        password: "strong-password-123",
-      });
-      expect(res.success, `Expected ${email} to be rejected`).toBe(false);
-      expect(isStrictGmailRegistrationEmail(email)).toBe(false);
-    }
-
-    const domainIssue = signUpSchema.safeParse({
-      displayName: "Test User",
-      email: "ada@example.com",
-      password: "strong-password-123",
-    });
-    expect(domainIssue.success).toBe(false);
-    if (!domainIssue.success) {
-      expect(domainIssue.error.issues[0]?.message).toBe(
-        GMAIL_ONLY_SIGNUP_MESSAGE,
-      );
-    }
-  });
-
-  it("canonicalizes Gmail `.` and `+alias` variants deterministically", () => {
-    expect(canonicalizeEmail("John.Doe@gmail.com")).toBe("johndoe@gmail.com");
-    expect(canonicalizeEmail("j.o.h.n.d.o.e@GMAIL.COM")).toBe(
-      "johndoe@gmail.com",
-    );
-    expect(canonicalizeEmail("johndoe+trial2@gmail.com")).toBe(
-      "johndoe@gmail.com",
-    );
-    expect(canonicalizeEmail("  John.Doe+promo.2026@googlemail.com  ")).toBe(
-      "johndoe@gmail.com",
-    );
-    expect(canonicalizeEmail("founder.name@chatphoton.ai")).toBe(
-      "founder.name@chatphoton.ai",
-    );
-
-    // Malformed or degenerate addresses return null
-    expect(canonicalizeEmail("+alias@gmail.com")).toBeNull();
-    expect(canonicalizeEmail("...+alias@gmail.com")).toBeNull();
-    expect(canonicalizeEmail("invalid-email")).toBeNull();
-    expect(canonicalizeEmail("a@b@gmail.com")).toBeNull();
-    expect(canonicalizeEmail("")).toBeNull();
-  });
-
-  it("detects canonical Gmail duplicates across `.` and `+alias` permutations", () => {
-    const existing = ["alice.smith@gmail.com", "founder@chatphoton.ai"];
-
-    expect(hasCanonicalEmailConflict("alicesmith@gmail.com", existing)).toBe(
-      true,
-    );
-    expect(hasCanonicalEmailConflict("a.l.i.c.e.smith@gmail.com", existing)).toBe(
-      true,
-    );
-    expect(
-      hasCanonicalEmailConflict("alicesmith+farming99@gmail.com", existing),
-    ).toBe(true);
-    expect(
-      hasCanonicalEmailConflict("alice.smith@googlemail.com", existing),
-    ).toBe(true);
-    expect(hasCanonicalEmailConflict("alicejones@gmail.com", existing)).toBe(
-      false,
-    );
-  });
-
-  it("checks canonical Gmail conflicts via RPC and admin listUsers fallback", async () => {
-    // 1. Migration 006 RPC reports conflict
-    const rpcConflictClient = {
-      rpc: vi.fn(async () => ({
-        data: {
-          valid: true,
-          canonical_email: "johndoe@gmail.com",
-          conflict: true,
-        },
-        error: null,
-      })),
-    };
-    const res1 = await checkCanonicalGmailConflict(
-      "J.ohn.Doe+alt@gmail.com",
-      rpcConflictClient,
-    );
-    expect(res1).toEqual({
-      canonicalEmail: "johndoe@gmail.com",
-      conflict: true,
-    });
-    expect(rpcConflictClient.rpc).toHaveBeenCalledWith(
-      "check_canonical_email_conflict",
-      { p_email: "johndoe@gmail.com" },
-    );
-
-    // 2. Fallback to auth.admin.listUsers when Migration 006 RPC is not yet deployed
-    const fallbackClient = {
-      rpc: vi.fn(async () => ({
-        data: null,
-        error: { message: "function does not exist" },
-      })),
-      auth: {
-        admin: {
-          listUsers: vi.fn(async () => ({
-            data: {
-              users: [{ email: "john.doe@gmail.com" }],
-            },
-            error: null,
-          })),
-        },
-      },
-    };
-    const res2 = await checkCanonicalGmailConflict(
-      "johndoe+second@gmail.com",
-      fallbackClient,
-    );
-    expect(res2).toEqual({
-      canonicalEmail: "johndoe@gmail.com",
-      conflict: true,
-    });
-  });
-
-  it("maps PostgreSQL anti-farming trigger and GoTrue duplicate errors cleanly", () => {
-    expect(
-      mapSignUpAuthError(
-        "CANONICAL_EMAIL_EXISTS: An account with this Gmail address already exists.",
-      ),
-    ).toBe(DUPLICATE_GMAIL_ACCOUNT_MESSAGE);
-    expect(mapSignUpAuthError("Database error saving new user")).toBe(
-      DUPLICATE_GMAIL_ACCOUNT_MESSAGE,
-    );
-    expect(mapSignUpAuthError("User already registered")).toBe(
-      DUPLICATE_GMAIL_ACCOUNT_MESSAGE,
-    );
-    expect(
-      mapSignUpAuthError(
-        "EMAIL_DOMAIN_NOT_ALLOWED: Only @gmail.com addresses are permitted.",
-      ),
-    ).toBe(GMAIL_ONLY_SIGNUP_MESSAGE);
-  });
-
-  it("handles OAuth cancellation and canonical Gmail conflict redirects in /auth/callback", async () => {
-    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://example.supabase.co");
-    vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "anon-key-test");
-
-    const { GET } = await import("@/app/auth/callback/route");
-
-    const cancelledRes = await GET(
-      new NextRequest(
-        "http://localhost:3000/auth/callback?error=access_denied&next=/pricing",
-      ),
-    );
-    expect(cancelledRes.status).toBe(307);
-    expect(cancelledRes.headers.get("location")).toBe(
-      "http://localhost:3000/login?error=oauth_cancelled&next=%2Fpricing",
-    );
-
-    const conflictRes = await GET(
-      new NextRequest(
-        "http://localhost:3000/auth/callback?error=server_error&error_description=CANONICAL_EMAIL_EXISTS",
-      ),
-    );
-    expect(conflictRes.status).toBe(307);
-    expect(conflictRes.headers.get("location")).toBe(
-      "http://localhost:3000/login?error=canonical_gmail_conflict",
-    );
   });
 
   it("enforces password length and confirmation match", () => {
@@ -250,17 +60,10 @@ describe("auth validation, Gmail-only registration & canonical email uniqueness"
     expect(sanitizeRedirectPath(null)).toBe("/");
   });
 
-  it("rejects extra fields on strict auth schemas while allowing existing users to log in", () => {
+  it("rejects extra fields on strict auth schemas", () => {
     expect(
       loginSchema.safeParse({
-        email: "founder@chatphoton.ai",
-        password: "password123",
-      }).success,
-    ).toBe(true);
-
-    expect(
-      loginSchema.safeParse({
-        email: "user@gmail.com",
+        email: "user@example.com",
         password: "password123",
         user_id: "spoofed-id",
       }).success,
@@ -268,7 +71,7 @@ describe("auth validation, Gmail-only registration & canonical email uniqueness"
 
     expect(
       forgotPasswordSchema.safeParse({
-        email: "user@gmail.com",
+        email: "user@example.com",
         role: "admin",
       }).success,
     ).toBe(false);

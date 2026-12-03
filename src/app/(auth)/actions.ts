@@ -1,19 +1,12 @@
 "use server";
 
-import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 
 import { getMissingEnvKeys, getServerEnv, isConfigured } from "@/lib/security/env";
-import { checkDistributedRateLimit } from "@/lib/security/rate-limit";
-import { checkCanonicalGmailConflict } from "@/lib/supabase/anti-farming";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import {
-  DUPLICATE_GMAIL_ACCOUNT_MESSAGE,
-  GMAIL_ONLY_SIGNUP_MESSAGE,
-  canonicalizeEmail,
   forgotPasswordSchema,
   loginSchema,
-  mapSignUpAuthError,
   resetPasswordSchema,
   sanitizeRedirectPath,
   signUpSchema,
@@ -78,22 +71,6 @@ export async function loginAction(
   redirect(sanitizeRedirectPath(parsed.data.next));
 }
 
-async function resolveClientIp(): Promise<string> {
-  try {
-    const reqHeaders = await headers();
-    const forwarded = reqHeaders.get("x-forwarded-for");
-    if (forwarded) {
-      const firstIp = forwarded.split(",")[0]?.trim();
-      if (firstIp) return firstIp;
-    }
-    const realIp = reqHeaders.get("x-real-ip")?.trim();
-    if (realIp) return realIp;
-  } catch {
-    // Fallback when invoked outside an active HTTP request context (e.g. tests).
-  }
-  return "unknown";
-}
-
 export async function signUpAction(
   _prevState: AuthActionState,
   formData: FormData,
@@ -116,47 +93,6 @@ export async function signUpAction(
     };
   }
 
-  const canonicalEmail = canonicalizeEmail(parsed.data.email);
-  if (!canonicalEmail) {
-    return {
-      status: "error",
-      message: GMAIL_ONLY_SIGNUP_MESSAGE,
-    };
-  }
-
-  // Throttle automated account-farming bursts per IP and per canonical Gmail inbox
-  const clientIp = await resolveClientIp();
-  const [ipRateLimit, emailRateLimit] = await Promise.all([
-    checkDistributedRateLimit(`auth:signup:ip:${clientIp}`, {
-      limit: 8,
-      windowMs: 15 * 60_000,
-    }),
-    checkDistributedRateLimit(`auth:signup:gmail:${canonicalEmail}`, {
-      limit: 4,
-      windowMs: 15 * 60_000,
-    }),
-  ]);
-
-  if (!ipRateLimit.allowed || !emailRateLimit.allowed) {
-    const retryAfter = Math.max(
-      ipRateLimit.retryAfterSeconds,
-      emailRateLimit.retryAfterSeconds,
-    );
-    return {
-      status: "error",
-      message: `Too many registration attempts. Please wait ${retryAfter}s or continue with Google.`,
-    };
-  }
-
-  // Application-layer canonical Gmail uniqueness pre-check (blocks `.` and `+alias` duplicates)
-  const conflictCheck = await checkCanonicalGmailConflict(parsed.data.email);
-  if (conflictCheck.conflict) {
-    return {
-      status: "error",
-      message: DUPLICATE_GMAIL_ACCOUNT_MESSAGE,
-    };
-  }
-
   const supabase = await createSupabaseServerClient();
   if (!supabase) return unconfiguredState();
 
@@ -173,7 +109,6 @@ export async function signUpAction(
     options: {
       data: {
         display_name: parsed.data.displayName,
-        canonical_email: canonicalEmail,
       },
       emailRedirectTo: callbackUrl.toString(),
     },
@@ -182,16 +117,7 @@ export async function signUpAction(
   if (error) {
     return {
       status: "error",
-      message: mapSignUpAuthError(error.message),
-    };
-  }
-
-  // When Supabase email confirmation is enabled, GoTrue masks exact-email duplicates
-  // by returning a synthetic user record with an empty `identities` array.
-  if (Array.isArray(data.user?.identities) && data.user.identities.length === 0) {
-    return {
-      status: "error",
-      message: DUPLICATE_GMAIL_ACCOUNT_MESSAGE,
+      message: error.message,
     };
   }
 

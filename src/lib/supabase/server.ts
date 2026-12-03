@@ -333,24 +333,13 @@ export async function loadWorkspaceBootstrap(): Promise<WorkspaceServerBootstrap
   const fallbackName =
     (typeof user.user_metadata?.display_name === "string" &&
       user.user_metadata.display_name.trim()) ||
-    (typeof user.user_metadata?.full_name === "string" &&
-      user.user_metadata.full_name.trim()) ||
-    (typeof user.user_metadata?.name === "string" &&
-      user.user_metadata.name.trim()) ||
     user.email?.split("@")[0] ||
     "ChatPhoton User";
-
-  const fallbackAvatar =
-    (typeof user.user_metadata?.avatar_url === "string" &&
-      user.user_metadata.avatar_url.trim()) ||
-    (typeof user.user_metadata?.picture === "string" &&
-      user.user_metadata.picture.trim()) ||
-    null;
 
   const userProfile: UserProfileSummary = {
     displayName: profile?.display_name?.trim() || fallbackName,
     email: user.email ?? null,
-    avatarUrl: profile?.avatar_url ?? fallbackAvatar,
+    avatarUrl: profile?.avatar_url ?? null,
     isAuthenticated: true,
   };
 

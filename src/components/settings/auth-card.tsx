@@ -10,7 +10,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Suspense, useActionState, useState } from "react";
+import { Suspense, useActionState } from "react";
 
 import {
   forgotPasswordAction,
@@ -25,38 +25,8 @@ import { NexaLogo } from "@/components/sidebar/nexa-logo";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
-import { createSupabaseBrowserClient } from "@/lib/supabase/client";
-import { sanitizeRedirectPath } from "@/lib/validation/auth";
 
 export type AuthMode = "login" | "signup" | "forgot" | "reset";
-
-function GoogleMarkIcon({ className }: { readonly className?: string }) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      aria-hidden="true"
-      focusable="false"
-      className={className}
-    >
-      <path
-        fill="#4285F4"
-        d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v2.98h3.86c2.26-2.09 3.56-5.17 3.56-8.8Z"
-      />
-      <path
-        fill="#34A853"
-        d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-2.98c-1.08.72-2.45 1.16-4.07 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.09C3.26 21.3 7.31 24 12 24Z"
-      />
-      <path
-        fill="#FBBC05"
-        d="M5.28 14.31c-.24-.72-.38-1.49-.38-2.31s.14-1.59.38-2.31V6.6H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.4l3.99-3.09Z"
-      />
-      <path
-        fill="#EA4335"
-        d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.6l3.99 3.09c.95-2.85 3.6-4.94 6.72-4.94Z"
-      />
-    </svg>
-  );
-}
 
 function selectAction(mode: AuthMode) {
   switch (mode) {
@@ -74,13 +44,9 @@ function selectAction(mode: AuthMode) {
 function AuthStatusBanner({
   state,
   urlError,
-  oauthUnconfigured,
-  oauthErrorMessage,
 }: {
   readonly state: AuthActionState;
   readonly urlError: string | null;
-  readonly oauthUnconfigured: boolean;
-  readonly oauthErrorMessage: string | null;
 }) {
   const { t } = useLocale();
 
@@ -120,11 +86,7 @@ function AuthStatusBanner({
     );
   }
 
-  if (
-    state.status === "unconfigured" ||
-    urlError === "unconfigured" ||
-    oauthUnconfigured
-  ) {
+  if (state.status === "unconfigured" || urlError === "unconfigured") {
     return (
       <div
         role="status"
@@ -145,18 +107,6 @@ function AuthStatusBanner({
     );
   }
 
-  if (oauthErrorMessage) {
-    return (
-      <div
-        role="alert"
-        className="border-destructive/40 bg-destructive/10 flex items-start gap-2.5 rounded-xl border p-3 text-xs"
-      >
-        <AlertTriangle className="text-destructive mt-0.5 size-4 shrink-0" />
-        <p className="text-foreground leading-relaxed">{oauthErrorMessage}</p>
-      </div>
-    );
-  }
-
   if (state.status === "error") {
     return (
       <div
@@ -165,34 +115,6 @@ function AuthStatusBanner({
       >
         <AlertTriangle className="text-destructive mt-0.5 size-4 shrink-0" />
         <p className="text-foreground leading-relaxed">{state.message}</p>
-      </div>
-    );
-  }
-
-  if (urlError === "canonical_gmail_conflict") {
-    return (
-      <div
-        role="alert"
-        className="border-destructive/40 bg-destructive/10 flex items-start gap-2.5 rounded-xl border p-3 text-xs"
-      >
-        <AlertTriangle className="text-destructive mt-0.5 size-4 shrink-0" />
-        <p className="text-foreground leading-relaxed">
-          {t.auth.canonicalGmailConflictBanner}
-        </p>
-      </div>
-    );
-  }
-
-  if (urlError === "oauth_cancelled") {
-    return (
-      <div
-        role="status"
-        className="border-accent-blue/35 bg-muted/50 flex items-start gap-2.5 rounded-xl border p-3 text-xs"
-      >
-        <Info className="text-accent-blue mt-0.5 size-4 shrink-0" />
-        <p className="text-muted-foreground leading-relaxed">
-          {t.auth.oauthCancelledBanner}
-        </p>
       </div>
     );
   }
@@ -224,52 +146,6 @@ function AuthCardInner({ mode }: { readonly mode: AuthMode }) {
     selectAction(mode),
     { status: "idle" as const },
   );
-  const [isGooglePending, setIsGooglePending] = useState(false);
-  const [oauthUnconfigured, setOauthUnconfigured] = useState(false);
-  const [oauthErrorMessage, setOauthErrorMessage] = useState<string | null>(
-    null,
-  );
-
-  const isBusy = isPending || isGooglePending;
-
-  async function handleGoogleSignIn() {
-    if (isBusy) return;
-    setOauthErrorMessage(null);
-    setOauthUnconfigured(false);
-
-    const supabase = createSupabaseBrowserClient();
-    if (!supabase) {
-      setOauthUnconfigured(true);
-      return;
-    }
-
-    setIsGooglePending(true);
-    try {
-      const callbackUrl = new URL("/auth/callback", window.location.origin);
-      const safeNext = sanitizeRedirectPath(nextParam, "/");
-      if (safeNext !== "/") {
-        callbackUrl.searchParams.set("next", safeNext);
-      }
-
-      const { error } = await supabase.auth.signInWithOAuth({
-        provider: "google",
-        options: {
-          redirectTo: callbackUrl.toString(),
-          queryParams: {
-            prompt: "select_account",
-          },
-        },
-      });
-
-      if (error) {
-        setOauthErrorMessage(error.message || t.auth.oauthErrorBanner);
-        setIsGooglePending(false);
-      }
-    } catch {
-      setOauthErrorMessage(t.auth.oauthErrorBanner);
-      setIsGooglePending(false);
-    }
-  }
 
   const title =
     mode === "signup"
@@ -298,9 +174,6 @@ function AuthCardInner({ mode }: { readonly mode: AuthMode }) {
 
   const hideFormAfterSuccess =
     state.status === "verification_sent" || state.status === "reset_sent";
-
-  const showGooglePrimary =
-    (mode === "login" || mode === "signup") && !hideFormAfterSuccess;
 
   return (
     <div className="w-full max-w-sm space-y-6">
@@ -335,48 +208,7 @@ function AuthCardInner({ mode }: { readonly mode: AuthMode }) {
           </p>
         </div>
 
-        <AuthStatusBanner
-          state={state}
-          urlError={urlError}
-          oauthUnconfigured={oauthUnconfigured}
-          oauthErrorMessage={oauthErrorMessage}
-        />
-
-        {showGooglePrimary && (
-          <div className="space-y-4">
-            <div className="space-y-1.5">
-              <Button
-                type="button"
-                variant="default"
-                disabled={isBusy}
-                onClick={handleGoogleSignIn}
-                className="h-10 w-full gap-2.5 font-medium"
-              >
-                {isGooglePending ? (
-                  <Loader2 className="size-4 animate-spin" />
-                ) : (
-                  <span className="flex size-5 items-center justify-center rounded-full bg-white p-0.5 shadow-2xs">
-                    <GoogleMarkIcon className="size-3.5" />
-                  </span>
-                )}
-                <span>{t.auth.continueWithGoogle}</span>
-              </Button>
-              <p className="text-muted-foreground text-center text-[11px]">
-                {t.auth.googleRecommendedHint}
-              </p>
-            </div>
-
-            <div className="relative flex items-center py-0.5">
-              <div className="border-border flex-1 border-t" />
-              <span className="text-muted-foreground px-3 text-[11px]">
-                {mode === "signup"
-                  ? t.auth.orSignUpWithGmailDivider
-                  : t.auth.orSignInWithEmailDivider}
-              </span>
-              <div className="border-border flex-1 border-t" />
-            </div>
-          </div>
-        )}
+        <AuthStatusBanner state={state} urlError={urlError} />
 
         {!hideFormAfterSuccess && (
           <form action={formAction} className="space-y-3.5">
@@ -418,19 +250,8 @@ function AuthCardInner({ mode }: { readonly mode: AuthMode }) {
                   required
                   autoComplete="email"
                   placeholder={t.auth.emailPlaceholder}
-                  aria-describedby={
-                    mode === "signup" ? "auth-gmail-only-hint" : undefined
-                  }
                   dir="ltr"
                 />
-                {mode === "signup" && (
-                  <p
-                    id="auth-gmail-only-hint"
-                    className="text-muted-foreground text-[11px] leading-relaxed"
-                  >
-                    {t.auth.gmailOnlyHint}
-                  </p>
-                )}
               </div>
             )}
 
@@ -492,8 +313,7 @@ function AuthCardInner({ mode }: { readonly mode: AuthMode }) {
 
             <Button
               type="submit"
-              variant={showGooglePrimary ? "outline" : "default"}
-              disabled={isBusy}
+              disabled={isPending}
               className="h-9 w-full gap-2"
             >
               {isPending && <Loader2 className="size-4 animate-spin" />}
@@ -556,7 +376,7 @@ function AuthCardFallback() {
       <div className="bg-card border-border space-y-4 rounded-2xl border p-6">
         <Skeleton className="mx-auto size-11 rounded-2xl" />
         <Skeleton className="mx-auto h-5 w-44" />
-        <Skeleton className="h-10 w-full rounded-lg" />
+        <Skeleton className="h-9 w-full rounded-lg" />
         <Skeleton className="h-9 w-full rounded-lg" />
         <Skeleton className="h-9 w-full rounded-lg" />
       </div>
