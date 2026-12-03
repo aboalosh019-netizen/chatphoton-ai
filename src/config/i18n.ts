@@ -102,6 +102,7 @@ export interface Dictionary {
     readonly providerSetupDesc: string;
     readonly cloudProviderSetupDesc: string;
     readonly rateLimitedTitle: string;
+    readonly concurrentStreamTitle: string;
     readonly proRequiredTitle: string;
     readonly quotaExceededTitle: string;
     readonly streamErrorTitle: string;
@@ -414,6 +415,7 @@ export const dictionaries: Record<Locale, Dictionary> = {
       cloudProviderSetupDesc:
         "Add VENICE_API_KEY or OPENAI_COMPAT_BASE_URL and OPENAI_COMPAT_API_KEY in .env.local and restart the server to enable cloud models.",
       rateLimitedTitle: "Too many requests",
+      concurrentStreamTitle: "Active response in progress",
       proRequiredTitle: "ChatPhoton Pro required for this model",
       quotaExceededTitle: "Daily message quota reached",
       streamErrorTitle: "Unable to complete response",
@@ -776,6 +778,7 @@ export const dictionaries: Record<Locale, Dictionary> = {
       cloudProviderSetupDesc:
         "أضف VENICE_API_KEY أو OPENAI_COMPAT_BASE_URL و OPENAI_COMPAT_API_KEY في ملف .env.local ثم أعد تشغيل الخادم لتفعيل النماذج السحابية.",
       rateLimitedTitle: "تم تجاوز حدّ الطلبات المؤقت",
+      concurrentStreamTitle: "يوجد رد قيد التوليد حالياً",
       proRequiredTitle: "يتطلب هذا النموذج باقة ChatPhoton Pro",
       quotaExceededTitle: "تم استهلاك الحصة اليومية للرسائل",
       streamErrorTitle: "تعذّر إكمال الإجابة",

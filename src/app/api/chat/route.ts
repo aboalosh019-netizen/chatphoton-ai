@@ -20,6 +20,7 @@ import {
   buildRateLimitHeaders,
   checkDistributedRateLimit,
 } from "@/lib/security/rate-limit";
+import { acquireChatStreamLock } from "@/lib/security/stream-lock";
 import { requireApiAuth } from "@/lib/supabase/auth-guard";
 import type {
   Json,
@@ -180,7 +181,36 @@ export async function POST(request: NextRequest) {
     }
   }
 
-  // 5c. Enforce subscription plan check, Fast-only 7-hour trial guard, input/image caps, & Pro model tier gating.
+  // 5c. Enforce strict distributed concurrency lock (max 1 active AI stream per user at any moment)
+  //     BEFORE consuming trial/daily quotas, creating conversations/messages, or calling upstream AI.
+  const lockDecision = await acquireChatStreamLock({
+    userId: user.id,
+    supabase,
+  });
+
+  if (!lockDecision.acquired) {
+    const concurrentHeaders: Record<string, string> = {
+      ...rateHeaders,
+      "Retry-After": String(lockDecision.retryAfterSeconds),
+    };
+    return NextResponse.json(
+      {
+        error: "CONCURRENT_STREAM_ACTIVE",
+        message:
+          locale === "ar"
+            ? "يوجد رد ذكاء اصطناعي قيد التوليد حالياً في حسابك. يرجى انتظار اكتماله أو إيقافه قبل إرسال رسالة جديدة."
+            : "Another AI response is currently streaming on your account. Please wait for it to finish or stop it before sending a new message.",
+        retryAfterSeconds: lockDecision.retryAfterSeconds,
+      },
+      { status: 429, headers: concurrentHeaders },
+    );
+  }
+
+  const streamLock = lockDecision.handle;
+  let lockTransferredToStream = false;
+
+  try {
+    // 5d. Enforce subscription plan check, Fast-only 7-hour trial guard, input/image caps, & Pro model tier gating.
   const planResolution = await loadUserEffectivePlan(supabase, user.id);
   const effectivePlan = planResolution.plan;
   const isPaidPro = effectivePlan !== "free";
@@ -639,180 +669,228 @@ export async function POST(request: NextRequest) {
     });
   }
 
-  // 9. Stream live tokens & tool events via SSE with AbortSignal cancellation & PostgreSQL persistence.
-  const stream = new ReadableStream<Uint8Array>({
-    async start(controller) {
-      let assistantText = "";
-      let finishReason: string | undefined;
-      let emittedError = false;
-      const toolTraceMap = new Map<string, StoredToolInvocationJson>();
-      let finalCitations: readonly GroundingCitation[] = [];
-      let finalSearchQueries: readonly string[] = [];
+    // 9. Stream live tokens & tool events via SSE with AbortSignal cancellation & PostgreSQL persistence.
+    const streamAbortController = new AbortController();
+    let abortReleaseSafetyTimer: ReturnType<typeof setTimeout> | null = null;
 
-      const safeEnqueue = (payload: string) => {
-        if (request.signal.aborted) return;
-        try {
-          controller.enqueue(encoder.encode(payload));
-        } catch {
-          // Stream already closed by client disconnect.
-        }
-      };
+    const clearAbortSafetyTimer = () => {
+      if (abortReleaseSafetyTimer !== null) {
+        clearTimeout(abortReleaseSafetyTimer);
+        abortReleaseSafetyTimer = null;
+      }
+    };
 
-      safeEnqueue(
-        encodeChatSseEvent({
-          type: "meta",
-          conversationId,
-          title: conversationTitle,
-          userMessageId: persistedUserMessageId,
-          model: verifiedModel.id,
-          ...(metaHydratedAttachments
-            ? { attachments: metaHydratedAttachments }
-            : {}),
-        }),
-      );
+    const onRequestAbort = () => {
+      streamAbortController.abort();
+      if (abortReleaseSafetyTimer === null) {
+        abortReleaseSafetyTimer = setTimeout(() => {
+          void streamLock.release();
+        }, 2_000);
+        abortReleaseSafetyTimer.unref?.();
+      }
+    };
 
-      try {
-        const providerStream = provider.generateStream({
-          model: verifiedModel.id,
-          messages: trimmedForProvider,
-          systemInstruction: effectiveSystemInstruction,
-          enabledTools,
-          locale,
-          signal: request.signal,
-          maxOutputTokens: guardResult.maxTokens,
-        });
+    if (request.signal.aborted) {
+      streamAbortController.abort();
+    } else {
+      request.signal.addEventListener("abort", onRequestAbort, { once: true });
+    }
 
-        for await (const event of providerStream) {
-          if (request.signal.aborted) {
-            finishReason = "ABORTED";
-            break;
+    const stream = new ReadableStream<Uint8Array>({
+      async start(controller) {
+        let assistantText = "";
+        let finishReason: string | undefined;
+        let emittedError = false;
+        const toolTraceMap = new Map<string, StoredToolInvocationJson>();
+        let finalCitations: readonly GroundingCitation[] = [];
+        let finalSearchQueries: readonly string[] = [];
+
+        const isAborted = () =>
+          request.signal.aborted || streamAbortController.signal.aborted;
+
+        const safeEnqueue = (payload: string) => {
+          if (isAborted()) return;
+          try {
+            controller.enqueue(encoder.encode(payload));
+          } catch {
+            // Stream already closed by client disconnect.
           }
+        };
 
-          if (event.type === "delta") {
-            assistantText += event.text;
-            safeEnqueue(
-              encodeChatSseEvent({
-                type: "delta",
-                text: event.text,
-              }),
-            );
-          } else if (event.type === "tool_call") {
-            toolTraceMap.set(event.callId, {
-              callId: event.callId,
-              toolName: event.toolName,
-              args: event.args as { [key: string]: Json | undefined },
-              status: "running",
-            });
-            safeEnqueue(
-              encodeChatSseEvent({
-                type: "tool_call",
+        safeEnqueue(
+          encodeChatSseEvent({
+            type: "meta",
+            conversationId,
+            title: conversationTitle,
+            userMessageId: persistedUserMessageId,
+            model: verifiedModel.id,
+            ...(metaHydratedAttachments
+              ? { attachments: metaHydratedAttachments }
+              : {}),
+          }),
+        );
+
+        try {
+          const providerStream = provider.generateStream({
+            model: verifiedModel.id,
+            messages: trimmedForProvider,
+            systemInstruction: effectiveSystemInstruction,
+            enabledTools,
+            locale,
+            signal: streamAbortController.signal,
+            maxOutputTokens: guardResult.maxTokens,
+          });
+
+          for await (const event of providerStream) {
+            if (isAborted()) {
+              finishReason = "ABORTED";
+              break;
+            }
+
+            if (event.type === "delta") {
+              assistantText += event.text;
+              safeEnqueue(
+                encodeChatSseEvent({
+                  type: "delta",
+                  text: event.text,
+                }),
+              );
+            } else if (event.type === "tool_call") {
+              toolTraceMap.set(event.callId, {
                 callId: event.callId,
                 toolName: event.toolName,
-                args: event.args,
-              }),
-            );
-          } else if (event.type === "tool_result") {
-            const existing = toolTraceMap.get(event.callId);
-            toolTraceMap.set(event.callId, {
-              callId: event.callId,
-              toolName: event.toolName,
-              args: existing?.args ?? {},
-              status: event.ok ? "success" : "error",
-              summary: event.summary,
-              durationMs: event.durationMs,
-            });
-            safeEnqueue(
-              encodeChatSseEvent({
-                type: "tool_result",
+                args: event.args as { [key: string]: Json | undefined },
+                status: "running",
+              });
+              safeEnqueue(
+                encodeChatSseEvent({
+                  type: "tool_call",
+                  callId: event.callId,
+                  toolName: event.toolName,
+                  args: event.args,
+                }),
+              );
+            } else if (event.type === "tool_result") {
+              const existing = toolTraceMap.get(event.callId);
+              toolTraceMap.set(event.callId, {
                 callId: event.callId,
                 toolName: event.toolName,
-                ok: event.ok,
+                args: existing?.args ?? {},
+                status: event.ok ? "success" : "error",
                 summary: event.summary,
                 durationMs: event.durationMs,
-              }),
-            );
-          } else if (event.type === "citations") {
-            finalCitations = event.citations;
-            finalSearchQueries = event.searchQueries ?? [];
-            safeEnqueue(
-              encodeChatSseEvent({
-                type: "citations",
-                citations: event.citations,
-                ...(event.searchQueries
-                  ? { searchQueries: event.searchQueries }
-                  : {}),
-              }),
-            );
-          } else if (event.type === "done") {
-            finishReason = event.finishReason;
-          } else if (event.type === "error") {
+              });
+              safeEnqueue(
+                encodeChatSseEvent({
+                  type: "tool_result",
+                  callId: event.callId,
+                  toolName: event.toolName,
+                  ok: event.ok,
+                  summary: event.summary,
+                  durationMs: event.durationMs,
+                }),
+              );
+            } else if (event.type === "citations") {
+              finalCitations = event.citations;
+              finalSearchQueries = event.searchQueries ?? [];
+              safeEnqueue(
+                encodeChatSseEvent({
+                  type: "citations",
+                  citations: event.citations,
+                  ...(event.searchQueries
+                    ? { searchQueries: event.searchQueries }
+                    : {}),
+                }),
+              );
+            } else if (event.type === "done") {
+              finishReason = event.finishReason;
+            } else if (event.type === "error") {
+              emittedError = true;
+              safeEnqueue(
+                encodeChatSseEvent({
+                  type: "error",
+                  code: event.code,
+                  message: event.message,
+                }),
+              );
+              break;
+            }
+          }
+        } catch {
+          if (!isAborted()) {
             emittedError = true;
             safeEnqueue(
               encodeChatSseEvent({
                 type: "error",
-                code: event.code,
-                message: event.message,
+                code: "UPSTREAM_ERROR",
+                message:
+                  "An unexpected error occurred while generating the response.",
               }),
             );
-            break;
           }
-        }
-      } catch {
-        if (!request.signal.aborted) {
-          emittedError = true;
-          safeEnqueue(
-            encodeChatSseEvent({
-              type: "error",
-              code: "UPSTREAM_ERROR",
-              message:
-                "An unexpected error occurred while generating the response.",
-            }),
-          );
-        }
-      } finally {
-        let persistedAssistantId: string | null = null;
+        } finally {
+          request.signal.removeEventListener("abort", onRequestAbort);
+          clearAbortSafetyTimer();
 
-        // Persist completed or partially stopped assistant response + tool/citation metadata to PostgreSQL.
-        if (assistantText.trim().length > 0) {
-          try {
-            const metadataJson: StoredMessageMetadataJson = {
-              ...(toolTraceMap.size > 0
-                ? { toolInvocations: Array.from(toolTraceMap.values()) }
-                : {}),
-              ...(finalCitations.length > 0
-                ? {
-                    citations: finalCitations.map((c) => ({
-                      title: c.title,
-                      url: c.url,
-                      ...(c.domain ? { domain: c.domain } : {}),
-                    })),
-                  }
-                : {}),
-              ...(finalSearchQueries.length > 0
-                ? { searchQueries: [...finalSearchQueries] }
-                : {}),
-            };
+          let persistedAssistantId: string | null = null;
 
-            const hasMetadata = Object.keys(metadataJson).length > 0;
+          // Persist completed or partially stopped assistant response + tool/citation metadata to PostgreSQL.
+          if (assistantText.trim().length > 0) {
+            try {
+              const metadataJson: StoredMessageMetadataJson = {
+                ...(toolTraceMap.size > 0
+                  ? { toolInvocations: Array.from(toolTraceMap.values()) }
+                  : {}),
+                ...(finalCitations.length > 0
+                  ? {
+                      citations: finalCitations.map((c) => ({
+                        title: c.title,
+                        url: c.url,
+                        ...(c.domain ? { domain: c.domain } : {}),
+                      })),
+                    }
+                  : {}),
+                ...(finalSearchQueries.length > 0
+                  ? { searchQueries: [...finalSearchQueries] }
+                  : {}),
+              };
 
-            let savedId: string | null = null;
-            if (hasMetadata) {
-              const withMetaInsert = await supabase
-                .from("messages")
-                .insert({
-                  conversation_id: conversationId,
-                  user_id: user.id,
-                  role: "assistant",
-                  content: assistantText,
-                  attachments: [],
-                  metadata: metadataJson as unknown as Json,
-                })
-                .select("id")
-                .single();
+              const hasMetadata = Object.keys(metadataJson).length > 0;
 
-              if (withMetaInsert.error) {
-                // Fallback if Migration 002 (`metadata` column) has not been applied yet.
-                const legacyInsert = await supabase
+              let savedId: string | null = null;
+              if (hasMetadata) {
+                const withMetaInsert = await supabase
+                  .from("messages")
+                  .insert({
+                    conversation_id: conversationId,
+                    user_id: user.id,
+                    role: "assistant",
+                    content: assistantText,
+                    attachments: [],
+                    metadata: metadataJson as unknown as Json,
+                  })
+                  .select("id")
+                  .single();
+
+                if (withMetaInsert.error) {
+                  // Fallback if Migration 002 (`metadata` column) has not been applied yet.
+                  const legacyInsert = await supabase
+                    .from("messages")
+                    .insert({
+                      conversation_id: conversationId,
+                      user_id: user.id,
+                      role: "assistant",
+                      content: assistantText,
+                      attachments: [],
+                    })
+                    .select("id")
+                    .single();
+                  savedId = legacyInsert.data?.id ?? null;
+                } else {
+                  savedId = withMetaInsert.data?.id ?? null;
+                }
+              } else {
+                const plainInsert = await supabase
                   .from("messages")
                   .insert({
                     conversation_id: conversationId,
@@ -823,61 +901,60 @@ export async function POST(request: NextRequest) {
                   })
                   .select("id")
                   .single();
-                savedId = legacyInsert.data?.id ?? null;
-              } else {
-                savedId = withMetaInsert.data?.id ?? null;
+                savedId = plainInsert.data?.id ?? null;
               }
-            } else {
-              const plainInsert = await supabase
-                .from("messages")
-                .insert({
-                  conversation_id: conversationId,
-                  user_id: user.id,
-                  role: "assistant",
-                  content: assistantText,
-                  attachments: [],
+
+              persistedAssistantId = savedId;
+
+              await supabase
+                .from("conversations")
+                .update({
+                  model: verifiedModel.id,
+                  updated_at: new Date().toISOString(),
                 })
-                .select("id")
-                .single();
-              savedId = plainInsert.data?.id ?? null;
+                .eq("id", conversationId)
+                .eq("user_id", user.id);
+            } catch {
+              // Never surface internal DB errors inside a closing stream.
             }
+          }
 
-            persistedAssistantId = savedId;
+          if (!emittedError && !isAborted()) {
+            safeEnqueue(
+              encodeChatSseEvent({
+                type: "done",
+                assistantMessageId: persistedAssistantId,
+                finishReason: finishReason ?? "STOP",
+              }),
+            );
+          }
 
-            await supabase
-              .from("conversations")
-              .update({
-                model: verifiedModel.id,
-                updated_at: new Date().toISOString(),
-              })
-              .eq("id", conversationId)
-              .eq("user_id", user.id);
+          await streamLock.release();
+
+          try {
+            controller.close();
           } catch {
-            // Never surface internal DB errors inside a closing stream.
+            // Ignore if already closed.
           }
         }
+      },
+      async cancel() {
+        streamAbortController.abort();
+        request.signal.removeEventListener("abort", onRequestAbort);
+        clearAbortSafetyTimer();
+        await streamLock.release();
+      },
+    });
 
-        if (!emittedError && !request.signal.aborted) {
-          safeEnqueue(
-            encodeChatSseEvent({
-              type: "done",
-              assistantMessageId: persistedAssistantId,
-              finishReason: finishReason ?? "STOP",
-            }),
-          );
-        }
+    lockTransferredToStream = true;
 
-        try {
-          controller.close();
-        } catch {
-          // Ignore if already closed.
-        }
-      }
-    },
-  });
-
-  return new Response(stream, {
-    status: 200,
-    headers: { ...SSE_RESPONSE_HEADERS, ...rateHeaders },
-  });
+    return new Response(stream, {
+      status: 200,
+      headers: { ...SSE_RESPONSE_HEADERS, ...rateHeaders },
+    });
+  } finally {
+    if (!lockTransferredToStream) {
+      await streamLock.release();
+    }
+  }
 }

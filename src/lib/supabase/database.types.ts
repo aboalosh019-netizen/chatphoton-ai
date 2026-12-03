@@ -288,6 +288,30 @@ export type Database = {
           },
         ];
       };
+      active_chat_streams: {
+        Row: {
+          user_id: string;
+          lock_token: string;
+          acquired_at: string;
+          updated_at: string;
+          expires_at: string;
+        };
+        Insert: {
+          user_id: string;
+          lock_token: string;
+          acquired_at?: string;
+          updated_at?: string;
+          expires_at: string;
+        };
+        Update: {
+          user_id?: string;
+          lock_token?: string;
+          acquired_at?: string;
+          updated_at?: string;
+          expires_at?: string;
+        };
+        Relationships: [];
+      };
     };
     Views: Record<string, never>;
     Functions: {
@@ -303,6 +327,29 @@ export type Database = {
         Args: {
           p_user_id: string;
           p_code: string;
+        };
+        Returns: Json;
+      };
+      acquire_chat_stream_lock: {
+        Args: {
+          p_user_id: string;
+          p_lock_token: string;
+          p_ttl_seconds?: number;
+        };
+        Returns: Json;
+      };
+      refresh_chat_stream_lock: {
+        Args: {
+          p_user_id: string;
+          p_lock_token: string;
+          p_ttl_seconds?: number;
+        };
+        Returns: Json;
+      };
+      release_chat_stream_lock: {
+        Args: {
+          p_user_id: string;
+          p_lock_token: string;
         };
         Returns: Json;
       };

@@ -948,6 +948,34 @@ export function NexaWorkspaceProvider({
             return;
           }
 
+          if (errCode === "CONCURRENT_STREAM_ACTIVE") {
+            activeStreamTargetRef.current = null;
+            const safeMsg = errPayload.message ?? t.chat.streamErrorDefault;
+            setConversations((prev) =>
+              prev.map((conv) =>
+                conv.id === resolvedConvId
+                  ? {
+                      ...conv,
+                      messages: conv.messages.map((m) =>
+                        m.id === params.assistantPlaceholderId
+                          ? { ...m, status: "error", errorMessage: safeMsg }
+                          : m,
+                      ),
+                    }
+                  : conv,
+              ),
+            );
+            setBanner({
+              id: createClientId(),
+              tone: "warning",
+              title: t.chat.concurrentStreamTitle,
+              description: safeMsg,
+              actionLabel: t.chat.regenerateResponse,
+              actionKind: "regenerate",
+            });
+            return;
+          }
+
           if (res.status === 429 || errCode === "RATE_LIMITED") {
             const safeMsg = errPayload.message ?? t.chat.streamErrorDefault;
             setConversations((prev) =>
@@ -1273,6 +1301,7 @@ export function NexaWorkspaceProvider({
       t.billing.unlockModelDesc,
       t.billing.viewPlansCta,
       t.chat.cloudProviderSetupDesc,
+      t.chat.concurrentStreamTitle,
       t.chat.proRequiredTitle,
       t.chat.providerSetupDesc,
       t.chat.providerSetupTitle,

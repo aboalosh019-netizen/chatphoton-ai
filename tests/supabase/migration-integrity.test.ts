@@ -147,3 +147,49 @@ describe("supabase/migrations/003_monetization_and_quotas.sql", () => {
     expect(sql003).toContain("'cycle_30d'");
   });
 });
+
+describe("supabase/migrations/005_chat_stream_concurrency_lock.sql", () => {
+  const sql005Path = resolve(
+    process.cwd(),
+    "supabase/migrations/005_chat_stream_concurrency_lock.sql",
+  );
+  const sql005 = readFileSync(sql005Path, "utf8");
+
+  it("creates public.active_chat_streams keyed by user_id with RLS and zero client policies", () => {
+    expect(sql005).toContain(
+      "create table if not exists public.active_chat_streams",
+    );
+    expect(sql005).toContain(
+      "user_id uuid primary key references auth.users(id) on delete cascade",
+    );
+    expect(sql005).toContain(
+      "alter table public.active_chat_streams enable row level security;",
+    );
+    expect(sql005).toContain("idx_active_chat_streams_expires_at");
+    expect(sql005).not.toMatch(
+      /create policy[^;]*?on public\.active_chat_streams/i,
+    );
+  });
+
+  it("defines hardened atomic SECURITY DEFINER acquire, refresh, and release RPCs", () => {
+    for (const fn of [
+      "public.acquire_chat_stream_lock(",
+      "public.refresh_chat_stream_lock(",
+      "public.release_chat_stream_lock(",
+    ]) {
+      expect(sql005).toContain(`create or replace function ${fn}`);
+    }
+    expect(sql005.match(/security definer/gi)?.length ?? 0).toBeGreaterThanOrEqual(
+      3,
+    );
+    expect(sql005.match(/set search_path = ''/gi)?.length ?? 0).toBeGreaterThanOrEqual(
+      3,
+    );
+    expect(sql005).toContain("on conflict (user_id) do update");
+    expect(sql005).toContain(
+      "where public.active_chat_streams.expires_at <= v_now",
+    );
+    expect(sql005).toContain("and acs.lock_token = v_token");
+    expect(sql005.match(/revoke all on function/gi)?.length ?? 0).toBe(3);
+  });
+});
