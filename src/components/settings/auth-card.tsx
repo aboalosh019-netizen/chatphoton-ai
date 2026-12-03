@@ -48,7 +48,7 @@ function AuthStatusBanner({
   readonly state: AuthActionState;
   readonly urlError: string | null;
 }) {
-  const { t } = useLocale();
+  const { t, locale } = useLocale();
 
   if (state.status === "verification_sent") {
     return (
@@ -137,7 +137,7 @@ function AuthStatusBanner({
 }
 
 function AuthCardInner({ mode }: { readonly mode: AuthMode }) {
-  const { t, toggleLocale } = useLocale();
+  const { t, locale, toggleLocale } = useLocale();
   const searchParams = useSearchParams();
   const nextParam = searchParams.get("next") ?? "";
   const urlError = searchParams.get("error");
@@ -249,9 +249,24 @@ function AuthCardInner({ mode }: { readonly mode: AuthMode }) {
                   type="email"
                   required
                   autoComplete="email"
-                  placeholder={t.auth.emailPlaceholder}
+                  placeholder={mode === "signup" ? "name@gmail.com" : t.auth.emailPlaceholder}
+                  pattern={mode === "signup" ? "[a-zA-Z0-9]+(\\.[a-zA-Z0-9]+)*@[gG][mM][aA][iI][lL]\\.[cC][oO][mM]" : undefined}
+                  title={
+                    mode === "signup"
+                      ? locale === "ar"
+                        ? "التسجيل متاح ببريد @gmail.com فقط بدون علامة (+)"
+                        : "Use a @gmail.com address without '+' aliases"
+                      : undefined
+                  }
                   dir="ltr"
                 />
+                {mode === "signup" && (
+                  <p className="text-[11px] text-muted-foreground">
+                    {locale === "ar"
+                      ? "التسجيل متاح لحسابات @gmail.com فقط (بدون علامة +) ويشمل 3 رسائل مجانية لتجربة Pro."
+                      : "Sign-up requires a @gmail.com address (no '+' aliases) and includes 3 free Pro trial messages."}
+                  </p>
+                )}
               </div>
             )}
 

@@ -6,6 +6,25 @@ const emailField = z
   .max(254)
   .transform((v) => v.toLowerCase());
 
+const GMAIL_LOCAL_REGEX = /^[a-z0-9]+(\.[a-z0-9]+)*$/;
+
+export function isAllowedGmailAddress(email: string): boolean {
+  const cleaned = email.trim().toLowerCase();
+  const parts = cleaned.split("@");
+  if (parts.length !== 2) return false;
+  const [localPart, domainPart] = parts;
+  if (domainPart !== "gmail.com") return false;
+  if (!localPart || localPart.includes("+") || !GMAIL_LOCAL_REGEX.test(localPart)) {
+    return false;
+  }
+  return true;
+}
+
+const signUpEmailField = emailField.refine(isAllowedGmailAddress, {
+  message:
+    "التسجيل متاح ببريد @gmail.com فقط بدون علامة (+) — Registration is limited to @gmail.com only (no '+' aliases).",
+});
+
 const passwordField = z
   .string()
   .min(8, { error: "Password must be at least 8 characters." })
@@ -26,7 +45,7 @@ export const signUpSchema = z
       .trim()
       .min(1, { error: "Display name is required." })
       .max(80, { error: "Display name must not exceed 80 characters." }),
-    email: emailField,
+    email: signUpEmailField,
     password: passwordField,
     next: z.string().optional(),
   })
