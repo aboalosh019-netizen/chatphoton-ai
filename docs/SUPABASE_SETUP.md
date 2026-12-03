@@ -61,19 +61,24 @@ In the Supabase Dashboard, go to **Authentication → URL Configuration**:
    - `https://chatphoton.ai/auth/callback`
    - `https://chatphoton.ai/auth/callback**`
    - `https://chatphoton.ai/reset-password`
-3. Under **Authentication → Providers → Email**:
-   - Keep **Enable Email provider** turned ON.
-   - For instant local testing without SMTP, you can optionally toggle **Confirm email** OFF in development, or inspect confirmation links in **Authentication → Users** / Supabase Inbucket.
+3. Under **Authentication → Providers → Google (Primary Recommended)**:
+   - Turn **Enable Sign in with Google** ON.
+   - Add your Google Cloud OAuth 2.0 **Client ID** and **Client Secret**, and register `https://<your-project-ref>.supabase.co/auth/v1/callback` under **Authorized redirect URIs** in Google Cloud Console.
+4. Under **Authentication → Providers → Email**:
+   - Keep **Enable Email provider** turned ON (restricted strictly to `@gmail.com` with canonical `.` and `+alias` uniqueness enforced by the app and Migration `006`).
+   - Keep **Confirm email** turned ON in production to verify Gmail inbox ownership. For instant local testing without SMTP, you can optionally toggle **Confirm email** OFF in development, or inspect confirmation links in **Authentication → Users** / Supabase Inbucket.
 
 ---
 
-## 4. Run the Database Migrations (`001`, `002`, and `003`)
+## 4. Run the Database Migrations (`001` through `006`)
 
 ### Option A — Supabase Dashboard SQL Editor (Fastest)
 1. Open **SQL Editor → New query** in the Supabase Dashboard.
 2. Paste and run [`supabase/migrations/001_initial_schema.sql`](../supabase/migrations/001_initial_schema.sql), confirming `Success. No rows returned`.
 3. Paste and run [`supabase/migrations/002_storage_and_phase5.sql`](../supabase/migrations/002_storage_and_phase5.sql) to provision the private `chat-attachments` Storage bucket, per-user `storage.objects` RLS policies, and the `messages.metadata` column for AI tool traces and grounding citations.
 4. Paste and run [`supabase/migrations/003_monetization_and_quotas.sql`](../supabase/migrations/003_monetization_and_quotas.sql) to provision Free/Pro plan columns on `profiles`, the `daily_usage`, `redeem_codes`, and `redeem_redemptions` tables with strict RLS, and the atomic `consume_daily_quota` and `redeem_pro_code` RPC functions.
+5. Paste and run [`supabase/migrations/004_security_hardening.sql`](../supabase/migrations/004_security_hardening.sql) and [`supabase/migrations/005_chat_stream_concurrency_lock.sql`](../supabase/migrations/005_chat_stream_concurrency_lock.sql).
+6. Paste and run [`supabase/migrations/006_anti_farming_gmail_auth.sql`](../supabase/migrations/006_anti_farming_gmail_auth.sql) to enforce `@gmail.com`-only email registrations and canonical Gmail uniqueness (blocking `.` and `+alias` duplicate accounts) across `auth.users` and `public.profiles`.
 
 ### Option B — Supabase CLI
 ```bash

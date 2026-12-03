@@ -73,6 +73,7 @@ export type Database = {
           id: string;
           display_name: string | null;
           avatar_url: string | null;
+          canonical_email: string | null;
           plan: "free" | "pro";
           pro_expires_at: string | null;
           created_at: string;
@@ -81,6 +82,7 @@ export type Database = {
           id: string;
           display_name?: string | null;
           avatar_url?: string | null;
+          canonical_email?: string | null;
           plan?: "free" | "pro";
           pro_expires_at?: string | null;
           created_at?: string;
@@ -89,6 +91,7 @@ export type Database = {
           id?: string;
           display_name?: string | null;
           avatar_url?: string | null;
+          canonical_email?: string | null;
           plan?: "free" | "pro";
           pro_expires_at?: string | null;
           created_at?: string;
@@ -350,6 +353,19 @@ export type Database = {
         Args: {
           p_user_id: string;
           p_lock_token: string;
+        };
+        Returns: Json;
+      };
+      canonicalize_email: {
+        Args: {
+          p_email: string;
+        };
+        Returns: string | null;
+      };
+      check_canonical_email_conflict: {
+        Args: {
+          p_email: string;
+          p_exclude_user_id?: string | null;
         };
         Returns: Json;
       };

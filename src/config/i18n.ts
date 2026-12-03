@@ -266,6 +266,11 @@ export interface Dictionary {
     readonly forgotSubtitle: string;
     readonly resetTitle: string;
     readonly resetSubtitle: string;
+    readonly continueWithGoogle: string;
+    readonly googleRecommendedHint: string;
+    readonly orSignInWithEmailDivider: string;
+    readonly orSignUpWithGmailDivider: string;
+    readonly gmailOnlyHint: string;
     readonly emailLabel: string;
     readonly emailPlaceholder: string;
     readonly passwordLabel: string;
@@ -285,6 +290,9 @@ export interface Dictionary {
     readonly resetSentTitle: string;
     readonly resetSentDesc: string;
     readonly callbackErrorBanner: string;
+    readonly canonicalGmailConflictBanner: string;
+    readonly oauthCancelledBanner: string;
+    readonly oauthErrorBanner: string;
     readonly unconfiguredAuthNotice: string;
     readonly returnToWorkspace: string;
   };
@@ -627,8 +635,14 @@ export const dictionaries: Record<Locale, Dictionary> = {
       resetTitle: "Choose a new password",
       resetSubtitle:
         "Enter and confirm a strong password (at least 8 characters).",
+      continueWithGoogle: "Continue with Google",
+      googleRecommendedHint: "Fastest one-tap sign-in — recommended",
+      orSignInWithEmailDivider: "or sign in with email",
+      orSignUpWithGmailDivider: "or register with @gmail.com",
+      gmailOnlyHint:
+        "Only @gmail.com addresses are accepted (one account per Gmail inbox).",
       emailLabel: "Email address",
-      emailPlaceholder: "you@example.com",
+      emailPlaceholder: "you@gmail.com",
       passwordLabel: "Password",
       passwordPlaceholder: "••••••••••••",
       confirmPasswordLabel: "Confirm new password",
@@ -641,14 +655,20 @@ export const dictionaries: Record<Locale, Dictionary> = {
       noAccountPrompt: "Don't have an account?",
       haveAccountPrompt: "Already have an account?",
       rememberPasswordPrompt: "Remembered your password?",
-      verificationSentTitle: "Check your inbox",
+      verificationSentTitle: "Check your Gmail inbox",
       verificationSentDesc:
-        "We sent a confirmation link to your email address. Open it to activate your ChatPhoton AI account.",
+        "We sent a confirmation link to your @gmail.com address. Open it to activate your ChatPhoton AI account.",
       resetSentTitle: "Recovery email sent",
       resetSentDesc:
         "If an account exists for that email, a password reset link is on its way.",
       callbackErrorBanner:
         "The authentication link expired or could not be verified. Please request a new one.",
+      canonicalGmailConflictBanner:
+        "An account with this Gmail address already exists (dots and +aliases share the same Gmail inbox). Please sign in with your original method.",
+      oauthCancelledBanner:
+        "Google sign-in was cancelled. Click Continue with Google whenever you're ready.",
+      oauthErrorBanner:
+        "Could not start Google sign-in. Verify Google OAuth is enabled in Supabase Authentication settings.",
       unconfiguredAuthNotice:
         "Supabase credentials are not configured yet. Add NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY in .env.local (see docs/SUPABASE_SETUP.md).",
       returnToWorkspace: "Return to workspace",
@@ -988,8 +1008,14 @@ export const dictionaries: Record<Locale, Dictionary> = {
         "أدخل بريدك الإلكتروني وسنرسل إليك رابط استعادة آمن.",
       resetTitle: "تعيين كلمة مرور جديدة",
       resetSubtitle: "أدخل كلمة مرور قوية ومطابقة (8 أحرف على الأقل).",
+      continueWithGoogle: "المتابعة باستخدام Google",
+      googleRecommendedHint: "الدخول الأسرع بنقرة واحدة — موصى به",
+      orSignInWithEmailDivider: "أو تسجيل الدخول بالبريد",
+      orSignUpWithGmailDivider: "أو التسجيل عبر بريد @gmail.com",
+      gmailOnlyHint:
+        "يُقبل بريد @gmail.com فقط للتسجيل (حساب واحد لكل بريد Gmail).",
       emailLabel: "البريد الإلكتروني",
-      emailPlaceholder: "you@example.com",
+      emailPlaceholder: "you@gmail.com",
       passwordLabel: "كلمة المرور",
       passwordPlaceholder: "••••••••••••",
       confirmPasswordLabel: "تأكيد كلمة المرور الجديدة",
@@ -1002,14 +1028,20 @@ export const dictionaries: Record<Locale, Dictionary> = {
       noAccountPrompt: "ليس لديك حساب؟",
       haveAccountPrompt: "لديك حساب بالفعل؟",
       rememberPasswordPrompt: "تذكّرت كلمة المرور؟",
-      verificationSentTitle: "تحقّق من بريدك الإلكتروني",
+      verificationSentTitle: "تحقّق من بريد Gmail الخاص بك",
       verificationSentDesc:
-        "أرسلنا رابط التفعيل إلى بريدك الإلكتروني. افتح الرابط لتفعيل حسابك في ChatPhoton AI.",
+        "أرسلنا رابط التفعيل إلى بريد @gmail.com الخاص بك. افتح الرابط لتفعيل حسابك في ChatPhoton AI.",
       resetSentTitle: "تم إرسال رابط الاستعادة",
       resetSentDesc:
         "إذا كان هناك حساب مرتبط بهذا البريد، فسيصلك رابط إعادة تعيين كلمة المرور قريباً.",
       callbackErrorBanner:
         "انتهت صلاحية رابط المصادقة أو تعذّر التحقق منه. يرجى طلب رابط جديد.",
+      canonicalGmailConflictBanner:
+        "يوجد حساب مرتبط بهذا البريد بالفعل (النقاط وعلامات + تتبع لنفس بريد Gmail). يرجى تسجيل الدخول بطريقتك الأصلية.",
+      oauthCancelledBanner:
+        "تم إلغاء تسجيل الدخول عبر Google. يمكنك النقر على المتابعة باستخدام Google في أي وقت.",
+      oauthErrorBanner:
+        "تعذّر بدء تسجيل الدخول عبر Google. تحقّق من تفعيل مزوّد Google في إعدادات Supabase Auth.",
       unconfiguredAuthNotice:
         "لم يتم إعداد مفاتيح Supabase بعد. أضف NEXT_PUBLIC_SUPABASE_URL و NEXT_PUBLIC_SUPABASE_ANON_KEY في ملف .env.local (راجع docs/SUPABASE_SETUP.md).",
       returnToWorkspace: "العودة إلى مساحة العمل",
