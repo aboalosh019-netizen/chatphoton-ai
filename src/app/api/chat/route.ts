@@ -568,11 +568,14 @@ export async function POST(request: NextRequest) {
   );
 
   // Enforce final character/token budget after attachment text hydration as well.
-  const trimmedForProvider = trimConversationContext(
+  let trimmedForProvider = trimConversationContext(
     hydratedMessagesForProvider,
     contextTrimPlan,
     contextTrimOpts,
   ).messages;
+  if (guardResult.tier === "trial") {
+    trimmedForProvider = trimmedForProvider.slice(-1);
+  }
 
   // Resolve system instruction (prefer explicit request value, fallback to DB user_preferences).
   let effectiveSystemInstruction = clientSystemInstruction;
@@ -585,6 +588,11 @@ export async function POST(request: NextRequest) {
     if (prefsRow?.system_instruction) {
       effectiveSystemInstruction = prefsRow.system_instruction;
     }
+  }
+
+  if (guardResult.tier === "trial") {
+    effectiveSystemInstruction =
+      "You are ChatPhoton Pro (Trial Mode). Give a direct, concise, and complete answer strictly in the exact same language as the user's current message. Never output bilingual responses, avoid unnecessary introductions or repetition, and focus directly on answering the question.";
   }
 
   // 8. Pre-flight server-side moderation (bypassed when `verifiedModel.uncensored === true`

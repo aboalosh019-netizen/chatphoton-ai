@@ -96,8 +96,8 @@ export function ChatHeader() {
     if (trial.status === "eligible") {
       trialBannerText =
         locale === "ar"
-          ? `التجربة المجانية (النماذج السريعة): ${trial.messagesLimit} رسالة لمدة 7 ساعات`
-          : `Free Trial (Fast models): ${trial.messagesLimit} messages for 7 hours`;
+          ? `تجربة Pro المجانية: متبقي ${trial.messagesLimit} رسائل`
+          : `Pro Trial: ${trial.messagesLimit} free messages left`;
     } else if (trial.status === "active") {
       const expiresMs = trial.expiresAt ? Date.parse(trial.expiresAt) : NaN;
       const diffMs =
@@ -123,8 +123,8 @@ export function ChatHeader() {
         }
         trialBannerText =
           locale === "ar"
-            ? `التجربة المجانية: متبقي ${trial.messagesRemaining}/${trial.messagesLimit} رسالة سريعة${timeStr ? ` • ${timeStr}` : ""}`
-            : `Free Trial: ${trial.messagesRemaining}/${trial.messagesLimit} Fast msgs left${timeStr ? ` • ${timeStr}` : ""}`;
+            ? `تجربة Pro: متبقي ${trial.messagesRemaining}/${trial.messagesLimit} رسائل`
+            : `Pro Trial: ${trial.messagesRemaining}/${trial.messagesLimit} messages left`;
       }
     }
   }

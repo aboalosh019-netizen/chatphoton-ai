@@ -140,8 +140,8 @@ export function ModelSelector({
               ? t.billing.planPro
               : trialActive
                 ? locale === "ar"
-                  ? "تجربة سريعة"
-                  : "Fast Trial"
+                  ? "تجربة Pro"
+                  : "Pro Trial"
                 : t.billing.planFree}
           </span>
         </DropdownMenuLabel>

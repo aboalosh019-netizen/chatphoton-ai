@@ -21,7 +21,7 @@ export interface PlanDefinition {
 export interface TrialLimitsDefinition {
   readonly durationHours: number;
   readonly totalFastMessages: number;
-  readonly allowProModels: false;
+  readonly allowProModels: boolean;
   readonly maxInputChars: number;
   readonly maxContextMessages: number;
   readonly maxContextChars: number;
@@ -38,14 +38,14 @@ export const ROLLING_CYCLE_DAYS = 30;
  *  - Max 2,000 input chars/message, 4,000-token context window (16,000 chars), maxTokens = 1,024.
  */
 export const TRIAL_LIMITS: TrialLimitsDefinition = {
-  durationHours: 7,
-  totalFastMessages: 15,
-  allowProModels: false,
-  maxInputChars: 2_000,
-  maxContextMessages: 10,
-  maxContextChars: 16_000,
-  maxEstimatedContextTokens: 4_000,
-  maxOutputTokens: 1_024,
+  durationHours: 0,
+  totalFastMessages: 3,
+  allowProModels: true,
+  maxInputChars: 700,
+  maxContextMessages: 1,
+  maxContextChars: 700,
+  maxEstimatedContextTokens: 400,
+  maxOutputTokens: 300,
   maxImagesPerMessage: 2,
 };
 
@@ -121,7 +121,13 @@ export interface AccountUsageSnapshot {
 export function hasProModelAccess(
   usage: Pick<AccountUsageSnapshot, "plan" | "trial">,
 ): boolean {
-  return usage.plan === "pro";
+  if (usage.plan === "pro") return true;
+  const trial = usage.trial;
+  return Boolean(
+    trial &&
+      (trial.status === "eligible" || trial.status === "active") &&
+      trial.messagesRemaining > 0,
+  );
 }
 
 export interface EffectivePlanResolution {
