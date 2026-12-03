@@ -312,17 +312,13 @@ export type VerifiedModelConfig = Omit<AIModelConfig, "id"> & {
   readonly id: VerifiedModelId;
 };
 
-const TEMPORARILY_HIDDEN_MODEL_IDS = new Set<VerifiedModelId>([
+const ACTIVE_MODEL_IDS = new Set<VerifiedModelId>([
+  "gemini-3.5-flash-lite",
   "venice-uncensored-1-2",
-  "deepseek-v4.1-flash-abliterated",
-  "deepseek-v4.1-flash-fast",
-  "minimax-m3.1-flash",
 ]);
 
 export const AI_MODELS: readonly VerifiedModelConfig[] =
-  AI_MODELS_CATALOG.filter(
-    (model) => !TEMPORARILY_HIDDEN_MODEL_IDS.has(model.id),
-  );
+  AI_MODELS_CATALOG.filter((model) => ACTIVE_MODEL_IDS.has(model.id));
 
 export const DEFAULT_MODEL_ID: VerifiedModelId = "gemini-3.5-flash-lite";
 
