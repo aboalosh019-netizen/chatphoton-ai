@@ -98,6 +98,15 @@ export interface Dictionary {
     readonly showLineNumbers: string;
     readonly hideLineNumbers: string;
     readonly dismissBanner: string;
+    readonly previewCode: string;
+    readonly previewAria: string;
+    readonly artifactCode: string;
+    readonly artifactPreview: string;
+    readonly artifactViewportDesktop: string;
+    readonly artifactViewportMobile: string;
+    readonly artifactReload: string;
+    readonly artifactDownload: string;
+    readonly artifactClose: string;
     readonly signInRequiredTitle: string;
     readonly signInRequiredDesc: string;
     readonly supabaseSetupTitle: string;
@@ -441,6 +450,15 @@ export const dictionaries: Record<Locale, Dictionary> = {
       showLineNumbers: "Show line numbers",
       hideLineNumbers: "Hide line numbers",
       dismissBanner: "Dismiss notice",
+      previewCode: "Preview",
+      previewAria: "Open code preview",
+      artifactCode: "Code",
+      artifactPreview: "Preview",
+      artifactViewportDesktop: "Desktop",
+      artifactViewportMobile: "Mobile",
+      artifactReload: "Reload",
+      artifactDownload: "Download",
+      artifactClose: "Close",
       signInRequiredTitle: "Sign in to chat with ChatPhoton AI",
       signInRequiredDesc:
         "Sign in with your account so responses stream securely from the server and sync to your workspace.",
@@ -838,6 +856,15 @@ export const dictionaries: Record<Locale, Dictionary> = {
       showLineNumbers: "إظهار أرقام الأسطر",
       hideLineNumbers: "إخفاء أرقام الأسطر",
       dismissBanner: "إغلاق التنبيه",
+      previewCode: "معاينة",
+      previewAria: "فتح معاينة الشيفرة",
+      artifactCode: "الشيفرة",
+      artifactPreview: "معاينة",
+      artifactViewportDesktop: "حاسوب",
+      artifactViewportMobile: "هاتف",
+      artifactReload: "إعادة تحميل",
+      artifactDownload: "تنزيل",
+      artifactClose: "إغلاق",
       signInRequiredTitle: "سجّل الدخول للتحدث مع ChatPhoton AI",
       signInRequiredDesc:
         "سجّل الدخول بحسابك لبثّ الإجابات بأمان من الخادم ومزامنة محادثاتك في مساحة العمل.",

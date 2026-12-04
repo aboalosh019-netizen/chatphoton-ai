@@ -238,10 +238,12 @@ export function MessageBubble({
   message,
   canRegenerate = false,
   onRegenerate,
+  onPreviewCodeBlock,
 }: {
   readonly message: ChatMessage;
   readonly canRegenerate?: boolean;
   readonly onRegenerate?: () => void;
+  readonly onPreviewCodeBlock?: (code: string, language: string) => void;
 }) {
   const { t } = useLocale();
   const [copied, setCopied] = useState(false);
@@ -357,7 +359,7 @@ export function MessageBubble({
         )}
 
         {message.content ? (
-          <MarkdownRenderer content={message.content} />
+          <MarkdownRenderer content={message.content} onPreviewCodeBlock={onPreviewCodeBlock} />
         ) : null}
 
         {message.citations && message.citations.length > 0 && (

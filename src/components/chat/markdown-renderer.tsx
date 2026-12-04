@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, Copy, ListOrdered, Type, WrapText } from "lucide-react";
+import { Check, Copy, Layout, ListOrdered, Type, WrapText } from "lucide-react";
 import { useEffect, useMemo, useState, type ComponentPropsWithoutRef } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -191,13 +191,13 @@ const TOKEN_CLASSES: Record<TokenKind, string> = {
   type: "text-accent-blue",
 };
 
-function CodeBlock({
-  language,
-  code,
-}: {
+interface CodeBlockProps {
   readonly language: string;
   readonly code: string;
-}) {
+  readonly onPreview?: (code: string, language: string) => void;
+}
+
+function CodeBlock({ language, code, onPreview }: CodeBlockProps) {
   const { t } = useLocale();
   const [copied, setCopied] = useState(false);
   const [showLineNumbers, setShowLineNumbers] = useState(() => {
@@ -226,6 +226,11 @@ function CodeBlock({
   const isSingleLine = lines.length === 1 && code.length < 80;
   const shouldShowNumbers = showLineNumbers && !isSingleLine;
 
+  const isPreviewable =
+    language.toLowerCase() === "html" ||
+    language.toLowerCase() === "htm" ||
+    language.toLowerCase() === "svg";
+
   async function handleCopy() {
     try {
       await navigator.clipboard.writeText(code);
@@ -247,6 +252,19 @@ function CodeBlock({
           {language || "text"}
         </span>
         <div className="flex items-center gap-1">
+          {isPreviewable && onPreview && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              onClick={() => onPreview(code, language)}
+              aria-label={t.chat.previewAria}
+              title={t.chat.previewAria}
+              className="size-6 rounded"
+            >
+              <Layout className="size-3.5" />
+            </Button>
+          )}
           <Button
             type="button"
             variant="ghost"
@@ -318,6 +336,7 @@ function CodeBlock({
 interface MarkdownRendererProps {
   readonly content: string;
   readonly className?: string;
+  readonly onPreviewCodeBlock?: (code: string, language: string) => void;
 }
 
 /**
@@ -329,6 +348,7 @@ interface MarkdownRendererProps {
 export function MarkdownRenderer({
   content,
   className,
+  onPreviewCodeBlock,
 }: MarkdownRendererProps) {
   return (
     <div
@@ -406,7 +426,11 @@ export function MarkdownRenderer({
 
             if (isBlock) {
               return (
-                <CodeBlock language={langMatch?.[1] ?? ""} code={raw} />
+                <CodeBlock
+                  language={langMatch?.[1] ?? ""}
+                  code={raw}
+                  onPreview={onPreviewCodeBlock}
+                />
               );
             }
 

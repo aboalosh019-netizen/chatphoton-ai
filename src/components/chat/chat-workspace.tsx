@@ -13,6 +13,7 @@ import {
 
 import { ChatComposer } from "@/components/chat/chat-composer";
 import { ChatHeader } from "@/components/chat/chat-header";
+import { ArtifactPreviewPanel } from "@/components/chat/artifact-preview-panel";
 import {
   MessageBubble,
   MessageSkeletonList,
@@ -26,7 +27,7 @@ import { useNexaWorkspace } from "@/hooks/use-nexa-workspace";
 
 export function ChatWorkspace() {
   const router = useRouter();
-  const { t } = useLocale();
+  const { t, dir } = useLocale();
   const {
     activeConversation,
     isStreaming,
@@ -39,7 +40,15 @@ export function ChatWorkspace() {
     retryLoadConversation,
     commandPaletteOpen,
     closeCommandPalette,
+    activeArtifact,
+    artifactPreviewOpen,
+    closeArtifactPreview,
+    openArtifactPreview,
   } = useNexaWorkspace();
+
+  const handlePreviewCodeBlock = (code: string, language: string) => {
+    openArtifactPreview({ code, language, messageId: activeConversation?.id ?? "unknown" });
+  };
 
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const nearBottomRef = useRef(true);
@@ -160,7 +169,7 @@ export function ChatWorkspace() {
         <div
           ref={scrollContainerRef}
           onScroll={handleScroll}
-          className="flex flex-1 flex-col overflow-y-auto"
+          className="flex flex-1 flex-col overflow-y-auto lg:max-w-[calc(100%-48%)]"
         >
           {isLoadingConversation ? (
             <div className="flex flex-1 flex-col">
@@ -192,6 +201,7 @@ export function ChatWorkspace() {
                       !isStreaming && msg.id === latestAssistantMessageId
                     }
                     onRegenerate={regenerateLastResponse}
+                    onPreviewCodeBlock={handlePreviewCodeBlock}
                   />
                 ))
               )}
@@ -232,6 +242,13 @@ export function ChatWorkspace() {
       )}
 
       <CommandPalette open={commandPaletteOpen} onClose={closeCommandPalette} />
+
+      <ArtifactPreviewPanel
+        artifact={activeArtifact}
+        isOpen={artifactPreviewOpen}
+        onClose={closeArtifactPreview}
+        dir={dir}
+      />
     </div>
   );
 }

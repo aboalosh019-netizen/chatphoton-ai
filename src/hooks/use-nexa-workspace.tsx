@@ -78,6 +78,12 @@ interface ApiErrorPayload {
   readonly resetAt?: string;
 }
 
+interface Artifact {
+  readonly code: string;
+  readonly language: string;
+  readonly messageId: string;
+}
+
 export interface NexaWorkspaceContextValue {
   readonly supabaseConfigured: boolean;
   readonly conversations: readonly Conversation[];
@@ -135,6 +141,10 @@ export interface NexaWorkspaceContextValue {
   readonly commandPaletteOpen: boolean;
   readonly openCommandPalette: () => void;
   readonly closeCommandPalette: () => void;
+  readonly activeArtifact: Artifact | null;
+  readonly artifactPreviewOpen: boolean;
+  readonly openArtifactPreview: (artifact: Artifact) => void;
+  readonly closeArtifactPreview: () => void;
 }
 
 const NexaWorkspaceContext = createContext<NexaWorkspaceContextValue | null>(
@@ -203,9 +213,21 @@ export function NexaWorkspaceProvider({
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+  const [activeArtifact, setActiveArtifact] = useState<Artifact | null>(null);
+  const [artifactPreviewOpen, setArtifactPreviewOpen] = useState(false);
 
   const openCommandPalette = useCallback(() => setCommandPaletteOpen(true), []);
   const closeCommandPalette = useCallback(() => setCommandPaletteOpen(false), []);
+
+  const openArtifactPreview = useCallback((artifact: Artifact) => {
+    setActiveArtifact(artifact);
+    setArtifactPreviewOpen(true);
+  }, []);
+
+  const closeArtifactPreview = useCallback(() => {
+    setArtifactPreviewOpen(false);
+    setActiveArtifact(null);
+  }, []);
 
   const composerTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
@@ -398,8 +420,9 @@ export function NexaWorkspaceProvider({
     clearAttachments();
     setBanner(null);
     setMobileSidebarOpen(false);
+    closeArtifactPreview();
     focusComposer();
-  }, [clearAttachments, focusComposer, preferences.defaultModelId, stopGeneration]);
+  }, [clearAttachments, closeArtifactPreview, focusComposer, preferences.defaultModelId, stopGeneration]);
 
   const toggleSidebarCollapsed = useCallback(() => {
     setSidebarCollapsed((prev) => !prev);
@@ -540,6 +563,7 @@ export function NexaWorkspaceProvider({
       );
       setBanner(null);
       setMobileSidebarOpen(false);
+      closeArtifactPreview();
 
       if (
         isAuthenticated &&
@@ -553,6 +577,7 @@ export function NexaWorkspaceProvider({
     },
     [
       canAccessProModels,
+      closeArtifactPreview,
       conversations,
       isAuthenticated,
       isStreaming,
@@ -1774,6 +1799,10 @@ export function NexaWorkspaceProvider({
       commandPaletteOpen,
       openCommandPalette,
       closeCommandPalette,
+      activeArtifact,
+      artifactPreviewOpen,
+      openArtifactPreview,
+      closeArtifactPreview,
     }),
     [
       supabaseConfigured,
@@ -1822,6 +1851,10 @@ export function NexaWorkspaceProvider({
       applySuggestedPrompt,
       clearLocalWorkspace,
       commandPaletteOpen,
+      activeArtifact,
+      artifactPreviewOpen,
+      openArtifactPreview,
+      closeArtifactPreview,
       openCommandPalette,
       closeCommandPalette,
     ],
