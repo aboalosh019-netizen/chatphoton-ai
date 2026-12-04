@@ -1,12 +1,13 @@
 "use client";
 
-import { Check, Copy } from "lucide-react";
-import { useMemo, useState, type ComponentPropsWithoutRef } from "react";
+import { Check, Copy, ListOrdered, Type, WrapText } from "lucide-react";
+import { useEffect, useMemo, useState, type ComponentPropsWithoutRef } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { toast } from "sonner";
 
 import { useLocale } from "@/components/providers/locale-provider";
+import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 const SAFE_URL_PROTOCOLS = new Set(["http:", "https:", "mailto:"]);
@@ -199,11 +200,31 @@ function CodeBlock({
 }) {
   const { t } = useLocale();
   const [copied, setCopied] = useState(false);
+  const [showLineNumbers, setShowLineNumbers] = useState(() => {
+    if (typeof window === "undefined") return true;
+    return localStorage.getItem("cp:code:lineNumbers") !== "false";
+  });
+  const [wrapLines, setWrapLines] = useState(() => {
+    if (typeof window === "undefined") return false;
+    return localStorage.getItem("cp:code:wrapLines") === "true";
+  });
+
+  useEffect(() => {
+    localStorage.setItem("cp:code:lineNumbers", String(showLineNumbers));
+  }, [showLineNumbers]);
+
+  useEffect(() => {
+    localStorage.setItem("cp:code:wrapLines", String(wrapLines));
+  }, [wrapLines]);
 
   const tokens = useMemo(
     () => tokenizeCode(code, language.toLowerCase()),
     [code, language],
   );
+
+  const lines = code.split("\n");
+  const isSingleLine = lines.length === 1 && code.length < 80;
+  const shouldShowNumbers = showLineNumbers && !isSingleLine;
 
   async function handleCopy() {
     try {
@@ -225,22 +246,60 @@ function CodeBlock({
         <span className="text-muted-foreground font-mono text-[11px]">
           {language || "text"}
         </span>
-        <button
-          type="button"
-          onClick={handleCopy}
-          aria-label={t.chat.copyCode}
-          className="text-muted-foreground hover:text-foreground inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] transition-colors"
-        >
-          {copied ? (
-            <Check className="text-success size-3.5" />
-          ) : (
-            <Copy className="size-3.5" />
-          )}
-          <span>{t.chat.copyCode}</span>
-        </button>
+        <div className="flex items-center gap-1">
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            onClick={() => setWrapLines((w) => !w)}
+            aria-label={wrapLines ? t.chat.unwrapLines : t.chat.wrapLines}
+            title={wrapLines ? t.chat.unwrapLines : t.chat.wrapLines}
+            className={cn("size-6 rounded", wrapLines && "bg-primary/10 text-primary")}
+          >
+            {wrapLines ? <Type className="size-3.5" /> : <WrapText className="size-3.5" />}
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            onClick={() => setShowLineNumbers((n) => !n)}
+            aria-label={showLineNumbers ? t.chat.hideLineNumbers : t.chat.showLineNumbers}
+            title={showLineNumbers ? t.chat.hideLineNumbers : t.chat.showLineNumbers}
+            className={cn("size-6 rounded", !showLineNumbers && "text-muted-foreground/50")}
+            disabled={isSingleLine}
+          >
+            <ListOrdered className={cn("size-3.5", isSingleLine && "opacity-30")} />
+          </Button>
+          <button
+            type="button"
+            onClick={handleCopy}
+            aria-label={t.chat.copyCode}
+            className="text-muted-foreground hover:text-foreground inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] transition-colors"
+          >
+            {copied ? (
+              <Check className="text-success size-3.5" />
+            ) : (
+              <Copy className="size-3.5" />
+            )}
+            <span>{t.chat.copyCode}</span>
+          </button>
+        </div>
       </div>
-      <pre className="overflow-x-auto p-3.5 font-mono text-xs leading-relaxed text-foreground">
-        <code>
+      <pre className={cn("overflow-x-auto p-3.5 font-mono text-xs leading-relaxed text-foreground relative", wrapLines && "whitespace-pre-wrap")}>
+        {shouldShowNumbers && (
+          <span
+            className="absolute start-0 top-0 bottom-0 w-7 border-r border-border/30 text-right pr-2 text-muted-foreground/50 select-none font-mono text-[10px] leading-relaxed pointer-events-none"
+            aria-hidden="true"
+            style={{ lineHeight: "1.6" }}
+          >
+            {lines.map((_, i) => (
+              <div key={i} style={{ height: "1.6em" }}>
+                {i + 1}
+              </div>
+            ))}
+          </span>
+        )}
+        <code style={{ marginInlineStart: shouldShowNumbers ? "2.5rem" : 0 }}>
           {tokens.map((token, idx) =>
             token.kind === "plain" ? (
               token.text

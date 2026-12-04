@@ -20,6 +20,7 @@ import {
   WorkspaceNoticeBanner,
 } from "@/components/chat/message-primitives";
 import { WelcomeScreen } from "@/components/chat/welcome-screen";
+import { CommandPalette } from "@/components/ui/command-palette";
 import { useLocale } from "@/components/providers/locale-provider";
 import { useNexaWorkspace } from "@/hooks/use-nexa-workspace";
 
@@ -36,6 +37,8 @@ export function ChatWorkspace() {
     addAttachmentFiles,
     regenerateLastResponse,
     retryLoadConversation,
+    commandPaletteOpen,
+    closeCommandPalette,
   } = useNexaWorkspace();
 
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
@@ -227,6 +230,8 @@ export function ChatWorkspace() {
           </div>
         </div>
       )}
+
+      <CommandPalette open={commandPaletteOpen} onClose={closeCommandPalette} />
     </div>
   );
 }

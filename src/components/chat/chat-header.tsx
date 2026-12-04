@@ -3,6 +3,7 @@
 import {
   ChevronDown,
   Clock,
+  Command,
   Laptop,
   Languages,
   LogIn,
@@ -66,6 +67,7 @@ export function ChatHeader() {
     accountUsage,
     supabaseConfigured,
     syncAppearanceToDb,
+    openCommandPalette,
   } = useNexaWorkspace();
 
   const [renamingOpen, setRenamingOpen] = useState(false);
@@ -239,7 +241,7 @@ export function ChatHeader() {
           )}
         </div>
 
-        {/* End cluster: compact model selector, new chat, user profile menu */}
+        {/* End cluster: compact model selector, command palette, new chat, user profile menu */}
         <div className="flex shrink-0 items-center gap-1 sm:gap-2">
           <ModelSelector
             value={selectedModelId}
@@ -250,11 +252,23 @@ export function ChatHeader() {
 
           <Button
             type="button"
+            variant="ghost"
+            size="icon"
+            onClick={openCommandPalette}
+            aria-label={t.commandPalette.open}
+            title={`${t.commandPalette.open} (⌘K)`}
+            className="size-8.5 shrink-0 sm:size-8"
+          >
+            <Command className="size-4" />
+          </Button>
+
+          <Button
+            type="button"
             variant="outline"
             size="icon"
             onClick={startNewChat}
             aria-label={t.nav.newChat}
-            title={`${t.nav.newChat} (⌘K)`}
+            title={`${t.nav.newChat} (⇧⌘K)`}
             className="size-8.5 shrink-0 sm:size-8"
           >
             <MessageSquarePlus className="size-4" />

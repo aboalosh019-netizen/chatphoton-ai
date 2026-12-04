@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  Command,
   Languages,
   MessageSquarePlus,
   PanelLeftOpen,
@@ -36,6 +37,7 @@ export function AppSidebar() {
     setSettingsOpen,
     userProfile,
     supabaseConfigured,
+    openCommandPalette,
   } = useNexaWorkspace();
 
   const tooltipSide = dir === "rtl" ? "left" : "right";
@@ -98,7 +100,25 @@ export function AppSidebar() {
                 </Button>
               </TooltipTrigger>
               <TooltipContent side={tooltipSide}>
-                {t.nav.newChat} (⌘K)
+                {t.nav.newChat} (⇧⌘K)
+              </TooltipContent>
+            </Tooltip>
+
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  onClick={openCommandPalette}
+                  aria-label={t.commandPalette.open}
+                  className="text-muted-foreground hover:text-foreground size-9"
+                >
+                  <Command className="size-4" />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent side={tooltipSide}>
+                {t.commandPalette.open} (⌘K)
               </TooltipContent>
             </Tooltip>
           </div>

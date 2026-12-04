@@ -93,6 +93,10 @@ export interface Dictionary {
     readonly queuedLocalBadge: string;
     readonly scrollToBottom: string;
     readonly emptyThread: string;
+    readonly wrapLines: string;
+    readonly unwrapLines: string;
+    readonly showLineNumbers: string;
+    readonly hideLineNumbers: string;
     readonly dismissBanner: string;
     readonly signInRequiredTitle: string;
     readonly signInRequiredDesc: string;
@@ -257,6 +261,36 @@ export interface Dictionary {
     readonly codesGeneratedToast: string;
     readonly codeUpdatedToast: string;
   };
+  readonly commandPalette: {
+    readonly open: string;
+    readonly placeholder: string;
+    readonly noResults: string;
+    readonly sections: {
+      readonly navigation: string;
+      readonly workspace: string;
+      readonly appearance: string;
+      readonly account: string;
+      readonly admin: string;
+    };
+    readonly actions: {
+      readonly newChat: string;
+      readonly searchConversations: string;
+      readonly toggleSidebar: string;
+      readonly toggleTheme: string;
+      readonly toggleLanguage: string;
+      readonly clearConversations: string;
+      readonly signIn: string;
+      readonly signOut: string;
+      readonly upgradePro: string;
+      readonly redeemCode: string;
+      readonly openAdmin: string;
+      readonly themeDark: string;
+      readonly themeLight: string;
+      readonly themeSystem: string;
+      readonly languageEn: string;
+      readonly languageAr: string;
+    };
+  };
   readonly auth: {
     readonly signInTitle: string;
     readonly signInSubtitle: string;
@@ -402,6 +436,10 @@ export const dictionaries: Record<Locale, Dictionary> = {
       queuedLocalBadge: "Saved in UI state",
       scrollToBottom: "Scroll to bottom",
       emptyThread: "Send a message below to begin this conversation.",
+      wrapLines: "Wrap lines",
+      unwrapLines: "Unwrap lines",
+      showLineNumbers: "Show line numbers",
+      hideLineNumbers: "Hide line numbers",
       dismissBanner: "Dismiss notice",
       signInRequiredTitle: "Sign in to chat with ChatPhoton AI",
       signInRequiredDesc:
@@ -615,6 +653,36 @@ export const dictionaries: Record<Locale, Dictionary> = {
       codesGeneratedToast: "Redeem codes generated",
       codeUpdatedToast: "Redeem code updated",
     },
+    commandPalette: {
+      open: "Command Palette",
+      placeholder: "Type a command or search…",
+      noResults: "No matches found",
+      sections: {
+        navigation: "Navigation",
+        workspace: "Workspace",
+        appearance: "Appearance",
+        account: "Account",
+        admin: "Admin",
+      },
+      actions: {
+        newChat: "New Chat",
+        searchConversations: "Search Conversations",
+        toggleSidebar: "Toggle Sidebar",
+        toggleTheme: "Cycle Theme",
+        toggleLanguage: "Toggle Language",
+        clearConversations: "Clear Local Conversations",
+        signIn: "Sign In",
+        signOut: "Sign Out",
+        upgradePro: "Upgrade to Pro",
+        redeemCode: "Redeem Activation Code",
+        openAdmin: "Open Admin Console",
+        themeDark: "Theme: Dark",
+        themeLight: "Theme: Light",
+        themeSystem: "Theme: System",
+        languageEn: "Language: English (LTR)",
+        languageAr: "Language: العربية (RTL)",
+      },
+    },
     auth: {
       signInTitle: "Sign in to ChatPhoton AI",
       signInSubtitle:
@@ -765,6 +833,10 @@ export const dictionaries: Record<Locale, Dictionary> = {
       queuedLocalBadge: "محفوظ في حالة الواجهة",
       scrollToBottom: "الانتقال إلى الأسفل",
       emptyThread: "أرسل رسالة بالأسفل لبدء هذه المحادثة.",
+      wrapLines: "إفطار الأسطر",
+      unwrapLines: "إلغاء إفطار الأسطر",
+      showLineNumbers: "إظهار أرقام الأسطر",
+      hideLineNumbers: "إخفاء أرقام الأسطر",
       dismissBanner: "إغلاق التنبيه",
       signInRequiredTitle: "سجّل الدخول للتحدث مع ChatPhoton AI",
       signInRequiredDesc:
@@ -976,6 +1048,36 @@ export const dictionaries: Record<Locale, Dictionary> = {
       emptySubscribersHint: "لا يوجد مشتركو Pro نشطون حالياً.",
       codesGeneratedToast: "تم توليد أكواد التفعيل بنجاح",
       codeUpdatedToast: "تم تحديث حالة الكود",
+    },
+    commandPalette: {
+      open: "لوحة الأوامر",
+      placeholder: "اكتب أمراً أو ابحث…",
+      noResults: "لا توجد نتائج",
+      sections: {
+        navigation: "التنقل",
+        workspace: "مساحة العمل",
+        appearance: "المظهر",
+        account: "الحساب",
+        admin: "الإدارة",
+      },
+      actions: {
+        newChat: "محادثة جديدة",
+        searchConversations: "البحث في المحادثات",
+        toggleSidebar: "إظهار/إخفاء الشريط الجانبي",
+        toggleTheme: "تبديل السمة",
+        toggleLanguage: "تبديل اللغة",
+        clearConversations: "مسح المحادثات المحلية",
+        signIn: "تسجيل الدخول",
+        signOut: "تسجيل الخروج",
+        upgradePro: "الترقية إلى Pro",
+        redeemCode: "تفعيل كود الاشتراك",
+        openAdmin: "فتح لوحة الإدارة",
+        themeDark: "السمة: داكن",
+        themeLight: "السمة: فاتح",
+        themeSystem: "السمة: تلقائي",
+        languageEn: "اللغة: English (LTR)",
+        languageAr: "اللغة: العربية (RTL)",
+      },
     },
     auth: {
       signInTitle: "تسجيل الدخول إلى ChatPhoton AI",

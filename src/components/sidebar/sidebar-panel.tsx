@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  Command,
   Languages,
   MessageSquarePlus,
   MessagesSquare,
@@ -49,6 +50,7 @@ export function SidebarPanel({ mode, onRequestCloseMobile }: SidebarPanelProps) 
     deleteConversation,
     toggleSidebarCollapsed,
     setSettingsOpen,
+    openCommandPalette,
   } = useNexaWorkspace();
 
   const [renamingTarget, setRenamingTarget] = useState<Conversation | null>(
@@ -115,7 +117,7 @@ export function SidebarPanel({ mode, onRequestCloseMobile }: SidebarPanelProps) 
             <span>{t.nav.newChat}</span>
           </span>
           <kbd className="bg-primary-foreground/15 text-primary-foreground hidden rounded px-1.5 py-0.5 font-mono text-[10px] sm:inline-block">
-            ⌘K
+            ⇧⌘K
           </kbd>
         </Button>
 
@@ -220,6 +222,17 @@ export function SidebarPanel({ mode, onRequestCloseMobile }: SidebarPanelProps) 
           >
             <Languages className="size-3.5" />
             <span>{t.switchLanguageLabel}</span>
+          </Button>
+
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={openCommandPalette}
+            className="h-8 gap-1.5 px-2.5 text-xs"
+          >
+            <Command className="size-3.5" />
+            <span>{t.commandPalette.open}</span>
           </Button>
         </div>
 

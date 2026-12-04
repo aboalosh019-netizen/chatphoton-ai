@@ -132,6 +132,9 @@ export interface NexaWorkspaceContextValue {
   readonly stopGeneration: () => void;
   readonly applySuggestedPrompt: (prompt: string) => void;
   readonly clearLocalWorkspace: () => void;
+  readonly commandPaletteOpen: boolean;
+  readonly openCommandPalette: () => void;
+  readonly closeCommandPalette: () => void;
 }
 
 const NexaWorkspaceContext = createContext<NexaWorkspaceContextValue | null>(
@@ -199,6 +202,10 @@ export function NexaWorkspaceProvider({
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+
+  const openCommandPalette = useCallback(() => setCommandPaletteOpen(true), []);
+  const closeCommandPalette = useCallback(() => setCommandPaletteOpen(false), []);
 
   const composerTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
@@ -401,6 +408,7 @@ export function NexaWorkspaceProvider({
   useKeyboardShortcuts({
     onNewChat: startNewChat,
     onToggleSidebar: toggleSidebarCollapsed,
+    onOpenPalette: openCommandPalette,
   });
 
   const setSelectedModelId = useCallback(
@@ -1763,6 +1771,9 @@ export function NexaWorkspaceProvider({
       stopGeneration,
       applySuggestedPrompt,
       clearLocalWorkspace,
+      commandPaletteOpen,
+      openCommandPalette,
+      closeCommandPalette,
     }),
     [
       supabaseConfigured,
@@ -1810,6 +1821,9 @@ export function NexaWorkspaceProvider({
       stopGeneration,
       applySuggestedPrompt,
       clearLocalWorkspace,
+      commandPaletteOpen,
+      openCommandPalette,
+      closeCommandPalette,
     ],
   );
 
