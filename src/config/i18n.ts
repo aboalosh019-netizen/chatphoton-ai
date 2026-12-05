@@ -160,6 +160,18 @@ export interface Dictionary {
     readonly openAttachmentExternal: string;
     readonly noInlinePreview: string;
   };
+  readonly contextMeter: {
+    readonly label: string;
+    readonly estimateDisclaimer: string;
+    readonly warningThreshold: string;
+    readonly criticalThreshold: string;
+    readonly tokensUsed: string;
+    readonly breakdownDraft: string;
+    readonly breakdownHistory: string;
+    readonly breakdownSystemPrompt: string;
+    readonly breakdownPersonaPrompt: string;
+    readonly breakdownFraming: string;
+  };
   readonly tools: {
     readonly webSearchShort: string;
     readonly toolsMenuLabel: string;
@@ -583,6 +595,18 @@ export const dictionaries: Record<Locale, Dictionary> = {
       previewAttachment: "Preview attachment",
       openAttachmentExternal: "Open / download file",
       noInlinePreview: "Document attached safely for multimodal AI analysis.",
+    },
+    contextMeter: {
+      label: "Context",
+      estimateDisclaimer: "Estimated — actual tokens may vary",
+      warningThreshold: "Approaching context limit",
+      criticalThreshold: "Context limit exceeded",
+      tokensUsed: "{used} / {budget} tokens",
+      breakdownDraft: "Draft",
+      breakdownHistory: "History",
+      breakdownSystemPrompt: "System prompt",
+      breakdownPersonaPrompt: "Persona prompt",
+      breakdownFraming: "Framing overhead",
     },
     tools: {
       webSearchShort: "Search",
@@ -1053,6 +1077,18 @@ export const dictionaries: Record<Locale, Dictionary> = {
       previewAttachment: "معاينة المرفق",
       openAttachmentExternal: "فتح / تنزيل الملف",
       noInlinePreview: "تم إرفاق المستند بأمان لتحليله بواسطة الذكاء الاصطناعي.",
+    },
+    contextMeter: {
+      label: "السياق",
+      estimateDisclaimer: "مقدر — قد تختلف الرموز الفعلية",
+      warningThreshold: "اقتراب من حد السياق",
+      criticalThreshold: "تم تجاوز حد السياق",
+      tokensUsed: "{used} / {budget} رمز",
+      breakdownDraft: "المسودة",
+      breakdownHistory: "السجل",
+      breakdownSystemPrompt: "تعليمات النظام",
+      breakdownPersonaPrompt: "تعليمات الشخصية",
+      breakdownFraming: "تكلفة التنسيق",
     },
     tools: {
       webSearchShort: "بحث",

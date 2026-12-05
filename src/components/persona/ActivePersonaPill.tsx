@@ -14,19 +14,21 @@ import {
 import { useNexaWorkspace } from "@/hooks/use-nexa-workspace";
 import { cn } from "@/lib/utils";
 import { LUCIDE_ICON_MAP } from "@/components/persona/PersonaStudio";
-import type { Persona } from "@/types/persona";
 
 interface ActivePersonaPillProps {
   className?: string;
+  variant?: "default" | "compact";
 }
 
-export function ActivePersonaPill({ className }: ActivePersonaPillProps) {
+export function ActivePersonaPill({ className, variant = "default" }: ActivePersonaPillProps) {
   const { t, dir } = useLocale();
   const { activePersona, setActivePersona, openPersonaStudio } = useNexaWorkspace();
 
   if (!activePersona) return null;
 
   const IconComponent = LUCIDE_ICON_MAP[activePersona.icon as keyof typeof LUCIDE_ICON_MAP] ?? Bot;
+
+  const isCompact = variant === "compact";
 
   return (
     <DropdownMenu dir={dir}>
@@ -37,26 +39,31 @@ export function ActivePersonaPill({ className }: ActivePersonaPillProps) {
           className={cn(
             "inline-flex items-center gap-1.5 rounded-full border-border bg-muted/50 px-2.5 py-1 text-xs font-medium transition-colors hover:bg-muted",
             className,
+            isCompact && "px-2",
           )}
           aria-label={`${activePersona.name} · ${t.persona.activePersona}`}
         >
           <span className="bg-primary/10 text-primary flex size-6 items-center justify-center rounded-full">
             <IconComponent className="size-3.5" aria-hidden="true" />
           </span>
-          <span className="truncate max-w-[120px] text-foreground">{activePersona.name}</span>
-          <button
-            type="button"
-            onClick={(e) => {
-              e.preventDefault();
-              e.stopPropagation();
-              setActivePersona(null);
-            }}
-            className="ml-1 flex size-5 items-center justify-center rounded-full hover:bg-muted text-muted-foreground hover:text-foreground transition-colors"
-            aria-label={t.persona.clearPersona}
-          >
-            <X className="size-3" />
-          </button>
-          <ChevronDown className="text-muted-foreground size-3.5 shrink-0" />
+          {!isCompact && (
+            <>
+              <span className="truncate max-w-[120px] text-foreground">{activePersona.name}</span>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setActivePersona(null);
+                }}
+                className="ml-1 flex size-5 items-center justify-center rounded-full hover:bg-muted text-muted-foreground hover:text-foreground transition-colors"
+                aria-label={t.persona.clearPersona}
+              >
+                <X className="size-3" />
+              </button>
+              <ChevronDown className="text-muted-foreground size-3.5 shrink-0" />
+            </>
+          )}
         </button>
       </DropdownMenuTrigger>
 

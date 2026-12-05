@@ -137,11 +137,11 @@ export function ModelSelector({
               category={active.category}
               uncensored={active.uncensored}
             />
-            <span className="truncate sm:hidden">{active.shortLabel}</span>
-            <span className="hidden max-w-44 truncate sm:inline">
-              {active.label}
+            <span className="hidden md:inline-flex items-center gap-1">
+              <span className="truncate sm:hidden">{active.shortLabel}</span>
+              <span className="hidden max-w-44 truncate sm:inline">{active.label}</span>
             </span>
-            <ChevronDown className="text-muted-foreground size-3.5 shrink-0" />
+            <ChevronDown className="text-muted-foreground size-3.5 shrink-0 hidden md:flex" />
           </Button>
         )}
       </DropdownMenuTrigger>

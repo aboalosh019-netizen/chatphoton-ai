@@ -243,7 +243,7 @@ export function ChatHeader() {
         </div>
 
         {/* End cluster: compact model selector, persona pill, command palette, new chat, user profile menu */}
-        <div className="flex shrink-0 items-center gap-1 sm:gap-2">
+        <div className="flex shrink-0 min-w-0 items-center gap-1 sm:gap-2">
           <ModelSelector
             value={selectedModelId}
             onChange={setSelectedModelId}
@@ -251,7 +251,7 @@ export function ChatHeader() {
             align="end"
           />
 
-          <ActivePersonaPill />
+          <ActivePersonaPill variant="compact" />
 
           <Button
             type="button"

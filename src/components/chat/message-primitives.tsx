@@ -458,11 +458,11 @@ export function MessageBubble({
 
         {hasVersions && (
           <div
-            className="flex items-center gap-1.5 text-xs text-muted-foreground"
+            className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground"
             role="group"
             aria-label={t.chat.versionSwitcher}
           >
-            <span className="font-mono tabular-nums">
+            <span className="font-mono tabular-nums shrink-0">
               {activeIndex + 1} / {versionCount}
             </span>
             <button
@@ -470,7 +470,7 @@ export function MessageBubble({
               onClick={() => handleVersionChange(-1)}
               disabled={activeIndex === 0}
               aria-label={t.chat.versionSwitcher}
-              className="text-muted-foreground hover:text-foreground disabled:opacity-30 disabled:cursor-not-allowed inline-flex items-center justify-center size-6 rounded transition-colors"
+              className="text-muted-foreground hover:text-foreground disabled:opacity-30 disabled:cursor-not-allowed inline-flex items-center justify-center size-6 rounded transition-colors shrink-0"
             >
               <ChevronLeft className="size-3.5 rtl:rotate-180" />
             </button>
@@ -479,12 +479,12 @@ export function MessageBubble({
               onClick={() => handleVersionChange(1)}
               disabled={activeIndex >= versionCount - 1}
               aria-label={t.chat.versionSwitcher}
-              className="text-muted-foreground hover:text-foreground disabled:opacity-30 disabled:cursor-not-allowed inline-flex items-center justify-center size-6 rounded transition-colors"
+              className="text-muted-foreground hover:text-foreground disabled:opacity-30 disabled:cursor-not-allowed inline-flex items-center justify-center size-6 rounded transition-colors shrink-0"
             >
               <ChevronRight className="size-3.5 rtl:rotate-180" />
             </button>
             {activeVersion && (
-              <span className="bg-muted/50 rounded px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground whitespace-nowrap">
+              <span className="hidden sm:inline-flex bg-muted/50 rounded px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground whitespace-nowrap shrink-0 truncate max-w-[120px]">
                 {t.chat.versionModelBadge
                   .replace("{model}", activeVersion.modelId)
                   .replace("{time}", formatVersionTime(activeVersion.createdAt, locale))}

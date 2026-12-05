@@ -7,6 +7,7 @@ import { LocaleProvider } from "@/components/providers/locale-provider";
 import { ThemeProvider } from "@/components/providers/theme-provider";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { SWRegistration } from "@/components/providers/sw-registration";
 import { resolveAppBaseUrl, siteConfig } from "@/config/site";
 
 import "./globals.css";
@@ -109,6 +110,7 @@ export default function RootLayout({
               {children}
               <TermsModal />
               <Toaster position="top-center" />
+              <SWRegistration />
             </TooltipProvider>
           </LocaleProvider>
         </ThemeProvider>
