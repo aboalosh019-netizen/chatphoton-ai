@@ -107,6 +107,19 @@ export interface Dictionary {
     readonly artifactReload: string;
     readonly artifactDownload: string;
     readonly artifactClose: string;
+    readonly artifactConsole: string;
+    readonly artifactConsoleLogs: string;
+    readonly artifactConsoleClear: string;
+    readonly artifactConsoleErrorCount: string;
+    readonly artifactFixWithAI: string;
+    readonly artifactFixWithAITooltip: string;
+    readonly artifactCodeEditable: string;
+    readonly artifactCodeReset: string;
+    readonly artifactCodeResetTooltip: string;
+    readonly artifactAutoUpdate: string;
+    readonly artifactAutoUpdateTooltip: string;
+    readonly artifactCollapseConsole: string;
+    readonly artifactExpandConsole: string;
     readonly signInRequiredTitle: string;
     readonly signInRequiredDesc: string;
     readonly supabaseSetupTitle: string;
@@ -510,6 +523,19 @@ export const dictionaries: Record<Locale, Dictionary> = {
       artifactReload: "Reload",
       artifactDownload: "Download",
       artifactClose: "Close",
+      artifactConsole: "Console",
+      artifactConsoleLogs: "Console Logs",
+      artifactConsoleClear: "Clear",
+      artifactConsoleErrorCount: "Errors",
+      artifactFixWithAI: "Fix with AI",
+      artifactFixWithAITooltip: "Send errors and current code to AI for a fix",
+      artifactCodeEditable: "Code (editable)",
+      artifactCodeReset: "Reset",
+      artifactCodeResetTooltip: "Reset to original code",
+      artifactAutoUpdate: "Auto-update",
+      artifactAutoUpdateTooltip: "Automatically update preview as you type",
+      artifactCollapseConsole: "Collapse console",
+      artifactExpandConsole: "Expand console",
       signInRequiredTitle: "Sign in to chat with ChatPhoton AI",
       signInRequiredDesc:
         "Sign in with your account so responses stream securely from the server and sync to your workspace.",
@@ -967,6 +993,19 @@ export const dictionaries: Record<Locale, Dictionary> = {
       artifactReload: "إعادة تحميل",
       artifactDownload: "تنزيل",
       artifactClose: "إغلاق",
+      artifactConsole: "وحدة التحكم",
+      artifactConsoleLogs: "سجلات وحدة التحكم",
+      artifactConsoleClear: "مسح",
+      artifactConsoleErrorCount: "الأخطاء",
+      artifactFixWithAI: "إصلاح بالذكاء الاصطناعي",
+      artifactFixWithAITooltip: "إرسال الأخطاء والشيفرة الحالية للذكاء الاصطناعي للإصلاح",
+      artifactCodeEditable: "الشيفرة (قابلة للتحرير)",
+      artifactCodeReset: "إعادة تعيين",
+      artifactCodeResetTooltip: "إعادة تعيين إلى الشيفرة الأصلية",
+      artifactAutoUpdate: "تحديث تلقائي",
+      artifactAutoUpdateTooltip: "تحديث المعاينة تلقائياً أثناء الكتابة",
+      artifactCollapseConsole: "طي وحدة التحكم",
+      artifactExpandConsole: "توسيع وحدة التحكم",
       signInRequiredTitle: "سجّل الدخول للتحدث مع ChatPhoton AI",
       signInRequiredDesc:
         "سجّل الدخول بحسابك لبثّ الإجابات بأمان من الخادم ومزامنة محادثاتك في مساحة العمل.",

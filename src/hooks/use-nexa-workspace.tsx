@@ -212,6 +212,7 @@ export interface NexaWorkspaceContextValue {
   readonly artifactPreviewOpen: boolean;
   readonly openArtifactPreview: (artifact: Artifact) => void;
   readonly closeArtifactPreview: () => void;
+  readonly fixArtifactWithAI: (artifact: Artifact, errorLogs: readonly string[], currentCode: string) => void;
   readonly personas: readonly Persona[];
   readonly activePersonaId: string | null;
   readonly activePersona: Persona | null;
@@ -388,6 +389,7 @@ export function NexaWorkspaceProvider({
   );
   const objectUrlsRef = useRef<Set<string>>(new Set());
   const hydratedPrefsRef = useRef(false);
+  const isSendingRef = useRef(false);
 
   // Apply stored DB theme and language once when authenticated session boots.
   useEffect(() => {
@@ -1731,11 +1733,16 @@ export function NexaWorkspaceProvider({
   const sendMessage = useCallback(
     (overrideContent?: string) => {
       if (isStreaming) return;
+      if (isSendingRef.current) return;
+      isSendingRef.current = true;
 
       const rawContent = overrideContent ?? composerDraft;
       const trimmed = rawContent.trim();
       const pendingAttachments = [...attachments];
-      if (!trimmed && pendingAttachments.length === 0) return;
+      if (!trimmed && pendingAttachments.length === 0) {
+        isSendingRef.current = false;
+        return;
+      }
 
       const nowIso = new Date().toISOString();
       const targetConversationId = activeConversationId ?? createClientId();
@@ -1772,6 +1779,17 @@ export function NexaWorkspaceProvider({
         attachments:
           messageAttachments.length > 0 ? messageAttachments : undefined,
         status: isAuthenticated ? "complete" : "queued-local",
+      };
+
+      const assistantPlaceholderId = createClientId();
+      const assistantPlaceholder: ChatMessage = {
+        id: assistantPlaceholderId,
+        conversationId: targetConversationId,
+        role: "assistant",
+        content: "",
+        createdAt: nowIso,
+        modelId: selectedModelId,
+        status: "streaming",
       };
 
       if (overrideContent === undefined) {
@@ -1814,6 +1832,7 @@ export function NexaWorkspaceProvider({
           title: t.chat.supabaseSetupTitle,
           description: t.chat.supabaseSetupDesc,
         });
+        isSendingRef.current = false;
         return;
       }
 
@@ -1852,19 +1871,9 @@ export function NexaWorkspaceProvider({
           actionLabel: t.profile.signIn,
           actionKind: "sign-in",
         });
+        isSendingRef.current = false;
         return;
       }
-
-      const assistantPlaceholderId = createClientId();
-      const assistantPlaceholder: ChatMessage = {
-        id: assistantPlaceholderId,
-        conversationId: targetConversationId,
-        role: "assistant",
-        content: "",
-        createdAt: nowIso,
-        modelId: selectedModelId,
-        status: "streaming",
-      };
 
       const priorMessages = (existingConversation?.messages ?? []).filter(
         (m) =>
@@ -1900,85 +1909,50 @@ export function NexaWorkspaceProvider({
       });
 
       void (async () => {
-        const encodedAttachments =
-          pendingAttachments.length > 0
-            ? await encodeComposerAttachments(pendingAttachments)
-            : undefined;
+        try {
+          const encodedAttachments =
+            pendingAttachments.length > 0
+              ? await encodeComposerAttachments(pendingAttachments)
+              : undefined;
 
-        const historyForApi = [
-          ...priorMessages.map((m) => ({
-            role: m.role,
-            content: getActiveContent(m),
-            ...(m.attachments && m.attachments.length > 0
-              ? {
-                  attachments: m.attachments.map((a) => ({
-                    id: a.id,
-                    name: a.name,
-                    mimeType: a.mimeType,
-                    sizeBytes: a.sizeBytes,
-                    kind: a.kind,
-                    ...(a.storagePath ? { storagePath: a.storagePath } : {}),
-                  })),
-                }
-              : {}),
-          })),
-          {
-            role: "user" as const,
-            content: trimmed,
-            ...(encodedAttachments && encodedAttachments.length > 0
-              ? { attachments: encodedAttachments }
-              : {}),
-          },
-        ];
-
-        const assistantPlaceholderId = createClientId();
-        const nowIso = new Date().toISOString();
-        const assistantPlaceholder: ChatMessage = {
-          id: assistantPlaceholderId,
-          conversationId: targetConversationId,
-          role: "assistant",
-          content: "",
-          createdAt: nowIso,
-          modelId: selectedModelId,
-          status: "streaming",
-        };
-
-        setConversations((prev) => {
-          if (existingConversation) {
-            return prev.map((c) =>
-              c.id === targetConversationId
+          const historyForApi = [
+            ...priorMessages.map((m) => ({
+              role: m.role,
+              content: getActiveContent(m),
+              ...(m.attachments && m.attachments.length > 0
                 ? {
-                    ...c,
-                    updatedAt: nowIso,
-                    modelId: selectedModelId,
-                    messages: [...c.messages, userMessage, assistantPlaceholder],
+                    attachments: m.attachments.map((a) => ({
+                      id: a.id,
+                      name: a.name,
+                      mimeType: a.mimeType,
+                      sizeBytes: a.sizeBytes,
+                      kind: a.kind,
+                      ...(a.storagePath ? { storagePath: a.storagePath } : {}),
+                    })),
                   }
-                : c,
-            );
-          }
-          return [
+                : {}),
+            })),
             {
-              id: targetConversationId,
-              title: computedTitle,
-              createdAt: nowIso,
-              updatedAt: nowIso,
-              pinned: false,
-              modelId: selectedModelId,
-              messages: [userMessage, assistantPlaceholder],
+              role: "user" as const,
+              content: trimmed,
+              ...(encodedAttachments && encodedAttachments.length > 0
+                ? { attachments: encodedAttachments }
+                : {}),
             },
-            ...prev,
           ];
-        });
 
-        await executeChatStream({
-          localConversationId: targetConversationId,
-          assistantMessageId: assistantPlaceholderId,
-          userMessageId,
-          modelId: selectedModelId,
-          historyForApi,
-          regenerate: false,
-          isNewVersion: true,
-        });
+          await executeChatStream({
+            localConversationId: targetConversationId,
+            assistantMessageId: assistantPlaceholderId,
+            userMessageId,
+            modelId: selectedModelId,
+            historyForApi,
+            regenerate: false,
+            isNewVersion: false,
+          });
+        } finally {
+          isSendingRef.current = false;
+        }
       })();
     },
     [
@@ -1998,6 +1972,15 @@ export function NexaWorkspaceProvider({
       t.nav.untitledChat,
       t.profile.signIn,
     ],
+  );
+
+  const fixArtifactWithAI = useCallback(
+    (artifact: Artifact, errorLogs: readonly string[], currentCode: string) => {
+      const errorSection = errorLogs.map((err) => `- ${err}`).join("\n");
+      const prompt = `The following code has errors. Please fix it and return the corrected code only.\n\nErrors:\n${errorSection}\n\nCurrent code:\n\`\`\`${artifact.language}\n${currentCode}\n\`\`\``;
+      sendMessage(prompt);
+    },
+    [sendMessage],
   );
 
   const regenerateLastResponse = useCallback(() => {
@@ -2345,6 +2328,7 @@ export function NexaWorkspaceProvider({
       artifactPreviewOpen,
       openArtifactPreview,
       closeArtifactPreview,
+      fixArtifactWithAI,
       personas,
       activePersonaId,
       activePersona,
@@ -2410,6 +2394,7 @@ export function NexaWorkspaceProvider({
       artifactPreviewOpen,
       openArtifactPreview,
       closeArtifactPreview,
+      fixArtifactWithAI,
       openCommandPalette,
       personas,
       activePersonaId,

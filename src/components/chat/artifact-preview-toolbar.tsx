@@ -1,6 +1,6 @@
 "use client";
 
-import { Code2, Download, Layout, Monitor, RotateCw, Smartphone, X } from "lucide-react";
+import { Code2, Download, Layout, Monitor, RotateCw, Smartphone, X, Terminal, Wrench, RotateCcw } from "lucide-react";
 import { useLocale } from "@/components/providers/locale-provider";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -13,6 +13,14 @@ interface ArtifactPreviewToolbarProps {
   readonly onReload: () => void;
   readonly onDownload: () => void;
   readonly onClose: () => void;
+  readonly onToggleConsole: () => void;
+  readonly isConsoleOpen: boolean;
+  readonly consoleErrorCount: number;
+  readonly consoleLogCount: number;
+  readonly onFixWithAI: () => void;
+  readonly onResetCode: () => void;
+  readonly isCodeDirty: boolean;
+  readonly isStreaming: boolean;
   readonly className?: string;
 }
 
@@ -24,6 +32,14 @@ export function ArtifactPreviewToolbar({
   onReload,
   onDownload,
   onClose,
+  onToggleConsole,
+  isConsoleOpen,
+  consoleErrorCount,
+  consoleLogCount,
+  onFixWithAI,
+  onResetCode,
+  isCodeDirty,
+  isStreaming,
   className,
 }: ArtifactPreviewToolbarProps) {
   const { t, dir } = useLocale();
@@ -32,13 +48,13 @@ export function ArtifactPreviewToolbar({
     <div
       dir={dir}
       className={cn(
-        "flex items-center gap-1.5 bg-card border-border border-b px-3 py-2",
+        "flex flex-wrap items-center gap-1.5 bg-card border-border border-b px-3 py-2 min-w-0 overflow-x-hidden",
         className,
       )}
       role="toolbar"
       aria-label={t.chat.artifactPreview}
     >
-      <div className="flex items-center gap-1">
+      <div className="flex items-center gap-1 shrink-0 min-w-0">
         <Button
           type="button"
           variant="ghost"
@@ -47,16 +63,16 @@ export function ArtifactPreviewToolbar({
           aria-pressed={isPreviewMode}
           aria-label={isPreviewMode ? t.chat.artifactCode : t.chat.artifactPreview}
           title={isPreviewMode ? t.chat.artifactCode : t.chat.artifactPreview}
-          className={cn("size-7 rounded", isPreviewMode && "bg-primary/10 text-primary")}
+          className={cn("size-7 rounded shrink-0", isPreviewMode && "bg-primary/10 text-primary")}
         >
           {isPreviewMode ? <Code2 className="size-4" /> : <Layout className="size-4" />}
         </Button>
-        <span className="hidden sm:inline-flex px-1 text-xs text-muted-foreground font-mono">
+        <span className="hidden sm:inline-flex px-1 text-xs text-muted-foreground font-mono truncate">
           {isPreviewMode ? t.chat.artifactPreview : t.chat.artifactCode}
         </span>
       </div>
 
-      <div className="flex w-full justify-center items-center gap-1">
+      <div className="flex w-full justify-center items-center gap-1 shrink-0 min-w-0">
         <Button
           type="button"
           variant="ghost"
@@ -65,16 +81,66 @@ export function ArtifactPreviewToolbar({
           aria-pressed={isMobileViewport}
           aria-label={isMobileViewport ? t.chat.artifactViewportDesktop : t.chat.artifactViewportMobile}
           title={isMobileViewport ? t.chat.artifactViewportDesktop : t.chat.artifactViewportMobile}
-          className={cn("size-7 rounded", isMobileViewport && "bg-primary/10 text-primary")}
+          className={cn("size-7 rounded shrink-0", isMobileViewport && "bg-primary/10 text-primary")}
         >
           {isMobileViewport ? <Monitor className="size-4" /> : <Smartphone className="size-4" />}
         </Button>
-        <span className="hidden md:inline-flex px-1 text-xs text-muted-foreground font-mono">
+        <span className="hidden md:inline-flex px-1 text-xs text-muted-foreground font-mono truncate">
           {isMobileViewport ? t.chat.artifactViewportMobile : t.chat.artifactViewportDesktop}
         </span>
       </div>
 
-      <div className="flex items-center gap-1 ms-auto">
+      <div className="flex items-center gap-1 ms-auto shrink-0 min-w-0">
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          onClick={onToggleConsole}
+          aria-pressed={isConsoleOpen}
+          aria-label={isConsoleOpen ? t.chat.artifactCollapseConsole : t.chat.artifactExpandConsole}
+          title={isConsoleOpen ? t.chat.artifactCollapseConsole : t.chat.artifactExpandConsole}
+          className={cn("size-7 rounded shrink-0 relative", isConsoleOpen && "bg-primary/10 text-primary")}
+        >
+          <Terminal className="size-4" />
+          {consoleLogCount > 0 && consoleErrorCount === 0 && (
+            <span className="absolute -top-1 -right-1 bg-muted-foreground/60 text-white text-[10px] font-medium rounded-full h-3.5 min-w-3.5 flex items-center justify-center px-0.5" aria-hidden="true" />
+          )}
+          {consoleErrorCount > 0 && (
+            <span className="absolute -top-1 -right-1 bg-destructive text-white text-[10px] font-medium rounded-full h-4 min-w-4 flex items-center justify-center px-0.5">
+              {consoleErrorCount > 9 ? "9+" : consoleErrorCount}
+            </span>
+          )}
+        </Button>
+
+        {consoleErrorCount > 0 && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            onClick={onFixWithAI}
+            disabled={isStreaming}
+            aria-label={t.chat.artifactFixWithAITooltip}
+            title={t.chat.artifactFixWithAITooltip}
+            className="size-7 rounded shrink-0 text-accent-blue hover:bg-accent-blue/10"
+          >
+            <Wrench className="size-4" />
+          </Button>
+        )}
+
+        {!isPreviewMode && isCodeDirty && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            onClick={onResetCode}
+            aria-label={t.chat.artifactCodeResetTooltip}
+            title={t.chat.artifactCodeResetTooltip}
+            className="size-7 rounded shrink-0"
+          >
+            <RotateCcw className="size-4" />
+          </Button>
+        )}
+
         <Button
           type="button"
           variant="ghost"
@@ -82,7 +148,7 @@ export function ArtifactPreviewToolbar({
           onClick={onReload}
           aria-label={t.chat.artifactReload}
           title={t.chat.artifactReload}
-          className="size-7 rounded"
+          className="size-7 rounded shrink-0"
         >
           <RotateCw className="size-4" />
         </Button>
@@ -93,7 +159,7 @@ export function ArtifactPreviewToolbar({
           onClick={onDownload}
           aria-label={t.chat.artifactDownload}
           title={t.chat.artifactDownload}
-          className="size-7 rounded"
+          className="size-7 rounded shrink-0"
         >
           <Download className="size-4" />
         </Button>
@@ -104,7 +170,7 @@ export function ArtifactPreviewToolbar({
           onClick={onClose}
           aria-label={t.chat.artifactClose}
           title={t.chat.artifactClose}
-          className="size-7 rounded"
+          className="size-7 rounded shrink-0"
         >
           <X className="size-4" />
         </Button>

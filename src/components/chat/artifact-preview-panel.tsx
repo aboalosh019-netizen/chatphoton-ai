@@ -1,9 +1,10 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { ArtifactPreviewToolbar } from "@/components/chat/artifact-preview-toolbar";
 import { useLocale } from "@/components/providers/locale-provider";
+import { useNexaWorkspace } from "@/hooks/use-nexa-workspace";
 import {
   Sheet,
   SheetContent,
@@ -11,7 +12,15 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
+import { ChevronUp, Trash2, Copy, FileText } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+
+interface ConsoleLogEntry {
+  readonly level: "log" | "warn" | "error";
+  readonly message: string;
+  readonly timestamp: number;
+}
 
 interface Artifact {
   readonly code: string;
@@ -34,24 +43,83 @@ const RESET_CSS = `
   iframe { border: 0; }
 `;
 
-const CSP_META = `<meta http-equiv="Content-Security-Policy" content="default-src 'self' 'unsafe-inline' data: blob:; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self';">`;
+const CSP_META = `<meta http-equiv="Content-Security-Policy" content="default-src 'self' 'unsafe-inline' data: blob:; script-src 'self' https: 'unsafe-inline' 'unsafe-eval' blob:; style-src 'self' https: 'unsafe-inline'; img-src 'self' https: data: blob:; font-src 'self' https: data:; connect-src 'none';">`;
 
-function buildHtmlSrcDoc(code: string, isFullDocument: boolean): string {
-  if (isFullDocument) {
-    const headEnd = code.indexOf("</head>");
-    if (headEnd !== -1) {
-      return code.slice(0, headEnd) + CSP_META + code.slice(headEnd);
+const CONSOLE_BRIDGE_SCRIPT = `
+<script>
+  (function() {
+    const TOKEN = "cp-artifact-v2";
+    let lastErrorTime = 0;
+    let lastErrorMsg = "";
+    function dedupeAndSend(level, args) {
+      const now = Date.now();
+      const msg = Array.isArray(args) ? args.join(" ") : String(args);
+      if (level === "error" && now - lastErrorTime < 50 && msg === lastErrorMsg) return;
+      lastErrorTime = now;
+      lastErrorMsg = msg;
+      send(level, args);
     }
-    const htmlStart = code.toLowerCase().indexOf("<html");
-    if (htmlStart !== -1) {
-      const gtIndex = code.indexOf(">", htmlStart);
-      if (gtIndex !== -1) {
-        return code.slice(0, gtIndex + 1) + `<head>${CSP_META}</head>` + code.slice(gtIndex + 1);
+    function safeStringify(obj) {
+      try {
+        if (obj === null) return "null";
+        if (obj === undefined) return "undefined";
+        if (typeof obj === "function") return obj.toString();
+        if (typeof obj === "symbol") return obj.toString();
+        if (obj instanceof Error) return obj.stack ?? obj.message;
+        return JSON.stringify(obj, (key, value) => {
+          if (typeof value === "bigint") return value.toString() + "n";
+          if (value instanceof Error) return value.stack ?? value.message;
+          return value;
+        }, 2);
+      } catch {
+        return String(obj);
       }
     }
-    return `<!DOCTYPE html><html><head>${CSP_META}</head><body>${code}</body></html>`;
+    function send(level, args) {
+      try {
+        window.parent.postMessage({ type: "cp:artifact:console", token: TOKEN, level, args: args.map(safeStringify) }, "*");
+      } catch {}
+    }
+    const originalLog = console.log;
+    const originalWarn = console.warn;
+    const originalError = console.error;
+    console.log = function(...args) { dedupeAndSend("log", args); originalLog.apply(console, args); };
+    console.warn = function(...args) { dedupeAndSend("warn", args); originalWarn.apply(console, args); };
+    console.error = function(...args) { dedupeAndSend("error", args); originalError.apply(console, args); };
+    window.onerror = function(msg, src, line, col, err) {
+      dedupeAndSend("error", [err?.stack ?? msg + " at " + src + ":" + line + ":" + col]);
+      return false;
+    };
+    window.addEventListener("error", function(e) {
+      dedupeAndSend("error", [e.error?.stack ?? e.message + " at " + e.filename + ":" + e.lineno + ":" + e.colno]);
+    });
+    window.addEventListener("unhandledrejection", function(e) {
+      dedupeAndSend("error", [e.reason?.stack ?? String(e.reason)]);
+    });
+  })();
+</script>
+`;
+
+function buildHtmlSrcDoc(code: string, isFullDocument: boolean): string {
+  const injection = CSP_META + CONSOLE_BRIDGE_SCRIPT;
+  if (isFullDocument) {
+    const headEndMatch = code.match(/<\/head>/i);
+    if (headEndMatch && headEndMatch.index !== undefined) {
+      return code.slice(0, headEndMatch.index) + injection + code.slice(headEndMatch.index);
+    }
+    const headStartMatch = code.match(/<head[^>]*>/i);
+    if (headStartMatch && headStartMatch.index !== undefined) {
+      const insertAt = headStartMatch.index + headStartMatch[0].length;
+      return code.slice(0, insertAt) + injection + code.slice(insertAt);
+    }
+    const htmlStartMatch = code.match(/<html[^>]*>/i);
+    if (htmlStartMatch && htmlStartMatch.index !== undefined) {
+      const insertAt = htmlStartMatch.index + htmlStartMatch[0].length;
+      return code.slice(0, insertAt) + `<head>${injection}</head>` + code.slice(insertAt);
+    }
+    return `<!DOCTYPE html><html><head>${injection}</head><body>${code}</body></html>`;
   }
-  return `<!DOCTYPE html><html><head>${CSP_META}<style>${RESET_CSS}</style></head><body>${code}</body></html>`;
+  return `<!DOCTYPE html><html><head>${injection}<style>${RESET_CSS}</style></head><body>${code}</body></html>`;
 }
 
 function buildSvgSrcDoc(code: string): string {
@@ -60,7 +128,15 @@ function buildSvgSrcDoc(code: string): string {
       ${code.trim()}
     </div>
   `;
-  return `<!DOCTYPE html><html><head>${CSP_META}<style>${RESET_CSS}body{background:transparent;}</style></head><body>${centeredSvg}</body></html>`;
+  return `<!DOCTYPE html><html><head>${CSP_META}${CONSOLE_BRIDGE_SCRIPT}<style>${RESET_CSS}body{background:transparent;}</style></head><body>${centeredSvg}</body></html>`;
+}
+
+function formatTimestamp(ts: number): string {
+  const date = new Date(ts);
+  const hours = date.getHours().toString().padStart(2, "0");
+  const minutes = date.getMinutes().toString().padStart(2, "0");
+  const seconds = date.getSeconds().toString().padStart(2, "0");
+  return `${hours}:${minutes}:${seconds}`;
 }
 
 export function ArtifactPreviewPanel({
@@ -70,27 +146,74 @@ export function ArtifactPreviewPanel({
   dir,
 }: ArtifactPreviewPanelProps) {
   const { t } = useLocale();
+  const { isStreaming, fixArtifactWithAI } = useNexaWorkspace();
   const [isPreviewMode, setIsPreviewMode] = useState(true);
   const [isMobileViewport, setIsMobileViewport] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
-  const iframeRef = useRef<HTMLIFrameElement>(null);
+  const [editedCode, setEditedCode] = useState("");
+  const [previewCode, setPreviewCode] = useState("");
+  const [isCodeDirty, setIsCodeDirty] = useState(false);
+  const [consoleLogs, setConsoleLogs] = useState<ConsoleLogEntry[]>([]);
+  const [isConsoleOpen, setIsConsoleOpen] = useState(false);
+  const desktopIframeRef = useRef<HTMLIFrameElement>(null);
+  const mobileIframeRef = useRef<HTMLIFrameElement>(null);
+  const originalCodeRef = useRef<string>("");
+  const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const isMountedRef = useRef(true);
 
   const isSvg = artifact?.language.toLowerCase() === "svg";
 
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      if (debounceTimerRef.current) {
+        clearTimeout(debounceTimerRef.current);
+        debounceTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!artifact) return;
+    originalCodeRef.current = artifact.code;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- reset form state when artifact changes
+    setEditedCode(artifact.code);
+    setPreviewCode(artifact.code);
+    setIsCodeDirty(false);
+    setConsoleLogs([]);
+    setReloadKey((k) => k + 1);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only reset when messageId or code changes, not on artifact object recreation
+  }, [artifact?.messageId, artifact?.code]);
+
   const srcDoc = useMemo(() => {
     if (!artifact) return "";
-    if (isSvg) return buildSvgSrcDoc(artifact.code);
-    const code = artifact.code;
+    if (isSvg) return buildSvgSrcDoc(previewCode);
+    const code = previewCode;
     const isFullDoc = /<!doctype html/i.test(code) || /<html/i.test(code);
     return buildHtmlSrcDoc(code, isFullDoc);
-  }, [artifact, isSvg]);
+  }, [artifact, isSvg, previewCode]);
 
-  const handleToggleMode = () => setIsPreviewMode((prev) => !prev);
-  const handleToggleViewport = () => setIsMobileViewport((prev) => !prev);
-  const handleReload = () => setReloadKey((k) => k + 1);
-  const handleDownload = () => {
+  const handleToggleMode = useCallback(() => {
+    setIsPreviewMode((prev) => {
+      const next = !prev;
+      if (!next && isPreviewMode) {
+        setPreviewCode(editedCode);
+        setReloadKey((k) => k + 1);
+      }
+      return next;
+    });
+  }, [editedCode, isPreviewMode]);
+
+  const handleToggleViewport = useCallback(() => setIsMobileViewport((prev) => !prev), []);
+  const handleReload = useCallback(() => {
+    setPreviewCode(editedCode);
+    setConsoleLogs([]);
+    setReloadKey((k) => k + 1);
+  }, [editedCode]);
+  const handleDownload = useCallback(() => {
     if (!artifact) return;
-    const blob = new Blob([artifact.code], {
+    const blob = new Blob([editedCode], {
       type: isSvg ? "image/svg+xml" : "text/html",
     });
     const url = URL.createObjectURL(blob);
@@ -101,7 +224,74 @@ export function ArtifactPreviewPanel({
     a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
-  };
+  }, [artifact, editedCode, isSvg]);
+
+  const handleToggleConsole = useCallback(() => setIsConsoleOpen((prev) => !prev), []);
+  const handleClearConsole = useCallback(() => setConsoleLogs([]), []);
+
+  const handleCodeChange = useCallback((next: string) => {
+    setEditedCode(next);
+    setIsCodeDirty(next !== originalCodeRef.current);
+    if (debounceTimerRef.current) {
+      clearTimeout(debounceTimerRef.current);
+    }
+    debounceTimerRef.current = setTimeout(() => {
+      if (isMountedRef.current) {
+        setPreviewCode(next);
+        setReloadKey((k) => k + 1);
+      }
+    }, 400);
+  }, []);
+
+  const handleResetCode = useCallback(() => {
+    setEditedCode(originalCodeRef.current);
+    setPreviewCode(originalCodeRef.current);
+    setIsCodeDirty(false);
+    if (debounceTimerRef.current) {
+      clearTimeout(debounceTimerRef.current);
+    }
+    debounceTimerRef.current = setTimeout(() => {
+      if (isMountedRef.current) {
+        setReloadKey((k) => k + 1);
+      }
+    }, 400);
+  }, []);
+
+  const handleFixWithAI = useCallback(() => {
+    if (!artifact) return;
+    const errorMessages = consoleLogs
+      .filter((log) => log.level === "error")
+      .map((log) => log.message);
+    if (errorMessages.length === 0) return;
+    fixArtifactWithAI(artifact, errorMessages, editedCode);
+    if (isMobileViewport) {
+      onClose();
+    }
+  }, [artifact, consoleLogs, editedCode, fixArtifactWithAI, isMobileViewport, onClose]);
+
+  const handleCopyLog = useCallback((message: string) => {
+    navigator.clipboard.writeText(message).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    function onMessage(e: MessageEvent) {
+      const desktopWin = desktopIframeRef.current?.contentWindow;
+      const mobileWin = mobileIframeRef.current?.contentWindow;
+      if (e.source !== desktopWin && e.source !== mobileWin) return;
+      if (!e.data || e.data.type !== "cp:artifact:console" || e.data.token !== "cp-artifact-v2") return;
+      const entry: ConsoleLogEntry = {
+        level: e.data.level,
+        message: Array.isArray(e.data.args) ? e.data.args.join(" ") : String(e.data.args),
+        timestamp: Date.now(),
+      };
+      setConsoleLogs((prev) => {
+        const next = [...prev, entry];
+        return next.slice(-50);
+      });
+    }
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, []);
 
   const iframeStyle = useMemo(() => {
     if (isMobileViewport) {
@@ -117,11 +307,13 @@ export function ArtifactPreviewPanel({
     return { width: "100%", height: "100%", border: 0 } as React.CSSProperties;
   }, [isMobileViewport]);
 
+  const errorCount = consoleLogs.filter((log) => log.level === "error").length;
+
   const desktopPanel = (
     <div
       dir={dir}
       className={cn(
-        "flex flex-col bg-card border-border border-s lg:w-[48%] min-w-0 transition-all duration-200",
+        "flex flex-col bg-card border-border border-s lg:w-[48%] min-w-0 transition-all duration-200 h-dvh overflow-hidden",
         isMobileViewport && "lg:w-[375px] lg:max-w-[375px]",
       )}
       role="region"
@@ -135,31 +327,132 @@ export function ArtifactPreviewPanel({
         onReload={handleReload}
         onDownload={handleDownload}
         onClose={onClose}
+        onToggleConsole={handleToggleConsole}
+        isConsoleOpen={isConsoleOpen}
+        consoleErrorCount={errorCount}
+        consoleLogCount={consoleLogs.length}
+        onFixWithAI={handleFixWithAI}
+        onResetCode={handleResetCode}
+        isCodeDirty={isCodeDirty}
+        isStreaming={isStreaming}
       />
-      {isPreviewMode && artifact && (
-        <div className="flex-1 min-h-0 relative overflow-hidden" style={{ background: isSvg ? "transparent" : "white" }}>
-          <iframe
-            ref={iframeRef}
-            key={reloadKey}
-            srcDoc={srcDoc}
-            sandbox="allow-scripts"
-            style={iframeStyle}
-            title={t.chat.artifactPreview}
-            className="absolute inset-0"
-          />
-        </div>
-      )}
-      {!isPreviewMode && artifact && (
-        <div className="flex-1 min-h-0 overflow-auto p-4 font-mono text-xs bg-muted/30">
-          <pre className="whitespace-pre-wrap break-words">{artifact.code}</pre>
-        </div>
-      )}
+      <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+        {isPreviewMode && artifact && (
+          <div className="flex-1 min-h-0 relative overflow-hidden" style={{ background: isSvg ? "transparent" : "white" }}>
+            <iframe
+              ref={desktopIframeRef}
+              key={reloadKey}
+              srcDoc={srcDoc}
+              sandbox="allow-scripts"
+              style={iframeStyle}
+              title={t.chat.artifactPreview}
+              className="absolute inset-0"
+            />
+          </div>
+        )}
+        {!isPreviewMode && artifact && (
+          <div className="flex-1 min-h-0 flex flex-col overflow-hidden" dir="ltr">
+            <textarea
+              value={editedCode}
+              onChange={(e) => handleCodeChange(e.target.value)}
+              className="flex-1 min-h-0 font-mono text-xs p-3 bg-muted/30 border-0 outline-none resize-none min-w-0 text-left"
+              spellCheck={false}
+              placeholder={t.chat.artifactCodeEditable}
+              aria-label={t.chat.artifactCodeEditable}
+            />
+          </div>
+        )}
+        {isConsoleOpen && (
+          <div
+            className="border-t border-border bg-muted/30 flex flex-col max-h-[35%] min-h-[120px] overflow-hidden"
+            role="region"
+            aria-label={t.chat.artifactConsole}
+          >
+            <div className="flex items-center justify-between px-3 py-2 border-b border-border bg-card shrink-0">
+              <div className="flex items-center gap-2">
+                <FileText className="size-4 text-muted-foreground" />
+                <span className="text-sm font-medium text-foreground">{t.chat.artifactConsoleLogs}</span>
+                {errorCount > 0 && (
+                  <span className="bg-destructive/10 text-destructive text-xs font-medium px-1.5 py-0.5 rounded">
+                    {t.chat.artifactConsoleErrorCount}: {errorCount}
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center gap-1">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  onClick={handleClearConsole}
+                  aria-label={t.chat.artifactConsoleClear}
+                  className="size-7 rounded"
+                >
+                  <Trash2 className="size-4" />
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  onClick={handleToggleConsole}
+                  aria-label={t.chat.artifactCollapseConsole}
+                  className="size-7 rounded"
+                >
+                  <ChevronUp className="size-4" />
+                </Button>
+              </div>
+            </div>
+            <div className="flex-1 min-h-0 overflow-y-auto p-2 font-mono text-xs text-left" dir="ltr">
+              {consoleLogs.length === 0 ? (
+                <p className="text-muted-foreground text-center py-8">{t.chat.artifactConsoleLogs}</p>
+              ) : (
+                <ul className="space-y-1" role="list">
+                  {consoleLogs.map((log, index) => (
+                    <li
+                      key={index}
+                      className={cn(
+                        "flex items-start gap-2 p-1.5 rounded break-words",
+                        log.level === "error" && "bg-destructive/5",
+                        log.level === "warn" && "bg-warning/5",
+                      )}
+                    >
+                      <span
+                        className={cn(
+                          "shrink-0 px-1.5 py-0.5 text-[10px] font-medium rounded uppercase",
+                          log.level === "error" && "bg-destructive/10 text-destructive",
+                          log.level === "warn" && "bg-warning/10 text-warning",
+                          log.level === "log" && "bg-muted/10 text-muted-foreground",
+                        )}
+                      >
+                        {log.level}
+                      </span>
+                      <span className={cn("flex-1 min-w-0 break-words", log.level === "error" && "text-destructive/90", log.level === "warn" && "text-warning/90")}>
+                        <span className="text-muted-foreground mr-2">{formatTimestamp(log.timestamp)}</span>
+                        {log.message}
+                      </span>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-sm"
+                        onClick={() => handleCopyLog(log.message)}
+                        aria-label="Copy log"
+                        className="size-6 rounded hover:bg-muted opacity-0 group-hover:opacity-100"
+                      >
+                        <Copy className="size-3" />
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
     </div>
   );
 
   const mobilePanel = (
     <Sheet open={isOpen} onOpenChange={(open) => !open && onClose()}>
-      <SheetContent side={dir === "rtl" ? "left" : "right"} className="w-full max-w-sm sm:max-w-[420px] p-0 h-dvh flex flex-col">
+      <SheetContent side={dir === "rtl" ? "left" : "right"} className="w-full max-w-sm sm:max-w-[420px] p-0 h-dvh flex flex-col pb-[env(safe-area-inset-bottom)]">
         <SheetHeader className="p-4 border-b border-border">
           <SheetTitle className="text-sm font-medium truncate">{t.chat.artifactPreview}</SheetTitle>
           <SheetDescription className="text-xs">
@@ -174,25 +467,126 @@ export function ArtifactPreviewPanel({
           onReload={handleReload}
           onDownload={handleDownload}
           onClose={onClose}
+          onToggleConsole={handleToggleConsole}
+          isConsoleOpen={isConsoleOpen}
+          consoleErrorCount={errorCount}
+          consoleLogCount={consoleLogs.length}
+          onFixWithAI={handleFixWithAI}
+          onResetCode={handleResetCode}
+          isCodeDirty={isCodeDirty}
+          isStreaming={isStreaming}
         />
-        {isPreviewMode && artifact && (
-          <div className="flex-1 min-h-0 relative overflow-hidden" style={{ background: isSvg ? "transparent" : "white" }}>
-            <iframe
-              ref={iframeRef}
-              key={reloadKey}
-              srcDoc={srcDoc}
-              sandbox="allow-scripts"
-              style={{ width: "100%", height: "100%", border: 0 }}
-              title={t.chat.artifactPreview}
-              className="absolute inset-0"
-            />
-          </div>
-        )}
-        {!isPreviewMode && artifact && (
-          <div className="flex-1 min-h-0 overflow-auto p-4 font-mono text-xs bg-muted/30">
-            <pre className="whitespace-pre-wrap break-words">{artifact.code}</pre>
-          </div>
-        )}
+        <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+          {isPreviewMode && artifact && (
+            <div className="flex-1 min-h-0 relative overflow-hidden" style={{ background: isSvg ? "transparent" : "white" }}>
+              <iframe
+                ref={mobileIframeRef}
+                key={reloadKey}
+                srcDoc={srcDoc}
+                sandbox="allow-scripts"
+                style={{ width: "100%", height: "100%", border: 0 }}
+                title={t.chat.artifactPreview}
+                className="absolute inset-0"
+              />
+            </div>
+          )}
+          {!isPreviewMode && artifact && (
+            <div className="flex-1 min-h-0 flex flex-col overflow-hidden" dir="ltr">
+              <textarea
+                value={editedCode}
+                onChange={(e) => handleCodeChange(e.target.value)}
+                className="flex-1 min-h-0 font-mono text-xs p-3 bg-muted/30 border-0 outline-none resize-none min-w-0 text-left"
+                spellCheck={false}
+                placeholder={t.chat.artifactCodeEditable}
+                aria-label={t.chat.artifactCodeEditable}
+              />
+            </div>
+          )}
+          {isConsoleOpen && (
+            <div
+              className="border-t border-border bg-muted/30 flex flex-col max-h-[35%] min-h-[120px] overflow-hidden pb-[env(safe-area-inset-bottom)]"
+              role="region"
+              aria-label={t.chat.artifactConsole}
+            >
+              <div className="flex items-center justify-between px-3 py-2 border-b border-border bg-card shrink-0">
+                <div className="flex items-center gap-2">
+                  <FileText className="size-4 text-muted-foreground" />
+                  <span className="text-sm font-medium text-foreground">{t.chat.artifactConsoleLogs}</span>
+                  {errorCount > 0 && (
+                    <span className="bg-destructive/10 text-destructive text-xs font-medium px-1.5 py-0.5 rounded">
+                      {t.chat.artifactConsoleErrorCount}: {errorCount}
+                    </span>
+                  )}
+                </div>
+                <div className="flex items-center gap-1">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    onClick={handleClearConsole}
+                    aria-label={t.chat.artifactConsoleClear}
+                    className="size-7 rounded"
+                  >
+                    <Trash2 className="size-4" />
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    onClick={handleToggleConsole}
+                    aria-label={t.chat.artifactCollapseConsole}
+                    className="size-7 rounded"
+                  >
+                    <ChevronUp className="size-4" />
+                  </Button>
+                </div>
+              </div>
+              <div className="flex-1 min-h-0 overflow-y-auto p-2 font-mono text-xs text-left" dir="ltr">
+                {consoleLogs.length === 0 ? (
+                  <p className="text-muted-foreground text-center py-8">{t.chat.artifactConsoleLogs}</p>
+                ) : (
+                  <ul className="space-y-1" role="list">
+                    {consoleLogs.map((log, index) => (
+                      <li
+                        key={index}
+                        className={cn(
+                          "flex items-start gap-2 p-1.5 rounded break-words",
+                          log.level === "error" && "bg-destructive/5",
+                          log.level === "warn" && "bg-warning/5",
+                        )}
+                      >
+                        <span
+                          className={cn(
+                            "shrink-0 px-1.5 py-0.5 text-[10px] font-medium rounded uppercase",
+                            log.level === "error" && "bg-destructive/10 text-destructive",
+                            log.level === "warn" && "bg-warning/10 text-warning",
+                            log.level === "log" && "bg-muted/10 text-muted-foreground",
+                          )}
+                        >
+                          {log.level}
+                        </span>
+                        <span className={cn("flex-1 min-w-0 break-words", log.level === "error" && "text-destructive/90", log.level === "warn" && "text-warning/90")}>
+                          <span className="text-muted-foreground mr-2">{formatTimestamp(log.timestamp)}</span>
+                          {log.message}
+                        </span>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-sm"
+                          onClick={() => handleCopyLog(log.message)}
+                          aria-label="Copy log"
+                          className="size-6 rounded hover:bg-muted opacity-0 group-hover:opacity-100"
+                        >
+                          <Copy className="size-3" />
+                        </Button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
       </SheetContent>
     </Sheet>
   );

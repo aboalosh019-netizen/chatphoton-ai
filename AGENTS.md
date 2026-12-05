@@ -26,3 +26,10 @@ Act as a senior full-stack architect, UI/UX designer, AI engineer, database arch
 
 ## Target Structure
 `src/app/(auth)/`, `src/app/(dashboard)/`, `src/app/api/`, `src/components/{chat,sidebar,settings,ui}/`, `src/lib/{ai/providers,ai/types,supabase,security,validation}/`, `src/hooks/`, `src/types/`, `src/config/`, `supabase/migrations/`, `tests/`, `public/`.
+
+## Responsive & Viewport Proportion Rules
+- Never cause horizontal page overflow (`overflow-x-hidden` on containers, `min-w-0` on flex/grid children, proper truncation on labels/badges).
+- Prefer dynamic viewport units (`h-dvh`, `max-h-dvh`, `min-h-dvh`) over `100vh` so mobile browser bars do not clip bottom toolbars, sheets, or composers.
+- Keep layouts proportional across mobile (360px–430px), tablet, and desktop: compact/icon-only secondary controls on narrow screens, touch-friendly targets (at least 36px–40px), and safe-area bottom padding where appropriate.
+- Cap nested drawers/consoles proportionally (e.g., max 30%–35% of panel height) so primary content remains visible and scrollable.
+- Verify visual alignment in both LTR (EN) and RTL (AR) without crowding or clipping.
