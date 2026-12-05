@@ -25,6 +25,7 @@ import { CommandPalette } from "@/components/ui/command-palette";
 import { PersonaStudio } from "@/components/persona/PersonaStudio";
 import { useLocale } from "@/components/providers/locale-provider";
 import { useNexaWorkspace } from "@/hooks/use-nexa-workspace";
+import type { VerifiedModelId } from "@/config/models";
 
 export function ChatWorkspace() {
   const router = useRouter();
@@ -38,6 +39,8 @@ export function ChatWorkspace() {
     preferences,
     addAttachmentFiles,
     regenerateLastResponse,
+    retryWithModel,
+    setActiveVersion,
     retryLoadConversation,
     commandPaletteOpen,
     closeCommandPalette,
@@ -199,10 +202,21 @@ export function ChatWorkspace() {
                     key={msg.id}
                     message={msg}
                     canRegenerate={
-                      !isStreaming && msg.id === latestAssistantMessageId
+                      !isStreaming && msg.role === "assistant"
                     }
                     onRegenerate={regenerateLastResponse}
+                    onRetryWithModel={(modelId) => {
+                      if (activeConversation) {
+                        retryWithModel(activeConversation.id, msg.id, modelId as VerifiedModelId);
+                      }
+                    }}
+                    onSelectVersion={(versionIndex) => {
+                      if (activeConversation) {
+                        setActiveVersion(activeConversation.id, msg.id, versionIndex);
+                      }
+                    }}
                     onPreviewCodeBlock={handlePreviewCodeBlock}
+                    isStreaming={isStreaming}
                   />
                 ))
               )}

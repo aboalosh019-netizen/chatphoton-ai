@@ -122,6 +122,12 @@ export interface Dictionary {
     readonly streamErrorDefault: string;
     readonly loadConversationErrorTitle: string;
     readonly loadConversationErrorDesc: string;
+    readonly retryWithModel: string;
+    readonly versionSwitcher: string;
+    readonly sameModel: string;
+    readonly versionModelBadge: string;
+    readonly regenerateWithModel: string;
+    readonly versionLimitReached: string;
   };
   readonly composer: {
     readonly placeholder: string;
@@ -525,6 +531,12 @@ export const dictionaries: Record<Locale, Dictionary> = {
       loadConversationErrorTitle: "Could not load conversation messages",
       loadConversationErrorDesc:
         "Failed to fetch persisted history for this conversation. Check your connection and retry.",
+      retryWithModel: "Retry with…",
+      versionSwitcher: "Version",
+      sameModel: "Same model ({model})",
+      versionModelBadge: "{model} · {time}",
+      regenerateWithModel: "Regenerate with {model}",
+      versionLimitReached: "Maximum versions reached (10)",
     },
     composer: {
       placeholder: "Ask ChatPhoton AI anything…",
@@ -976,6 +988,12 @@ export const dictionaries: Record<Locale, Dictionary> = {
       loadConversationErrorTitle: "تعذّر تحميل رسائل المحادثة",
       loadConversationErrorDesc:
         "حدث خطأ أثناء جلب سجل المحادثة من الخادم. تحقّق من اتصالك ثم أعد المحاولة.",
+      retryWithModel: "إعادة المحاولة باستخدام…",
+      versionSwitcher: "إصدار",
+      sameModel: "نفس النموذج ({model})",
+      versionModelBadge: "{model} · {time}",
+      regenerateWithModel: "إعادة التوليد بـ {model}",
+      versionLimitReached: "تم الوصول للحد الأقصى من الإصدارات (10)",
     },
     composer: {
       placeholder: "اسأل ChatPhoton AI أي شيء…",

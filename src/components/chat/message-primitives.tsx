@@ -4,6 +4,8 @@ import {
   AlertTriangle,
   ArrowDown,
   Check,
+  ChevronLeft,
+  ChevronRight,
   Copy,
   Crown,
   Info,
@@ -24,7 +26,14 @@ import {
   GroundingCitationsBar,
   ToolActivityTrace,
 } from "@/components/chat/tool-activity";
+import { ModelSelector } from "@/components/chat/model-selector";
 import { useLocale } from "@/components/providers/locale-provider";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import {
   PlanBadge,
   RedeemCodeForm,
@@ -32,10 +41,12 @@ import {
 import { NexaLogo } from "@/components/sidebar/nexa-logo";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { getModelById } from "@/config/models";
+import { getModelById, DEFAULT_MODEL_ID, type VerifiedModelId } from "@/config/models";
 import { useNexaWorkspace } from "@/hooks/use-nexa-workspace";
-import { cn } from "@/lib/utils";
+import { cn, formatDistanceToNow } from "@/lib/utils";
 import type { ChatMessage, WorkspaceBanner } from "@/types/chat";
+
+const MAX_VERSIONS = 10;
 
 export function StreamingIndicator({ label }: { readonly label: string }) {
   return (
@@ -123,7 +134,7 @@ export function WorkspaceNoticeBanner({
 
         {showRedeemInline && (
           <div className="border-border border-t pt-3">
-            <RedeemCodeForm compact onRedeemed={() => onDismiss()} />
+            <RedeemCodeForm compact onRedeemed={onDismiss} />
           </div>
         )}
 
@@ -148,22 +159,22 @@ export function WorkspaceNoticeBanner({
     banner.tone === "error"
       ? "border-destructive/40 bg-destructive/10 text-foreground"
       : banner.tone === "warning"
-        ? "border-warning/40 bg-warning/10 text-foreground"
-        : "border-accent-blue/35 bg-card text-foreground";
+      ? "border-warning/40 bg-warning/10 text-foreground"
+      : "border-accent-blue/35 bg-card text-foreground";
 
   const Icon =
     banner.tone === "error"
       ? OctagonAlert
       : banner.tone === "warning"
-        ? AlertTriangle
-        : Info;
+      ? AlertTriangle
+      : Info;
 
   const iconColor =
     banner.tone === "error"
       ? "text-destructive"
       : banner.tone === "warning"
-        ? "text-warning"
-        : "text-accent-blue";
+      ? "text-warning"
+      : "text-accent-blue";
 
   return (
     <div
@@ -234,26 +245,101 @@ export function ScrollToBottomButton({
   );
 }
 
+function getActiveVersion(message: ChatMessage) {
+  if (message.versions && message.versions.length > 0) {
+    const index = message.activeVersionIndex ?? 0;
+    return message.versions[index];
+  }
+  return null;
+}
+
+function getActiveContent(message: ChatMessage): string {
+  const activeVersion = getActiveVersion(message);
+  return activeVersion?.content ?? message.content;
+}
+
+function getActiveModelId(message: ChatMessage): string | undefined {
+  const activeVersion = getActiveVersion(message);
+  return activeVersion?.modelId ?? message.modelId;
+}
+
+function getActiveStatus(message: ChatMessage) {
+  const activeVersion = getActiveVersion(message);
+  return activeVersion?.status ?? message.status;
+}
+
+function getActiveErrorMessage(message: ChatMessage) {
+  const activeVersion = getActiveVersion(message);
+  return activeVersion?.errorMessage ?? message.errorMessage;
+}
+
+function getActiveToolInvocations(message: ChatMessage) {
+  const activeVersion = getActiveVersion(message);
+  return activeVersion?.toolInvocations ?? message.toolInvocations;
+}
+
+function getActiveCitations(message: ChatMessage) {
+  const activeVersion = getActiveVersion(message);
+  return activeVersion?.citations ?? message.citations;
+}
+
+function getActiveSearchQueries(message: ChatMessage) {
+  const activeVersion = getActiveVersion(message);
+  return activeVersion?.searchQueries ?? message.searchQueries;
+}
+
+function formatVersionTime(dateString: string, locale: "en" | "ar"): string {
+  try {
+    const date = new Date(dateString);
+    if (isNaN(date.getTime())) return "";
+    return formatDistanceToNow(date, locale);
+  } catch {
+    return "";
+  }
+}
+
+interface MessageBubbleProps {
+  readonly message: ChatMessage;
+  readonly canRegenerate?: boolean;
+  readonly onRegenerate?: () => void;
+  readonly onRetryWithModel?: (modelId: string) => void;
+  readonly onSelectVersion?: (versionIndex: number) => void;
+  readonly onPreviewCodeBlock?: (code: string, language: string) => void;
+  readonly isStreaming?: boolean;
+}
+
 export function MessageBubble({
   message,
   canRegenerate = false,
   onRegenerate,
+  onRetryWithModel,
+  onSelectVersion,
   onPreviewCodeBlock,
-}: {
-  readonly message: ChatMessage;
-  readonly canRegenerate?: boolean;
-  readonly onRegenerate?: () => void;
-  readonly onPreviewCodeBlock?: (code: string, language: string) => void;
-}) {
-  const { t } = useLocale();
+  isStreaming = false,
+}: MessageBubbleProps) {
+  const { t, locale } = useLocale();
   const [copied, setCopied] = useState(false);
   const [previewAttachment, setPreviewAttachment] =
     useState<PreviewableAttachment | null>(null);
+  const [retryDropdownOpen, setRetryDropdownOpen] = useState(false);
+
+  const activeVersion = getActiveVersion(message);
+  const hasVersions = message.versions && message.versions.length > 1;
+  const versionCount = message.versions?.length ?? 0;
+  const activeIndex = message.activeVersionIndex ?? 0;
+  const content = getActiveContent(message);
+  const modelId = getActiveModelId(message);
+  const status = getActiveStatus(message);
+  const errorMessage = getActiveErrorMessage(message);
+  const toolInvocations = getActiveToolInvocations(message);
+  const citations = getActiveCitations(message);
+  const searchQueries = getActiveSearchQueries(message);
+  const model = getModelById(modelId);
 
   async function handleCopy() {
-    if (!message.content) return;
+    if (!content) return;
     try {
-      await navigator.clipboard.writeText(message.content);
+      await navigator.clipboard.writeText(content);
       setCopied(true);
       toast.success(t.chat.copiedToast);
       setTimeout(() => setCopied(false), 1800);
@@ -261,6 +347,23 @@ export function MessageBubble({
       // Ignore clipboard errors in restricted environments.
     }
   }
+
+  function handleVersionChange(delta: number) {
+    if (!onSelectVersion || !hasVersions) return;
+    const nextIndex = Math.max(0, Math.min(versionCount - 1, activeIndex + delta));
+    if (nextIndex !== activeIndex) {
+      onSelectVersion(nextIndex);
+    }
+  }
+
+  function handleRetryWithModel(modelId: string) {
+    if (onRetryWithModel) {
+      onRetryWithModel(modelId);
+    }
+    setRetryDropdownOpen(false);
+  }
+
+  const currentModelId = modelId ?? DEFAULT_MODEL_ID;
 
   if (message.role === "user") {
     return (
@@ -335,10 +438,9 @@ export function MessageBubble({
     );
   }
 
-  const model = getModelById(message.modelId);
   const showFooterActions =
-    message.status !== "streaming" &&
-    (Boolean(message.content) || canRegenerate);
+    status !== "streaming" && (Boolean(content) || canRegenerate);
+  const canRetry = !isStreaming && status !== "streaming";
 
   return (
     <article className="group flex items-start gap-3">
@@ -354,29 +456,66 @@ export function MessageBubble({
           </span>
         </div>
 
-        {message.toolInvocations && message.toolInvocations.length > 0 && (
-          <ToolActivityTrace invocations={message.toolInvocations} />
+        {hasVersions && (
+          <div
+            className="flex items-center gap-1.5 text-xs text-muted-foreground"
+            role="group"
+            aria-label={t.chat.versionSwitcher}
+          >
+            <span className="font-mono tabular-nums">
+              {activeIndex + 1} / {versionCount}
+            </span>
+            <button
+              type="button"
+              onClick={() => handleVersionChange(-1)}
+              disabled={activeIndex === 0}
+              aria-label={t.chat.versionSwitcher}
+              className="text-muted-foreground hover:text-foreground disabled:opacity-30 disabled:cursor-not-allowed inline-flex items-center justify-center size-6 rounded transition-colors"
+            >
+              <ChevronLeft className="size-3.5 rtl:rotate-180" />
+            </button>
+            <button
+              type="button"
+              onClick={() => handleVersionChange(1)}
+              disabled={activeIndex >= versionCount - 1}
+              aria-label={t.chat.versionSwitcher}
+              className="text-muted-foreground hover:text-foreground disabled:opacity-30 disabled:cursor-not-allowed inline-flex items-center justify-center size-6 rounded transition-colors"
+            >
+              <ChevronRight className="size-3.5 rtl:rotate-180" />
+            </button>
+            {activeVersion && (
+              <span className="bg-muted/50 rounded px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground whitespace-nowrap">
+                {t.chat.versionModelBadge
+                  .replace("{model}", activeVersion.modelId)
+                  .replace("{time}", formatVersionTime(activeVersion.createdAt, locale))}
+              </span>
+            )}
+          </div>
         )}
 
-        {message.content ? (
-          <MarkdownRenderer content={message.content} onPreviewCodeBlock={onPreviewCodeBlock} />
+        {toolInvocations && toolInvocations.length > 0 && (
+          <ToolActivityTrace invocations={toolInvocations} />
+        )}
+
+        {content ? (
+          <MarkdownRenderer content={content} onPreviewCodeBlock={onPreviewCodeBlock} />
         ) : null}
 
-        {message.citations && message.citations.length > 0 && (
-          <GroundingCitationsBar citations={message.citations} />
+        {citations && citations.length > 0 && (
+          <GroundingCitationsBar citations={citations} />
         )}
 
-        {message.status === "streaming" && (
+        {status === "streaming" && (
           <StreamingIndicator label={t.chat.streamingLabel} />
         )}
 
-        {message.status === "error" && message.errorMessage && (
-          <p className="text-destructive text-xs">{message.errorMessage}</p>
+        {status === "error" && errorMessage && (
+          <p className="text-destructive text-xs">{errorMessage}</p>
         )}
 
         {showFooterActions && (
           <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-            {message.content && (
+            {content && (
               <button
                 type="button"
                 onClick={handleCopy}
@@ -392,16 +531,38 @@ export function MessageBubble({
               </button>
             )}
 
-            {canRegenerate && onRegenerate && (
-              <button
-                type="button"
-                onClick={onRegenerate}
-                aria-label={t.chat.regenerateResponse}
-                className="text-muted-foreground hover:text-foreground inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs transition-colors"
-              >
-                <RotateCcw className="size-3.5" />
-                <span>{t.chat.regenerateResponse}</span>
-              </button>
+            {canRegenerate && canRetry && onRetryWithModel && (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <button
+                    type="button"
+                    onClick={() => setRetryDropdownOpen((prev) => !prev)}
+                    aria-label={t.chat.retryWithModel}
+                    aria-expanded={retryDropdownOpen}
+                    className="text-muted-foreground hover:text-foreground inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs transition-colors"
+                  >
+                    <RotateCcw className="size-3.5" />
+                    <span>{t.chat.retryWithModel}</span>
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-56 p-1">
+                  <DropdownMenuItem
+                    onSelect={() => handleRetryWithModel(currentModelId)}
+                    className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5"
+                  >
+                    <span className="text-xs font-medium text-foreground">
+                      {t.chat.sameModel.replace("{model}", model.shortLabel)}
+                    </span>
+                    <Check className="text-primary size-3.5 shrink-0" aria-hidden="true" />
+                  </DropdownMenuItem>
+                  <ModelSelector
+                    value={currentModelId as VerifiedModelId}
+                    onChange={handleRetryWithModel}
+                    variant="retry-popover"
+                    align="end"
+                  />
+                </DropdownMenuContent>
+              </DropdownMenu>
             )}
           </div>
         )}

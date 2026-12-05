@@ -2,6 +2,18 @@ import type { VerifiedModelId } from "@/config/models";
 
 export type AttachmentKind = "image" | "document" | "code";
 
+export interface AssistantMessageVersion {
+  readonly id: string;
+  readonly content: string;
+  readonly modelId: VerifiedModelId;
+  readonly createdAt: string;
+  readonly status: MessageStatus;
+  readonly errorMessage?: string;
+  readonly toolInvocations?: readonly ToolInvocation[];
+  readonly citations?: readonly GroundingCitation[];
+  readonly searchQueries?: readonly string[];
+}
+
 export type AIToolId =
   | "web_search"
   | "url_reader"
@@ -75,6 +87,8 @@ export interface ChatMessage {
   readonly searchQueries?: readonly string[];
   readonly status: MessageStatus;
   readonly errorMessage?: string;
+  readonly versions?: readonly AssistantMessageVersion[];
+  readonly activeVersionIndex?: number;
 }
 
 export interface Conversation {

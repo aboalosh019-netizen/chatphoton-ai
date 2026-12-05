@@ -36,13 +36,6 @@ import { hasProModelAccess } from "@/config/plans";
 import { useNexaWorkspace } from "@/hooks/use-nexa-workspace";
 import { cn } from "@/lib/utils";
 
-interface ModelSelectorProps {
-  readonly value: VerifiedModelId;
-  readonly onChange: (modelId: VerifiedModelId) => void;
-  readonly variant?: "header" | "composer";
-  readonly align?: "start" | "center" | "end";
-}
-
 function CategoryIcon({
   category,
   uncensored,
@@ -60,6 +53,13 @@ function CategoryIcon({
     return <Brain className="text-primary size-3.5 shrink-0" />;
   }
   return <Sparkles className="text-primary size-3.5 shrink-0" />;
+}
+
+interface ModelSelectorProps {
+  readonly value: VerifiedModelId;
+  readonly onChange: (modelId: VerifiedModelId) => void;
+  readonly variant?: "header" | "composer" | "retry-popover";
+  readonly align?: "start" | "center" | "end";
 }
 
 export function ModelSelector({
@@ -90,10 +90,27 @@ export function ModelSelector({
     preview: t.header.tierPreview,
   };
 
+  const isRetryPopover = variant === "retry-popover";
+
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        {variant === "composer" ? (
+        {isRetryPopover ? (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            aria-label={t.chat.retryWithModel}
+            className="h-7 gap-1.5 px-2 text-xs font-medium"
+          >
+            <CategoryIcon
+              category={active.category}
+              uncensored={active.uncensored}
+            />
+            <span className="truncate max-w-[120px]">{active.shortLabel}</span>
+            <ChevronDown className="text-muted-foreground size-3 shrink-0 rtl:rotate-180" />
+          </Button>
+        ) : variant === "composer" ? (
           <button
             type="button"
             aria-label={t.header.selectModel}
@@ -131,21 +148,28 @@ export function ModelSelector({
 
       <DropdownMenuContent
         align={align}
-        className="max-h-[min(78dvh,32rem)] w-84 max-w-[calc(100vw-1.5rem)] overflow-y-auto p-1.5"
+        className={cn(
+          "max-h-[min(78dvh,32rem)] overflow-y-auto p-1.5",
+          isRetryPopover ? "w-64 max-w-[calc(100vw-1.5rem)]" : "w-84 max-w-[calc(100vw-1.5rem)]",
+        )}
       >
-        <DropdownMenuLabel className="flex items-center justify-between px-2 py-1 text-[11px]">
-          <span>{t.header.modelCapabilities}</span>
-          <span className="text-accent-blue font-mono text-[10px] uppercase">
-            {userIsPro
-              ? t.billing.planPro
-              : trialActive
-                ? locale === "ar"
-                  ? "تجربة Pro"
-                  : "Pro Trial"
-                : t.billing.planFree}
-          </span>
-        </DropdownMenuLabel>
-        <DropdownMenuSeparator />
+        {!isRetryPopover && (
+          <>
+            <DropdownMenuLabel className="flex items-center justify-between px-2 py-1 text-[11px]">
+              <span>{t.header.modelCapabilities}</span>
+              <span className="text-accent-blue font-mono text-[10px] uppercase">
+                {userIsPro
+                  ? t.billing.planPro
+                  : trialActive
+                  ? locale === "ar"
+                    ? "تجربة Pro"
+                    : "Pro Trial"
+                  : t.billing.planFree}
+              </span>
+            </DropdownMenuLabel>
+            <DropdownMenuSeparator />
+          </>
+        )}
         <DropdownMenuGroup className="flex flex-col gap-0.5">
           {AI_MODELS.map((model) => {
             const selected = model.id === active.id;
@@ -156,14 +180,20 @@ export function ModelSelector({
             return (
               <DropdownMenuItem
                 key={model.id}
-                onSelect={() => onChange(model.id)}
+                onSelect={() => {
+                  if (!lockedForUser) {
+                    onChange(model.id);
+                  }
+                }}
                 className={cn(
-                  "flex cursor-pointer items-start gap-2.5 rounded-lg px-2.5 py-2",
+                  "flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5",
                   selected && "bg-accent/70",
-                  lockedForUser && "opacity-90",
+                  lockedForUser && "opacity-50 cursor-not-allowed",
+                  isRetryPopover && "gap-1.5 px-2 py-1",
                 )}
+                disabled={lockedForUser}
               >
-                <span className="mt-0.5">
+                <span className="mt-0.5 shrink-0">
                   <CategoryIcon
                     category={model.category}
                     uncensored={uncensored}
@@ -171,63 +201,67 @@ export function ModelSelector({
                 </span>
 
                 <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1">
                     <span className="truncate text-xs font-medium text-foreground">
                       {model.label}
                     </span>
 
                     {proRequired ? (
-                      <span className="border-primary/35 bg-primary/15 text-primary inline-flex items-center gap-0.5 rounded px-1.5 py-0.2 text-[10px] font-semibold">
+                      <span className="border-primary/35 bg-primary/15 text-primary inline-flex items-center gap-0.5 rounded px-1 py-0.1 text-[9px] font-semibold shrink-0">
                         {lockedForUser ? (
-                          <Lock className="size-2.5" />
+                          <Lock className="size-2" />
                         ) : (
-                          <Crown className="size-2.5" />
+                          <Crown className="size-2" />
                         )}
                         <span>{t.header.proBadge}</span>
                       </span>
-                    ) : (
-                      <span className="bg-muted text-muted-foreground rounded px-1.5 py-0.2 text-[10px] font-medium">
+                    ) : !isRetryPopover ? (
+                      <span className="bg-muted text-muted-foreground rounded px-1 py-0.1 text-[9px] font-medium shrink-0">
                         {categoryLabels[model.category]}
                       </span>
-                    )}
+                    ) : null}
 
                     {uncensored && (
-                      <span className="border-accent-blue/35 bg-accent-blue/15 text-accent-blue rounded border px-1.5 py-0.2 text-[10px] font-medium">
+                      <span className="border-accent-blue/35 bg-accent-blue/15 text-accent-blue rounded border px-1 py-0.1 text-[9px] font-medium shrink-0">
                         {t.header.uncensoredBadge}
                       </span>
                     )}
                   </div>
 
-                  {model.realModelName && (
+                  {!isRetryPopover && model.realModelName && (
                     <div className="text-muted-foreground/80 mt-0.5 font-mono text-[10px] leading-tight">
                       {model.realModelName}
                     </div>
                   )}
 
-                  <p className="text-muted-foreground mt-0.5 text-[11px] leading-snug">
-                    {model.description[locale]}
-                  </p>
+                  {!isRetryPopover && (
+                    <p className="text-muted-foreground mt-0.5 text-[11px] leading-snug">
+                      {model.description[locale]}
+                    </p>
+                  )}
 
-                  <div className="text-muted-foreground mt-1.5 flex flex-wrap items-center gap-2 text-[10px]">
-                    <span className="font-mono">
-                      {model.provider === "gemini"
-                        ? t.header.providerGemini
-                        : t.header.providerCloud}{" "}
-                      · {model.contextWindowLabel} {t.header.contextWindow}
-                    </span>
-                    {model.supportsVision && (
-                      <span className="inline-flex items-center gap-0.5">
-                        <Eye className="size-2.5" />
-                        {t.header.visionBadge}
+                  {!isRetryPopover && (
+                    <div className="text-muted-foreground mt-1 flex flex-wrap items-center gap-2 text-[10px]">
+                      <span className="font-mono">
+                        {model.provider === "gemini"
+                          ? t.header.providerGemini
+                          : t.header.providerCloud}{" "}
+                        · {model.contextWindowLabel} {t.header.contextWindow}
                       </span>
-                    )}
-                    {model.supportsThinking && (
-                      <span className="inline-flex items-center gap-0.5">
-                        <Brain className="size-2.5" />
-                        {t.header.thinkingBadge}
-                      </span>
-                    )}
-                  </div>
+                      {model.supportsVision && (
+                        <span className="inline-flex items-center gap-0.5">
+                          <Eye className="size-2.5" />
+                          {t.header.visionBadge}
+                        </span>
+                      )}
+                      {model.supportsThinking && (
+                        <span className="inline-flex items-center gap-0.5">
+                          <Brain className="size-2.5" />
+                          {t.header.thinkingBadge}
+                        </span>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 {selected ? (

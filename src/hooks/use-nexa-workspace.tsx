@@ -55,6 +55,7 @@ import {
 import type { WorkspaceServerBootstrap } from "@/lib/supabase/server";
 import type {
   AIToolId,
+  AssistantMessageVersion,
   ChatMessage,
   ComposerAttachment,
   Conversation,
@@ -66,11 +67,64 @@ import type {
   WorkspacePreferences,
 } from "@/types/chat";
 import type { Persona } from "@/types/persona";
+
+const MAX_VERSIONS = 10;
+
 function createClientId(): string {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
     return crypto.randomUUID();
   }
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+function createVersionId(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return `v-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+function getActiveVersion(message: ChatMessage): AssistantMessageVersion | null {
+  if (message.versions && message.versions.length > 0) {
+    const index = Math.min(message.activeVersionIndex ?? 0, message.versions.length - 1);
+    return message.versions[index] ?? null;
+  }
+  return null;
+}
+
+function getActiveContent(message: ChatMessage): string {
+  const activeVersion = getActiveVersion(message);
+  return activeVersion?.content ?? message.content;
+}
+
+function getActiveModelId(message: ChatMessage): VerifiedModelId | undefined {
+  const activeVersion = getActiveVersion(message);
+  return activeVersion?.modelId ?? message.modelId;
+}
+
+function getActiveStatus(message: ChatMessage): ChatMessage["status"] {
+  const activeVersion = getActiveVersion(message);
+  return activeVersion?.status ?? message.status;
+}
+
+function getActiveErrorMessage(message: ChatMessage): string | undefined {
+  const activeVersion = getActiveVersion(message);
+  return activeVersion?.errorMessage ?? message.errorMessage;
+}
+
+function getActiveToolInvocations(message: ChatMessage) {
+  const activeVersion = getActiveVersion(message);
+  return activeVersion?.toolInvocations ?? message.toolInvocations;
+}
+
+function getActiveCitations(message: ChatMessage) {
+  const activeVersion = getActiveVersion(message);
+  return activeVersion?.citations ?? message.citations;
+}
+
+function getActiveSearchQueries(message: ChatMessage) {
+  const activeVersion = getActiveVersion(message);
+  return activeVersion?.searchQueries ?? message.searchQueries;
 }
 
 const DEFAULT_PREFERENCES: WorkspacePreferences = {
@@ -146,6 +200,8 @@ export interface NexaWorkspaceContextValue {
   readonly deleteConversation: (conversationId: string) => void;
   readonly sendMessage: (overrideContent?: string) => void;
   readonly regenerateLastResponse: () => void;
+  readonly retryWithModel: (conversationId: string, assistantMessageId: string, modelId: VerifiedModelId) => void;
+  readonly setActiveVersion: (conversationId: string, assistantMessageId: string, versionIndex: number) => void;
   readonly stopGeneration: () => void;
   readonly applySuggestedPrompt: (prompt: string) => void;
   readonly clearLocalWorkspace: () => void;
@@ -886,7 +942,7 @@ export function NexaWorkspaceProvider({
   const executeChatStream = useCallback(
     async (params: {
       readonly localConversationId: string;
-      readonly assistantPlaceholderId: string;
+      readonly assistantMessageId: string;
       readonly userMessageId: string;
       readonly modelId: VerifiedModelId;
       readonly historyForApi: readonly {
@@ -895,6 +951,8 @@ export function NexaWorkspaceProvider({
         readonly attachments?: readonly SerializedChatAttachment[];
       }[];
       readonly regenerate: boolean;
+      readonly versionId?: string;
+      readonly isNewVersion: boolean;
     }) => {
       abortControllerRef.current?.abort();
       const controller = new AbortController();
@@ -903,7 +961,7 @@ export function NexaWorkspaceProvider({
       let resolvedConvId = params.localConversationId;
       activeStreamTargetRef.current = {
         conversationId: resolvedConvId,
-        assistantMessageId: params.assistantPlaceholderId,
+        assistantMessageId: params.assistantMessageId,
       };
 
       setIsStreaming(true);
@@ -914,6 +972,49 @@ export function NexaWorkspaceProvider({
 
       const activePersona = personas.find((p) => p.id === activePersonaId);
       const effectiveSystemInstruction = activePersona?.systemPrompt ?? preferences.systemInstruction;
+
+      const versionId = params.versionId ?? createVersionId();
+      const nowIso = new Date().toISOString();
+
+      // If this is a new version on an existing assistant message, initialize the version
+      if (params.isNewVersion) {
+        const initialVersion: AssistantMessageVersion = {
+          id: versionId,
+          content: "",
+          modelId: params.modelId,
+          createdAt: nowIso,
+          status: "streaming",
+        };
+
+        setConversations((prev) =>
+          prev.map((conv) => {
+            if (conv.id !== resolvedConvId) return conv;
+            return {
+              ...conv,
+              updatedAt: nowIso,
+              modelId: params.modelId,
+              messages: conv.messages.map((msg) => {
+                if (msg.id !== params.assistantMessageId || msg.role !== "assistant") {
+                  return msg;
+                }
+                const existingVersions = msg.versions ?? [];
+                const newVersions = [...existingVersions, initialVersion];
+                if (newVersions.length > MAX_VERSIONS) {
+                  newVersions.shift();
+                }
+                return {
+                  ...msg,
+                  versions: newVersions,
+                  activeVersionIndex: newVersions.length - 1,
+                  content: "",
+                  modelId: params.modelId,
+                  status: "streaming",
+                };
+              }),
+            };
+          }),
+        );
+      }
 
       try {
         const res = await fetch("/api/chat", {
@@ -951,8 +1052,21 @@ export function NexaWorkspaceProvider({
                 conv.id === resolvedConvId
                   ? {
                       ...conv,
-                      messages: conv.messages.filter(
-                        (m) => m.id !== params.assistantPlaceholderId,
+                      messages: conv.messages.map((m) =>
+                        m.id === params.assistantMessageId && m.role === "assistant"
+                          ? {
+                              ...m,
+                              versions: m.versions?.map((v) =>
+                                v.id === versionId
+                                  ? { ...v, status: "error", errorMessage: t.chat.supabaseSetupDesc }
+                                  : v,
+                              ),
+                              activeVersionIndex: m.versions?.findIndex((v) => v.id === versionId) ?? 0,
+                              content: "",
+                              status: "error",
+                              errorMessage: t.chat.supabaseSetupDesc,
+                            }
+                          : m,
                       ),
                     }
                   : conv,
@@ -982,8 +1096,21 @@ export function NexaWorkspaceProvider({
                 conv.id === resolvedConvId
                   ? {
                       ...conv,
-                      messages: conv.messages.filter(
-                        (m) => m.id !== params.assistantPlaceholderId,
+                      messages: conv.messages.map((m) =>
+                        m.id === params.assistantMessageId && m.role === "assistant"
+                          ? {
+                              ...m,
+                              versions: m.versions?.map((v) =>
+                                v.id === versionId
+                                  ? { ...v, status: "error", errorMessage: missingLabel }
+                                  : v,
+                              ),
+                              activeVersionIndex: m.versions?.findIndex((v) => v.id === versionId) ?? 0,
+                              content: "",
+                              status: "error",
+                              errorMessage: missingLabel,
+                            }
+                          : m,
                       ),
                     }
                   : conv,
@@ -1004,8 +1131,21 @@ export function NexaWorkspaceProvider({
                 conv.id === resolvedConvId
                   ? {
                       ...conv,
-                      messages: conv.messages.filter(
-                        (m) => m.id !== params.assistantPlaceholderId,
+                      messages: conv.messages.map((m) =>
+                        m.id === params.assistantMessageId && m.role === "assistant"
+                          ? {
+                              ...m,
+                              versions: m.versions?.map((v) =>
+                                v.id === versionId
+                                  ? { ...v, status: "error", errorMessage: t.chat.signInRequiredDesc }
+                                  : v,
+                              ),
+                              activeVersionIndex: m.versions?.findIndex((v) => v.id === versionId) ?? 0,
+                              content: "",
+                              status: "error",
+                              errorMessage: t.chat.signInRequiredDesc,
+                            }
+                          : m,
                       ),
                     }
                   : conv,
@@ -1029,8 +1169,21 @@ export function NexaWorkspaceProvider({
                 conv.id === resolvedConvId
                   ? {
                       ...conv,
-                      messages: conv.messages.filter(
-                        (m) => m.id !== params.assistantPlaceholderId,
+                      messages: conv.messages.map((m) =>
+                        m.id === params.assistantMessageId && m.role === "assistant"
+                          ? {
+                              ...m,
+                              versions: m.versions?.map((v) =>
+                                v.id === versionId
+                                  ? { ...v, status: "error", errorMessage: errPayload.message ?? t.billing.unlockModelDesc }
+                                  : v,
+                              ),
+                              activeVersionIndex: m.versions?.findIndex((v) => v.id === versionId) ?? 0,
+                              content: "",
+                              status: "error",
+                              errorMessage: errPayload.message ?? t.billing.unlockModelDesc,
+                            }
+                          : m,
                       ),
                     }
                   : conv,
@@ -1057,8 +1210,21 @@ export function NexaWorkspaceProvider({
                 conv.id === resolvedConvId
                   ? {
                       ...conv,
-                      messages: conv.messages.filter(
-                        (m) => m.id !== params.assistantPlaceholderId,
+                      messages: conv.messages.map((m) =>
+                        m.id === params.assistantMessageId && m.role === "assistant"
+                          ? {
+                              ...m,
+                              versions: m.versions?.map((v) =>
+                                v.id === versionId
+                                  ? { ...v, status: "error", errorMessage: quotaMsg }
+                                  : v,
+                              ),
+                              activeVersionIndex: m.versions?.findIndex((v) => v.id === versionId) ?? 0,
+                              content: "",
+                              status: "error",
+                              errorMessage: quotaMsg,
+                            }
+                          : m,
                       ),
                     }
                   : conv,
@@ -1089,8 +1255,19 @@ export function NexaWorkspaceProvider({
                   ? {
                       ...conv,
                       messages: conv.messages.map((m) =>
-                        m.id === params.assistantPlaceholderId
-                          ? { ...m, status: "error", errorMessage: safeMsg }
+                        m.id === params.assistantMessageId && m.role === "assistant"
+                          ? {
+                              ...m,
+                              versions: m.versions?.map((v) =>
+                                v.id === versionId
+                                  ? { ...v, status: "error", errorMessage: safeMsg }
+                                  : v,
+                              ),
+                              activeVersionIndex: m.versions?.findIndex((v) => v.id === versionId) ?? 0,
+                              content: "",
+                              status: "error",
+                              errorMessage: safeMsg,
+                            }
                           : m,
                       ),
                     }
@@ -1116,8 +1293,19 @@ export function NexaWorkspaceProvider({
                   ? {
                       ...conv,
                       messages: conv.messages.map((m) =>
-                        m.id === params.assistantPlaceholderId
-                          ? { ...m, status: "error", errorMessage: safeMsg }
+                        m.id === params.assistantMessageId && m.role === "assistant"
+                          ? {
+                              ...m,
+                              versions: m.versions?.map((v) =>
+                                v.id === versionId
+                                  ? { ...v, status: "error", errorMessage: safeMsg }
+                                  : v,
+                              ),
+                              activeVersionIndex: m.versions?.findIndex((v) => v.id === versionId) ?? 0,
+                              content: "",
+                              status: "error",
+                              errorMessage: safeMsg,
+                            }
                           : m,
                       ),
                     }
@@ -1142,8 +1330,19 @@ export function NexaWorkspaceProvider({
                 ? {
                     ...conv,
                     messages: conv.messages.map((m) =>
-                      m.id === params.assistantPlaceholderId
-                        ? { ...m, status: "error", errorMessage: fallbackMsg }
+                      m.id === params.assistantMessageId && m.role === "assistant"
+                        ? {
+                            ...m,
+                            versions: m.versions?.map((v) =>
+                              v.id === versionId
+                                ? { ...v, status: "error", errorMessage: fallbackMsg }
+                                : v,
+                            ),
+                            activeVersionIndex: m.versions?.findIndex((v) => v.id === versionId) ?? 0,
+                            content: "",
+                            status: "error",
+                            errorMessage: fallbackMsg,
+                          }
                         : m,
                     ),
                   }
@@ -1175,7 +1374,7 @@ export function NexaWorkspaceProvider({
 
             activeStreamTargetRef.current = {
               conversationId: nextConvId,
-              assistantMessageId: params.assistantPlaceholderId,
+              assistantMessageId: params.assistantMessageId,
             };
 
             setConversations((prev) =>
@@ -1237,11 +1436,20 @@ export function NexaWorkspaceProvider({
                 return {
                   ...conv,
                   updatedAt: new Date().toISOString(),
-                  messages: conv.messages.map((msg) =>
-                    msg.id === params.assistantPlaceholderId
-                      ? { ...msg, content: msg.content + event.text }
-                      : msg,
-                  ),
+                  messages: conv.messages.map((msg) => {
+                    if (msg.id !== params.assistantMessageId || msg.role !== "assistant") {
+                      return msg;
+                    }
+                    const versions = msg.versions?.map((v) =>
+                      v.id === versionId ? { ...v, content: v.content + event.text } : v,
+                    );
+                    const activeVersion = versions?.find((v) => v.id === versionId);
+                    return {
+                      ...msg,
+                      versions,
+                      content: activeVersion?.content ?? msg.content,
+                    };
+                  }),
                 };
               }),
             );
@@ -1260,14 +1468,25 @@ export function NexaWorkspaceProvider({
                   ...conv,
                   updatedAt: new Date().toISOString(),
                   messages: conv.messages.map((msg) => {
-                    if (msg.id !== params.assistantPlaceholderId) return msg;
-                    const existing = msg.toolInvocations ?? [];
-                    const withoutDup = existing.filter(
-                      (i) => i.callId !== event.callId,
-                    );
+                    if (msg.id !== params.assistantMessageId || msg.role !== "assistant") {
+                      return msg;
+                    }
+                    const versions = msg.versions?.map((v) => {
+                      if (v.id !== versionId) return v;
+                      const existing = v.toolInvocations ?? [];
+                      const withoutDup = existing.filter(
+                        (i) => i.callId !== event.callId,
+                      );
+                      return {
+                        ...v,
+                        toolInvocations: [...withoutDup, nextCall],
+                      };
+                    });
+                    const activeVersion = versions?.find((v) => v.id === versionId);
                     return {
                       ...msg,
-                      toolInvocations: [...withoutDup, nextCall],
+                      versions,
+                      toolInvocations: activeVersion?.toolInvocations ?? msg.toolInvocations,
                     };
                   }),
                 };
@@ -1282,21 +1501,32 @@ export function NexaWorkspaceProvider({
                   ...conv,
                   updatedAt: new Date().toISOString(),
                   messages: conv.messages.map((msg) => {
-                    if (msg.id !== params.assistantPlaceholderId) return msg;
-                    const existing = msg.toolInvocations ?? [];
-                    const updated = existing.map((inv) =>
-                      inv.callId === event.callId
-                        ? {
-                            ...inv,
-                            status: event.ok
-                              ? ("success" as const)
-                              : ("error" as const),
-                            summary: event.summary,
-                            durationMs: event.durationMs,
-                          }
-                        : inv,
-                    );
-                    return { ...msg, toolInvocations: updated };
+                    if (msg.id !== params.assistantMessageId || msg.role !== "assistant") {
+                      return msg;
+                    }
+                    const versions = msg.versions?.map((v) => {
+                      if (v.id !== versionId) return v;
+                      const existing = v.toolInvocations ?? [];
+                      const updated = existing.map((inv) =>
+                        inv.callId === event.callId
+                          ? {
+                              ...inv,
+                              status: event.ok
+                                ? ("success" as const)
+                                : ("error" as const),
+                              summary: event.summary,
+                              durationMs: event.durationMs,
+                            }
+                          : inv,
+                      );
+                      return { ...v, toolInvocations: updated };
+                    });
+                    const activeVersion = versions?.find((v) => v.id === versionId);
+                    return {
+                      ...msg,
+                      versions,
+                      toolInvocations: activeVersion?.toolInvocations ?? msg.toolInvocations,
+                    };
                   }),
                 };
               }),
@@ -1308,24 +1538,36 @@ export function NexaWorkspaceProvider({
                 if (conv.id !== targetConvId) return conv;
                 return {
                   ...conv,
-                  messages: conv.messages.map((msg) =>
-                    msg.id === params.assistantPlaceholderId
-                      ? {
-                          ...msg,
-                          citations: event.citations,
-                          ...(event.searchQueries
-                            ? { searchQueries: event.searchQueries }
-                            : {}),
-                        }
-                      : msg,
-                  ),
+                  messages: conv.messages.map((msg) => {
+                    if (msg.id !== params.assistantMessageId || msg.role !== "assistant") {
+                      return msg;
+                    }
+                    const versions = msg.versions?.map((v) =>
+                      v.id === versionId
+                        ? {
+                            ...v,
+                            citations: event.citations,
+                            ...(event.searchQueries
+                              ? { searchQueries: event.searchQueries }
+                              : {}),
+                          }
+                        : v,
+                    );
+                    const activeVersion = versions?.find((v) => v.id === versionId);
+                    return {
+                      ...msg,
+                      versions,
+                      citations: activeVersion?.citations ?? msg.citations,
+                      searchQueries: activeVersion?.searchQueries ?? msg.searchQueries,
+                    };
+                  }),
                 };
               }),
             );
           } else if (event.type === "done") {
             const targetConvId = resolvedConvId;
             const finalId =
-              event.assistantMessageId ?? params.assistantPlaceholderId;
+              event.assistantMessageId ?? params.assistantMessageId;
             activeStreamTargetRef.current = null;
 
             setConversations((prev) =>
@@ -1334,11 +1576,25 @@ export function NexaWorkspaceProvider({
                 return {
                   ...conv,
                   updatedAt: new Date().toISOString(),
-                  messages: conv.messages.map((msg) =>
-                    msg.id === params.assistantPlaceholderId
-                      ? { ...msg, id: finalId, status: "complete" }
-                      : msg,
-                  ),
+                  messages: conv.messages.map((msg) => {
+                    if (msg.id !== params.assistantMessageId || msg.role !== "assistant") {
+                      return msg;
+                    }
+                    const versions = msg.versions?.map((v) =>
+                      v.id === versionId
+                        ? { ...v, id: finalId, status: "complete" as const }
+                        : v,
+                    );
+                    const activeVersion = versions?.find((v) => v.id === finalId);
+                    return {
+                      ...msg,
+                      id: finalId,
+                      versions,
+                      activeVersionIndex: versions?.findIndex((v) => v.id === finalId) ?? (msg.activeVersionIndex ?? 0),
+                      content: activeVersion?.content ?? msg.content,
+                      status: "complete",
+                    };
+                  }),
                 };
               }),
             );
@@ -1352,15 +1608,25 @@ export function NexaWorkspaceProvider({
                 if (conv.id !== targetConvId) return conv;
                 return {
                   ...conv,
-                  messages: conv.messages.map((msg) =>
-                    msg.id === params.assistantPlaceholderId
-                      ? {
-                          ...msg,
-                          status: "error",
-                          errorMessage: event.message,
-                        }
-                      : msg,
-                  ),
+                  messages: conv.messages.map((msg) => {
+                    if (msg.id !== params.assistantMessageId || msg.role !== "assistant") {
+                      return msg;
+                    }
+                    const versions = msg.versions?.map((v) =>
+                      v.id === versionId
+                        ? { ...v, status: "error" as const, errorMessage: event.message }
+                        : v,
+                    );
+                    const activeVersion = versions?.find((v) => v.id === versionId);
+                    return {
+                      ...msg,
+                      versions,
+                      activeVersionIndex: msg.versions?.findIndex((v) => v.id === versionId) ?? (msg.activeVersionIndex ?? 0),
+                      content: activeVersion?.content ?? msg.content,
+                      status: "error",
+                      errorMessage: event.message,
+                    };
+                  }),
                 };
               }),
             );
@@ -1396,15 +1662,25 @@ export function NexaWorkspaceProvider({
             conv.id === resolvedConvId
               ? {
                   ...conv,
-                  messages: conv.messages.map((msg) =>
-                    msg.id === params.assistantPlaceholderId
-                      ? {
-                          ...msg,
-                          status: "error",
-                          errorMessage: t.chat.streamErrorDefault,
-                        }
-                      : msg,
-                  ),
+                  messages: conv.messages.map((msg) => {
+                    if (msg.id !== params.assistantMessageId || msg.role !== "assistant") {
+                      return msg;
+                    }
+                    const versions = msg.versions?.map((v) =>
+                      v.id === versionId
+                        ? { ...v, status: "error" as const, errorMessage: t.chat.streamErrorDefault }
+                        : v,
+                    );
+                    const activeVersion = versions?.find((v) => v.id === versionId);
+                    return {
+                      ...msg,
+                      versions,
+                      activeVersionIndex: msg.versions?.findIndex((v) => v.id === versionId) ?? (msg.activeVersionIndex ?? 0),
+                      content: activeVersion?.content ?? msg.content,
+                      status: "error",
+                      errorMessage: t.chat.streamErrorDefault,
+                    };
+                  }),
                 }
               : conv,
           ),
@@ -1632,7 +1908,7 @@ export function NexaWorkspaceProvider({
         const historyForApi = [
           ...priorMessages.map((m) => ({
             role: m.role,
-            content: m.content,
+            content: getActiveContent(m),
             ...(m.attachments && m.attachments.length > 0
               ? {
                   attachments: m.attachments.map((a) => ({
@@ -1655,13 +1931,53 @@ export function NexaWorkspaceProvider({
           },
         ];
 
+        const assistantPlaceholderId = createClientId();
+        const nowIso = new Date().toISOString();
+        const assistantPlaceholder: ChatMessage = {
+          id: assistantPlaceholderId,
+          conversationId: targetConversationId,
+          role: "assistant",
+          content: "",
+          createdAt: nowIso,
+          modelId: selectedModelId,
+          status: "streaming",
+        };
+
+        setConversations((prev) => {
+          if (existingConversation) {
+            return prev.map((c) =>
+              c.id === targetConversationId
+                ? {
+                    ...c,
+                    updatedAt: nowIso,
+                    modelId: selectedModelId,
+                    messages: [...c.messages, userMessage, assistantPlaceholder],
+                  }
+                : c,
+            );
+          }
+          return [
+            {
+              id: targetConversationId,
+              title: computedTitle,
+              createdAt: nowIso,
+              updatedAt: nowIso,
+              pinned: false,
+              modelId: selectedModelId,
+              messages: [userMessage, assistantPlaceholder],
+            },
+            ...prev,
+          ];
+        });
+
         await executeChatStream({
           localConversationId: targetConversationId,
-          assistantPlaceholderId,
+          assistantMessageId: assistantPlaceholderId,
           userMessageId,
           modelId: selectedModelId,
           historyForApi,
           regenerate: false,
+          isNewVersion: true,
         });
       })();
     },
@@ -1689,30 +2005,27 @@ export function NexaWorkspaceProvider({
     if (!supabaseConfigured || !isAuthenticated) return;
 
     const msgs = [...activeConversation.messages];
+    let lastAssistantIndex = -1;
     let lastUserIndex = -1;
     for (let i = msgs.length - 1; i >= 0; i -= 1) {
+      if (msgs[i]?.role === "assistant" && lastAssistantIndex === -1) {
+        lastAssistantIndex = i;
+      }
       if (msgs[i]?.role === "user") {
         lastUserIndex = i;
         break;
       }
     }
-    if (lastUserIndex === -1) return;
+    if (lastUserIndex === -1 || lastAssistantIndex === -1) return;
 
     const keptMessages = msgs.slice(0, lastUserIndex + 1);
     const lastUserMessage = keptMessages[keptMessages.length - 1]!;
-    const assistantPlaceholderId = createClientId();
+    const assistantMessage = msgs[lastAssistantIndex];
+    if (!assistantMessage) return;
+    const assistantMessageId = assistantMessage.id;
     const nowIso = new Date().toISOString();
 
-    const assistantPlaceholder: ChatMessage = {
-      id: assistantPlaceholderId,
-      conversationId: activeConversation.id,
-      role: "assistant",
-      content: "",
-      createdAt: nowIso,
-      modelId: selectedModelId,
-      status: "streaming",
-    };
-
+    // Update the existing assistant message to add a new version
     setConversations((prev) =>
       prev.map((conv) =>
         conv.id === activeConversation.id
@@ -1720,17 +2033,26 @@ export function NexaWorkspaceProvider({
               ...conv,
               updatedAt: nowIso,
               modelId: selectedModelId,
-              messages: [...keptMessages, assistantPlaceholder],
+              messages: conv.messages.map((msg) => {
+                if (msg.id !== assistantMessageId || msg.role !== "assistant") {
+                  return msg;
+                }
+                // Keep existing versions, will add new version in executeChatStream
+                return {
+                  ...msg,
+                  modelId: selectedModelId,
+                };
+              }),
             }
           : conv,
       ),
     );
 
     const historyForApi = keptMessages
-      .filter((m) => m.content.trim().length > 0 || (m.attachments?.length ?? 0) > 0)
+      .filter((m) => getActiveContent(m).trim().length > 0 || (m.attachments?.length ?? 0) > 0)
       .map((m) => ({
         role: m.role,
-        content: m.content,
+        content: getActiveContent(m),
         ...(m.attachments && m.attachments.length > 0
           ? {
               attachments: m.attachments.map((a) => ({
@@ -1747,11 +2069,12 @@ export function NexaWorkspaceProvider({
 
     void executeChatStream({
       localConversationId: activeConversation.id,
-      assistantPlaceholderId,
+      assistantMessageId,
       userMessageId: lastUserMessage.id,
       modelId: selectedModelId,
       historyForApi,
       regenerate: true,
+      isNewVersion: true,
     });
   }, [
     activeConversation,
@@ -1761,6 +2084,122 @@ export function NexaWorkspaceProvider({
     selectedModelId,
     supabaseConfigured,
   ]);
+
+  const setActiveVersion = useCallback((
+    conversationId: string,
+    assistantMessageId: string,
+    versionIndex: number,
+  ) => {
+    setConversations((prev) =>
+      prev.map((conv) => {
+        if (conv.id !== conversationId) return conv;
+        return {
+          ...conv,
+          messages: conv.messages.map((msg) => {
+            if (msg.id !== assistantMessageId || msg.role !== "assistant" || !msg.versions) {
+              return msg;
+            }
+            if (versionIndex < 0 || versionIndex >= msg.versions.length) {
+              return msg;
+            }
+            const activeVersion = msg.versions[versionIndex];
+            if (!activeVersion) return msg;
+            return {
+              ...msg,
+              activeVersionIndex: versionIndex,
+              content: activeVersion.content,
+              modelId: activeVersion.modelId,
+              status: activeVersion.status,
+              errorMessage: activeVersion.errorMessage,
+              toolInvocations: activeVersion.toolInvocations,
+              citations: activeVersion.citations,
+              searchQueries: activeVersion.searchQueries,
+            };
+          }),
+        };
+      }),
+    );
+  }, []);
+
+  const retryWithModel = useCallback((
+    conversationId: string,
+    assistantMessageId: string,
+    modelId: VerifiedModelId,
+  ) => {
+    if (isStreaming) return;
+
+    const conversation = conversations.find((c) => c.id === conversationId);
+    if (!conversation) return;
+
+    const msgs = [...conversation.messages];
+    let lastUserIndex = -1;
+    let targetAssistantIndex = -1;
+    for (let i = msgs.length - 1; i >= 0; i -= 1) {
+      if (msgs[i]?.id === assistantMessageId && msgs[i]?.role === "assistant") {
+        targetAssistantIndex = i;
+      }
+      if (msgs[i]?.role === "user" && targetAssistantIndex !== -1) {
+        lastUserIndex = i;
+        break;
+      }
+    }
+    if (lastUserIndex === -1 || targetAssistantIndex === -1) return;
+
+    const keptMessages = msgs.slice(0, lastUserIndex + 1);
+    const lastUserMessage = keptMessages[keptMessages.length - 1]!;
+    const nowIso = new Date().toISOString();
+
+    // Update the existing assistant message to add a new version with the new model
+    setConversations((prev) =>
+      prev.map((conv) =>
+        conv.id === conversationId
+          ? {
+              ...conv,
+              updatedAt: nowIso,
+              modelId,
+              messages: conv.messages.map((msg) => {
+                if (msg.id !== assistantMessageId || msg.role !== "assistant") {
+                  return msg;
+                }
+                return {
+                  ...msg,
+                  modelId,
+                };
+              }),
+            }
+          : conv,
+      ),
+    );
+
+    const historyForApi = keptMessages
+      .filter((m) => getActiveContent(m).trim().length > 0 || (m.attachments?.length ?? 0) > 0)
+      .map((m) => ({
+        role: m.role,
+        content: getActiveContent(m),
+        ...(m.attachments && m.attachments.length > 0
+          ? {
+              attachments: m.attachments.map((a) => ({
+                id: a.id,
+                name: a.name,
+                mimeType: a.mimeType,
+                sizeBytes: a.sizeBytes,
+                kind: a.kind,
+                ...(a.storagePath ? { storagePath: a.storagePath } : {}),
+              })),
+            }
+          : {}),
+      }));
+
+    void executeChatStream({
+      localConversationId: conversationId,
+      assistantMessageId,
+      userMessageId: lastUserMessage.id,
+      modelId,
+      historyForApi,
+      regenerate: true,
+      isNewVersion: true,
+    });
+  }, [conversations, executeChatStream, isStreaming]);
 
   const applySuggestedPrompt = useCallback(
     (prompt: string) => {
@@ -1894,6 +2333,8 @@ export function NexaWorkspaceProvider({
       deleteConversation,
       sendMessage,
       regenerateLastResponse,
+      retryWithModel,
+      setActiveVersion,
       stopGeneration,
       applySuggestedPrompt,
       clearLocalWorkspace,
@@ -1959,6 +2400,8 @@ export function NexaWorkspaceProvider({
       deleteConversation,
       sendMessage,
       regenerateLastResponse,
+      retryWithModel,
+      setActiveVersion,
       stopGeneration,
       applySuggestedPrompt,
       clearLocalWorkspace,
