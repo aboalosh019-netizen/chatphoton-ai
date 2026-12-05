@@ -48,6 +48,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { siteConfig } from "@/config/site";
 import { useNexaWorkspace } from "@/hooks/use-nexa-workspace";
+import { ActivePersonaPill } from "@/components/persona/ActivePersonaPill";
 
 export function ChatHeader() {
   const { locale, setLocale, t } = useLocale();
@@ -241,7 +242,7 @@ export function ChatHeader() {
           )}
         </div>
 
-        {/* End cluster: compact model selector, command palette, new chat, user profile menu */}
+        {/* End cluster: compact model selector, persona pill, command palette, new chat, user profile menu */}
         <div className="flex shrink-0 items-center gap-1 sm:gap-2">
           <ModelSelector
             value={selectedModelId}
@@ -249,6 +250,8 @@ export function ChatHeader() {
             variant="header"
             align="end"
           />
+
+          <ActivePersonaPill />
 
           <Button
             type="button"

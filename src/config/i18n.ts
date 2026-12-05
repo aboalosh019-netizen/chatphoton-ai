@@ -200,6 +200,51 @@ export interface Dictionary {
     readonly systemInstructionPlaceholder: string;
     readonly saveSystemInstruction: string;
   };
+  readonly persona: {
+    readonly studioTitle: string;
+    readonly studioDescription: string;
+    readonly activePersona: string;
+    readonly noActivePersona: string;
+    readonly clearPersona: string;
+    readonly builtIn: string;
+    readonly custom: string;
+    readonly createPersona: string;
+    readonly editPersona: string;
+    readonly duplicatePersona: string;
+    readonly deletePersona: string;
+    readonly personaName: string;
+    readonly personaNamePlaceholder: string;
+    readonly personaDescription: string;
+    readonly personaDescriptionPlaceholder: string;
+    readonly personaIcon: string;
+    readonly personaSystemPrompt: string;
+    readonly personaSystemPromptPlaceholder: string;
+    readonly personaSystemPromptHint: string;
+    readonly personaPreferredModel: string;
+    readonly personaPreferredModelHint: string;
+    readonly savePersona: string;
+    readonly cancel: string;
+    readonly deleteConfirmTitle: string;
+    readonly deleteConfirmDescription: string;
+    readonly cannotDeleteBuiltIn: string;
+    readonly duplicatedToast: string;
+    readonly createdToast: string;
+    readonly updatedToast: string;
+    readonly deletedToast: string;
+    readonly activatedToast: string;
+    readonly deactivatedToast: string;
+    readonly nameRequired: string;
+    readonly systemPromptRequired: string;
+    readonly builtInCodeReviewer: string;
+    readonly builtInCodeReviewerDesc: string;
+    readonly builtInTechnicalTranslator: string;
+    readonly builtInTechnicalTranslatorDesc: string;
+    readonly builtInConciseTutor: string;
+    readonly builtInConciseTutorDesc: string;
+    readonly builtInSecurityAuditor: string;
+    readonly builtInSecurityAuditorDesc: string;
+    readonly preferredModelBadge: string;
+  };
   readonly billing: {
     readonly planFree: string;
     readonly planPro: string;
@@ -578,6 +623,51 @@ export const dictionaries: Record<Locale, Dictionary> = {
       systemInstructionPlaceholder:
         "e.g. Respond concisely with production-grade TypeScript examples…",
       saveSystemInstruction: "Save instruction",
+    },
+    persona: {
+      studioTitle: "Persona Studio",
+      studioDescription: "Create, customize, and activate AI personas with distinct instructions and behaviors.",
+      activePersona: "Active persona",
+      noActivePersona: "No active persona",
+      clearPersona: "Clear active persona",
+      builtIn: "Built-in",
+      custom: "Custom",
+      createPersona: "Create persona",
+      editPersona: "Edit persona",
+      duplicatePersona: "Duplicate",
+      deletePersona: "Delete",
+      personaName: "Name",
+      personaNamePlaceholder: "e.g. Senior Code Reviewer",
+      personaDescription: "Description",
+      personaDescriptionPlaceholder: "Brief summary of what this persona does…",
+      personaIcon: "Icon",
+      personaSystemPrompt: "System prompt",
+      personaSystemPromptPlaceholder: "Define the persona's behavior, tone, and constraints…",
+      personaSystemPromptHint: "Max 8,000 characters. This overrides your global system instruction when active.",
+      personaPreferredModel: "Preferred model (optional)",
+      personaPreferredModelHint: "Suggested model for this persona. You can still override it manually.",
+      savePersona: "Save persona",
+      cancel: "Cancel",
+      deleteConfirmTitle: "Delete persona?",
+      deleteConfirmDescription: "This will permanently remove this persona. Built-in personas cannot be deleted.",
+      cannotDeleteBuiltIn: "Built-in personas cannot be deleted. Duplicate them to customize.",
+      duplicatedToast: "Persona duplicated",
+      createdToast: "Persona created",
+      updatedToast: "Persona updated",
+      deletedToast: "Persona deleted",
+      activatedToast: "Persona activated",
+      deactivatedToast: "Persona cleared",
+      nameRequired: "Persona name is required",
+      systemPromptRequired: "System prompt is required",
+      builtInCodeReviewer: "Strict Code Reviewer",
+      builtInCodeReviewerDesc: "Ruthless, production-grade code reviews. Flags bugs, security issues, performance problems, and style violations.",
+      builtInTechnicalTranslator: "Technical Translator",
+      builtInTechnicalTranslatorDesc: "Precise EN↔AR technical translation. Preserves terminology, code, formatting. Explains idioms contextually.",
+      builtInConciseTutor: "Concise Tutor",
+      builtInConciseTutorDesc: "Explains complex topics in ≤3 short paragraphs. Uses analogies, concrete examples, zero fluff.",
+      builtInSecurityAuditor: "Security Auditor",
+      builtInSecurityAuditorDesc: "Adversarial review for vulnerabilities (OWASP, injection, auth, crypto, secrets). Outputs prioritized findings.",
+      preferredModelBadge: "Preferred model",
     },
     billing: {
       planFree: "Free",
@@ -983,6 +1073,51 @@ export const dictionaries: Record<Locale, Dictionary> = {
       systemInstructionPlaceholder:
         "مثال: أجب بإيجاز مع أمثلة برمجية دقيقة بلغة TypeScript…",
       saveSystemInstruction: "حفظ التعليمات",
+    },
+    persona: {
+      studioTitle: "استوديو الشخصيات",
+      studioDescription: "أنشئ وخصّص وفعّل شخصيات ذكية اصطناعية بتعليمات وسلوكيات مميزة.",
+      activePersona: "الشخصية النشطة",
+      noActivePersona: "لا توجد شخصية نشطة",
+      clearPersona: "مسح الشخصية النشطة",
+      builtIn: "مدمجة",
+      custom: "مخصّصة",
+      createPersona: "إنشاء شخصية",
+      editPersona: "تعديل الشخصية",
+      duplicatePersona: "تكرار",
+      deletePersona: "حذف",
+      personaName: "الاسم",
+      personaNamePlaceholder: "مثال: مراجع شيفرة أول",
+      personaDescription: "الوصف",
+      personaDescriptionPlaceholder: "ملخص مختصر لما تفعله هذه الشخصية…",
+      personaIcon: "الأيقونة",
+      personaSystemPrompt: "تعليمات النظام",
+      personaSystemPromptPlaceholder: "حدّد سلوك الشخصية ونبرتها وقيودها…",
+      personaSystemPromptHint: "8,000 حرف كحد أقصى. تتجاوز التعليمات العامة عند التفعيل.",
+      personaPreferredModel: "النموذج المفضّل (اختياري)",
+      personaPreferredModelHint: "النموذج المقترح لهذه الشخصية. يمكنك تجاوزه يدوياً.",
+      savePersona: "حفظ الشخصية",
+      cancel: "إلغاء",
+      deleteConfirmTitle: "حذف الشخصية؟",
+      deleteConfirmDescription: "سيؤدي هذا إلى إزالة هذه الشخصية نهائياً. لا يمكن حذف الشخصيات المدمجة.",
+      cannotDeleteBuiltIn: "لا يمكن حذف الشخصيات المدمجة. كرّرها لتخصيصها.",
+      duplicatedToast: "تم تكرار الشخصية",
+      createdToast: "تم إنشاء الشخصية",
+      updatedToast: "تم تحديث الشخصية",
+      deletedToast: "تم حذف الشخصية",
+      activatedToast: "تم تفعيل الشخصية",
+      deactivatedToast: "تم مسح الشخصية",
+      nameRequired: "اسم الشخصية مطلوب",
+      systemPromptRequired: "تعليمات النظام مطلوبة",
+      builtInCodeReviewer: "مراجع شيفرة صارم",
+      builtInCodeReviewerDesc: "مراجعات شيفرة بجودة الإنتاج. يكشف الأخطاء والثغرات الأمنية ومشاكل الأداء ومخالفات الأسلوب.",
+      builtInTechnicalTranslator: "مترجم تقني",
+      builtInTechnicalTranslatorDesc: "ترجمة تقنية دقيقة إنجليزية↔عربية. تحافظ على المصطلحات والشيفرة والتنسيق. تشرح الاصطلاحات سياقياً.",
+      builtInConciseTutor: "مدرّس موجز",
+      builtInConciseTutorDesc: "يشرح المواضيع المعقدة في 3 فقرات قصيرة كحد أقصى. يستخدم التشبيهات والأمثلة الملموسة بلا حشو.",
+      builtInSecurityAuditor: "مدقق أمني",
+      builtInSecurityAuditorDesc: "مراجعة تنافسية للثغرات (OWASP، حقن، مصادقة، تشفير، أسرار). يُخرج نتائج مرتبة مع إصلاحات.",
+      preferredModelBadge: "النموذج المفضّل",
     },
     billing: {
       planFree: "مجاني",

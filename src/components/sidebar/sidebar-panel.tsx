@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  Bot,
   Command,
   Languages,
   MessageSquarePlus,
@@ -26,6 +27,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { useNexaWorkspace } from "@/hooks/use-nexa-workspace";
+import { PersonaStudioTrigger } from "@/components/persona/PersonaStudio";
 import type { Conversation, ConversationGroupKey } from "@/types/chat";
 
 interface SidebarPanelProps {
@@ -234,6 +236,8 @@ export function SidebarPanel({ mode, onRequestCloseMobile }: SidebarPanelProps) 
             <Command className="size-3.5" />
             <span>{t.commandPalette.open}</span>
           </Button>
+
+          <PersonaStudioTrigger />
         </div>
 
         <UserProfileCard

@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  Bot,
   Search,
   MessageSquarePlus,
   Settings,
@@ -21,6 +22,7 @@ import {
   Flame,
   Crown,
   User,
+  X,
 } from "lucide-react";
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { useRouter } from "next/navigation";
@@ -122,6 +124,8 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
     accountUsage,
     setSettingsOpen,
     clearLocalWorkspace,
+    openPersonaStudio,
+    setActivePersona,
   } = useNexaWorkspace();
 
   const [query, setQuery] = useState("");
@@ -228,6 +232,27 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
         section: t.commandPalette.sections.workspace,
         action: () => { if (confirm(t.settings.clearWorkspaceHint)) { clearLocalWorkspace(); onClose(); } },
         keywords: ["clear", "reset", "workspace", "local", "conversations", "history"],
+      }
+    );
+
+    items.push(
+      {
+        id: "open-persona-studio",
+        label: t.persona.studioTitle,
+        description: t.persona.studioDescription,
+        icon: <Bot className="size-4" />,
+        section: t.commandPalette.sections.workspace,
+        action: () => { openPersonaStudio(); onClose(); },
+        keywords: ["persona", "personas", "studio", "custom", "assistant", "character"],
+      },
+      {
+        id: "clear-active-persona",
+        label: t.persona.clearPersona,
+        description: t.persona.noActivePersona,
+        icon: <X className="size-4" />,
+        section: t.commandPalette.sections.workspace,
+        action: () => { setActivePersona(null); onClose(); },
+        keywords: ["persona", "clear", "disable", "deactivate", "remove"],
       }
     );
 
@@ -366,6 +391,8 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
     clearLocalWorkspace,
     router,
     onClose,
+    openPersonaStudio,
+    setActivePersona,
   ]);
 
   const baseItems = useMemo(() => buildBaseItems(), [buildBaseItems]);

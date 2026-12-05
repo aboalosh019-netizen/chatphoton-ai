@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  Bot,
   Command,
   Languages,
   MessageSquarePlus,
@@ -27,6 +28,7 @@ import {
 import { siteConfig } from "@/config/site";
 import { useNexaWorkspace } from "@/hooks/use-nexa-workspace";
 import { cn } from "@/lib/utils";
+import { PersonaStudioTrigger } from "@/components/persona/PersonaStudio";
 
 export function AppSidebar() {
   const { t, dir, toggleLocale } = useLocale();
@@ -119,6 +121,15 @@ export function AppSidebar() {
               </TooltipTrigger>
               <TooltipContent side={tooltipSide}>
                 {t.commandPalette.open} (⌘K)
+              </TooltipContent>
+            </Tooltip>
+
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <PersonaStudioTrigger />
+              </TooltipTrigger>
+              <TooltipContent side={tooltipSide}>
+                {t.persona.studioTitle}
               </TooltipContent>
             </Tooltip>
           </div>

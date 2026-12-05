@@ -22,6 +22,7 @@ import {
 } from "@/components/chat/message-primitives";
 import { WelcomeScreen } from "@/components/chat/welcome-screen";
 import { CommandPalette } from "@/components/ui/command-palette";
+import { PersonaStudio } from "@/components/persona/PersonaStudio";
 import { useLocale } from "@/components/providers/locale-provider";
 import { useNexaWorkspace } from "@/hooks/use-nexa-workspace";
 
@@ -242,6 +243,8 @@ export function ChatWorkspace() {
       )}
 
       <CommandPalette open={commandPaletteOpen} onClose={closeCommandPalette} />
+
+      <PersonaStudio />
 
       <ArtifactPreviewPanel
         artifact={activeArtifact}

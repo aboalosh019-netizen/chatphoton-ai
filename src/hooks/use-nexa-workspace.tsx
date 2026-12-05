@@ -12,8 +12,9 @@ import {
 } from "react";
 import { useTheme } from "next-themes";
 import { toast } from "sonner";
-
-import { useLocale } from "@/components/providers/locale-provider";
+import {
+  useLocale
+} from "@/components/providers/locale-provider";
 import {
   DEFAULT_MODEL_ID,
   getModelById,
@@ -41,6 +42,16 @@ import {
   validateAttachmentFile,
 } from "@/lib/chat/conversation-utils";
 import { parseChatSseStream } from "@/lib/chat/sse";
+import {
+  createPersona,
+  deletePersona,
+  duplicatePersona,
+  getActivePersonaId,
+  loadPersonas,
+  savePersonas,
+  setActivePersonaId,
+  updatePersona,
+} from "@/lib/persona/storage";
 import type { WorkspaceServerBootstrap } from "@/lib/supabase/server";
 import type {
   AIToolId,
@@ -54,7 +65,7 @@ import type {
   WorkspaceBanner,
   WorkspacePreferences,
 } from "@/types/chat";
-
+import type { Persona } from "@/types/persona";
 function createClientId(): string {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
     return crypto.randomUUID();
@@ -145,6 +156,17 @@ export interface NexaWorkspaceContextValue {
   readonly artifactPreviewOpen: boolean;
   readonly openArtifactPreview: (artifact: Artifact) => void;
   readonly closeArtifactPreview: () => void;
+  readonly personas: readonly Persona[];
+  readonly activePersonaId: string | null;
+  readonly activePersona: Persona | null;
+  readonly setActivePersona: (id: string | null) => void;
+  readonly createPersona: (data: Omit<Persona, "id" | "createdAt" | "updatedAt" | "isBuiltIn">) => Persona;
+  readonly updatePersona: (id: string, patch: Partial<Omit<Persona, "id" | "createdAt" | "isBuiltIn">>) => Persona | null;
+  readonly deletePersona: (id: string) => boolean;
+  readonly duplicatePersona: (id: string) => Persona | null;
+  readonly personaStudioOpen: boolean;
+  readonly openPersonaStudio: () => void;
+  readonly closePersonaStudio: () => void;
 }
 
 const NexaWorkspaceContext = createContext<NexaWorkspaceContextValue | null>(
@@ -215,6 +237,15 @@ export function NexaWorkspaceProvider({
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [activeArtifact, setActiveArtifact] = useState<Artifact | null>(null);
   const [artifactPreviewOpen, setArtifactPreviewOpen] = useState(false);
+  const [personas, setPersonas] = useState<readonly Persona[]>(() => {
+    if (typeof window === "undefined") return [];
+    return loadPersonas();
+  });
+  const [activePersonaId, setActivePersonaIdState] = useState<string | null>(() => {
+    if (typeof window === "undefined") return null;
+    return getActivePersonaId();
+  });
+  const [personaStudioOpen, setPersonaStudioOpen] = useState(false);
 
   const openCommandPalette = useCallback(() => setCommandPaletteOpen(true), []);
   const closeCommandPalette = useCallback(() => setCommandPaletteOpen(false), []);
@@ -228,6 +259,66 @@ export function NexaWorkspaceProvider({
     setArtifactPreviewOpen(false);
     setActiveArtifact(null);
   }, []);
+
+  const openPersonaStudio = useCallback(() => setPersonaStudioOpen(true), []);
+  const closePersonaStudio = useCallback(() => setPersonaStudioOpen(false), []);
+
+  const setActivePersona = useCallback((id: string | null) => {
+    setActivePersonaIdState(id);
+    setActivePersonaId(id);
+    if (id) {
+      toast.success(t.persona.activatedToast);
+    } else {
+      toast.success(t.persona.deactivatedToast);
+    }
+  }, [t.persona.activatedToast, t.persona.deactivatedToast]);
+
+  const handleCreatePersona = useCallback((
+    data: Omit<Persona, "id" | "createdAt" | "updatedAt" | "isBuiltIn">
+  ) => {
+    const newPersona = createPersona(data);
+    setPersonas(loadPersonas());
+    toast.success(t.persona.createdToast);
+    return newPersona;
+  }, [t.persona.createdToast]);
+
+  const handleUpdatePersona = useCallback((
+    id: string,
+    patch: Partial<Omit<Persona, "id" | "createdAt" | "isBuiltIn">>
+  ) => {
+    const updated = updatePersona(id, patch);
+    if (updated) {
+      setPersonas(loadPersonas());
+      toast.success(t.persona.updatedToast);
+    }
+    return updated;
+  }, [t.persona.updatedToast]);
+
+  const handleDeletePersona = useCallback((id: string) => {
+    const persona = personas.find((p) => p.id === id);
+    if (persona?.isBuiltIn) {
+      toast.error(t.persona.cannotDeleteBuiltIn);
+      return false;
+    }
+    const success = deletePersona(id);
+    if (success) {
+      setPersonas(loadPersonas());
+      if (activePersonaId === id) {
+        setActivePersona(null);
+      }
+      toast.success(t.persona.deletedToast);
+    }
+    return success;
+  }, [personas, activePersonaId, setActivePersona, t.persona.cannotDeleteBuiltIn, t.persona.deletedToast]);
+
+  const handleDuplicatePersona = useCallback((id: string) => {
+    const duplicated = duplicatePersona(id);
+    if (duplicated) {
+      setPersonas(loadPersonas());
+      toast.success(t.persona.duplicatedToast);
+    }
+    return duplicated;
+  }, [t.persona.duplicatedToast]);
 
   const composerTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
@@ -295,6 +386,11 @@ export function NexaWorkspaceProvider({
     () =>
       conversations.find((conv) => conv.id === activeConversationId) ?? null,
     [conversations, activeConversationId],
+  );
+
+  const activePersona = useMemo(
+    () => personas.find((p) => p.id === activePersonaId) ?? null,
+    [personas, activePersonaId],
   );
 
   const groupedConversations = useMemo(
@@ -816,6 +912,9 @@ export function NexaWorkspaceProvider({
       const isAlreadyPersisted =
         persistedConversationIdsRef.current.has(params.localConversationId);
 
+      const activePersona = personas.find((p) => p.id === activePersonaId);
+      const effectiveSystemInstruction = activePersona?.systemPrompt ?? preferences.systemInstruction;
+
       try {
         const res = await fetch("/api/chat", {
           method: "POST",
@@ -828,7 +927,7 @@ export function NexaWorkspaceProvider({
             model: params.modelId,
             messages: params.historyForApi.slice(-60),
             enabledTools,
-            systemInstruction: preferences.systemInstruction || undefined,
+            systemInstruction: effectiveSystemInstruction || undefined,
             locale,
             regenerate: params.regenerate,
           }),
@@ -1329,6 +1428,8 @@ export function NexaWorkspaceProvider({
       enabledTools,
       finalizeAbortedStreamMessage,
       locale,
+      personas,
+      activePersonaId,
       preferences.systemInstruction,
       refreshAccountUsage,
       t.billing.unlockModelDesc,
@@ -1803,6 +1904,17 @@ export function NexaWorkspaceProvider({
       artifactPreviewOpen,
       openArtifactPreview,
       closeArtifactPreview,
+      personas,
+      activePersonaId,
+      activePersona,
+      setActivePersona,
+      createPersona: handleCreatePersona,
+      updatePersona: handleUpdatePersona,
+      deletePersona: handleDeletePersona,
+      duplicatePersona: handleDuplicatePersona,
+      personaStudioOpen,
+      openPersonaStudio,
+      closePersonaStudio,
     }),
     [
       supabaseConfigured,
@@ -1856,6 +1968,17 @@ export function NexaWorkspaceProvider({
       openArtifactPreview,
       closeArtifactPreview,
       openCommandPalette,
+      personas,
+      activePersonaId,
+      activePersona,
+      setActivePersona,
+      handleCreatePersona,
+      handleUpdatePersona,
+      handleDeletePersona,
+      handleDuplicatePersona,
+      personaStudioOpen,
+      openPersonaStudio,
+      closePersonaStudio,
       closeCommandPalette,
     ],
   );

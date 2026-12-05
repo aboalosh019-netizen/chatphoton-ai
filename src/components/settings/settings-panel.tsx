@@ -1,6 +1,6 @@
 "use client";
 
-import { Laptop, Moon, Sun, Trash2 } from "lucide-react";
+import { Bot, Laptop, Moon, Sun, Trash2 } from "lucide-react";
 import { useTheme } from "next-themes";
 import { useState } from "react";
 
@@ -21,6 +21,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { AI_MODELS, isAllowedModelId } from "@/config/models";
 import { useNexaWorkspace } from "@/hooks/use-nexa-workspace";
 import { cn } from "@/lib/utils";
+import { PersonaStudioTrigger } from "@/components/persona/PersonaStudio";
 
 export function SettingsPanel() {
   const { locale, setLocale, t } = useLocale();
@@ -158,6 +159,18 @@ export function SettingsPanel() {
               updatePreferences({ enterToSend: checked })
             }
           />
+        </div>
+
+        <div className="border-border flex items-center justify-between gap-4 border-t pt-4">
+          <div className="space-y-0.5">
+            <p className="text-sm font-medium text-foreground">
+              {t.persona.studioTitle}
+            </p>
+            <p className="text-muted-foreground text-xs">
+              {t.persona.studioDescription}
+            </p>
+          </div>
+          <PersonaStudioTrigger />
         </div>
       </TabsContent>
 
