@@ -28,8 +28,6 @@ import { AI_MODELS } from "@/config/models";
 import { useNexaWorkspace } from "@/hooks/use-nexa-workspace";
 import { cn } from "@/lib/utils";
 
-const WHATSAPP_NUMBER = "9647770873663";
-const WHATSAPP_HANDLE = "c_e4";
 const TIKTOK_HANDLE = "chatphoton";
 const TELEGRAM_HANDLE = "py2_7";
 
@@ -38,19 +36,11 @@ export function PricingView() {
   const { accountUsage, userProfile } = useNexaWorkspace();
   const isPro = accountUsage.plan === "pro";
 
-  const userEmail =
-    userProfile.isAuthenticated && userProfile.email
-      ? userProfile.email
-      : null;
-
-  const whatsappText =
-    locale === "ar"
-      ? `مرحباً، أريد شراء كود تفعيل باقة Pro في ChatPhoton AI.${userEmail ? `\nإيميل حسابي: ${userEmail}` : ""}`
-      : `Hello, I would like to purchase a ChatPhoton AI Pro activation code.${userEmail ? `\nMy account email: ${userEmail}` : ""}`;
-
-  const whatsappUrl = `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(whatsappText)}`;
   const tiktokUrl = `https://www.tiktok.com/@${TIKTOK_HANDLE}`;
   const telegramUrl = `https://t.me/${TELEGRAM_HANDLE}`;
+
+  const paymentComingSoonText =
+    locale === "ar" ? "طريقة الدفع ستتوفر قريباً" : "Payment instructions coming soon";
 
   return (
     <div className="flex h-dvh flex-1 flex-col overflow-hidden">
@@ -272,27 +262,15 @@ export function PricingView() {
             </div>
 
             <div className="space-y-2.5">
-              {/* Primary WhatsApp CTA */}
-              <a
-                href={whatsappUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 text-xs font-semibold text-white shadow-subtle transition-colors hover:bg-emerald-500 sm:text-sm"
+              {/* Payment placeholder */}
+              <button
+                type="button"
+                disabled
+                className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-muted/50 px-4 text-xs font-medium text-muted-foreground sm:text-sm"
               >
                 <MessageCircle className="size-4 shrink-0" />
-                <span>
-                  {locale === "ar"
-                    ? "تواصل عبر واتساب (الأسرع)"
-                    : "Order via WhatsApp (Fastest)"}
-                </span>
-                <span
-                  dir="ltr"
-                  className="rounded-md bg-white/15 px-1.5 py-0.5 font-mono text-[11px] font-medium"
-                >
-                  @{WHATSAPP_HANDLE}
-                </span>
-                <ExternalLink className="size-3.5 shrink-0 opacity-85" />
-              </a>
+                <span>{paymentComingSoonText}</span>
+              </button>
 
               {/* Secondary TikTok & Telegram Buttons */}
               <div className="grid gap-2.5 sm:grid-cols-2">
@@ -342,20 +320,6 @@ export function PricingView() {
                 </a>
               </div>
             </div>
-
-            {userEmail && (
-              <p className="text-muted-foreground text-[11px]">
-                {locale === "ar"
-                  ? "إيميل حسابك الذي سيُرسل تلقائياً: "
-                  : "Your account email (pre-filled on WhatsApp): "}
-                <span
-                  dir="ltr"
-                  className="font-mono font-medium text-foreground"
-                >
-                  {userEmail}
-                </span>
-              </p>
-            )}
           </section>
 
           {/* Redeem Activation Code Section */}
