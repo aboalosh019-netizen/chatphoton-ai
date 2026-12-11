@@ -11,14 +11,89 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 const SAFE_URL_PROTOCOLS = new Set(["http:", "https:", "mailto:"]);
+const RELATIVE_HREF_VALIDATION_ORIGIN = "https://chatphoton.local";
+const HREF_FORBIDDEN_CHAR_REGEX = /[\u0000-\u001F\u007F\uFFFD]/;
 
-function sanitizeHref(rawHref: string | undefined): string | undefined {
+export function sanitizeHref(rawHref: string | undefined): string | undefined {
   if (!rawHref) return undefined;
+  if (HREF_FORBIDDEN_CHAR_REGEX.test(rawHref) || rawHref.includes("\\")) {
+    return undefined;
+  }
+
   const trimmed = rawHref.trim();
-  if (trimmed.startsWith("#") || trimmed.startsWith("/")) return trimmed;
+  if (!trimmed) return undefined;
+
+  if (trimmed.startsWith("#")) {
+    try {
+      const decodedFragment = decodeURIComponent(trimmed);
+      if (
+        HREF_FORBIDDEN_CHAR_REGEX.test(decodedFragment) ||
+        decodedFragment.includes("\\")
+      ) {
+        return undefined;
+      }
+      return trimmed;
+    } catch {
+      return undefined;
+    }
+  }
+
+  if (trimmed.startsWith("/")) {
+    if (trimmed.startsWith("//")) {
+      return undefined;
+    }
+    try {
+      const decodedRelative = decodeURIComponent(trimmed);
+      if (
+        HREF_FORBIDDEN_CHAR_REGEX.test(decodedRelative) ||
+        decodedRelative.includes("\\")
+      ) {
+        return undefined;
+      }
+      const parsedRelative = new URL(trimmed, RELATIVE_HREF_VALIDATION_ORIGIN);
+      const decodedPathname = decodeURIComponent(parsedRelative.pathname);
+      if (
+        parsedRelative.origin !== RELATIVE_HREF_VALIDATION_ORIGIN ||
+        parsedRelative.username !== "" ||
+        parsedRelative.password !== "" ||
+        !parsedRelative.pathname.startsWith("/") ||
+        parsedRelative.pathname.startsWith("//") ||
+        parsedRelative.pathname.includes("\\") ||
+        !decodedPathname.startsWith("/") ||
+        decodedPathname.startsWith("//") ||
+        decodedPathname.includes("\\") ||
+        HREF_FORBIDDEN_CHAR_REGEX.test(decodedPathname)
+      ) {
+        return undefined;
+      }
+      return trimmed;
+    } catch {
+      return undefined;
+    }
+  }
+
   try {
     const parsed = new URL(trimmed);
-    return SAFE_URL_PROTOCOLS.has(parsed.protocol) ? trimmed : undefined;
+    if (!SAFE_URL_PROTOCOLS.has(parsed.protocol)) {
+      return undefined;
+    }
+    const decodedPathname = decodeURIComponent(parsed.pathname);
+    if (
+      decodedPathname.includes("\\") ||
+      HREF_FORBIDDEN_CHAR_REGEX.test(decodedPathname)
+    ) {
+      return undefined;
+    }
+    if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+      if (!/^https?:\/\//i.test(trimmed) || !parsed.hostname) {
+        return undefined;
+      }
+    } else if (parsed.protocol === "mailto:") {
+      if (!parsed.pathname.trim()) {
+        return undefined;
+      }
+    }
+    return trimmed;
   } catch {
     return undefined;
   }

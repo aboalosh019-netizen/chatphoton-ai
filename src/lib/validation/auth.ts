@@ -1,29 +1,55 @@
 import { z } from "zod";
 
-const emailField = z
-  .email({ error: "Enter a valid email address." })
-  .trim()
-  .max(254)
-  .transform((v) => v.toLowerCase());
-
 const GMAIL_LOCAL_REGEX = /^[a-z0-9]+(\.[a-z0-9]+)*$/;
 
-export function isAllowedGmailAddress(email: string): boolean {
-  const cleaned = email.trim().toLowerCase();
+/**
+ * Validates and canonicalizes a `@gmail.com` address by stripping dot-variants
+ * from the local part (`a.b@gmail.com` -> `ab@gmail.com`) while rejecting `+`
+ * subaddressing aliases and non-Gmail domains (matching `normalizeGmail` in `trialGuard.ts`).
+ */
+export function canonicalizeGmailAddress(rawEmail: string): string | null {
+  const cleaned = rawEmail.trim().toLowerCase();
   const parts = cleaned.split("@");
-  if (parts.length !== 2) return false;
+  if (parts.length !== 2) return null;
   const [localPart, domainPart] = parts;
-  if (domainPart !== "gmail.com") return false;
+  if (domainPart !== "gmail.com") return null;
   if (!localPart || localPart.includes("+") || !GMAIL_LOCAL_REGEX.test(localPart)) {
-    return false;
+    return null;
   }
-  return true;
+  const canonicalLocal = localPart.replace(/\./g, "");
+  if (!canonicalLocal) return null;
+  return `${canonicalLocal}@gmail.com`;
 }
 
-const signUpEmailField = emailField.refine(isAllowedGmailAddress, {
-  message:
-    "التسجيل متاح ببريد @gmail.com فقط بدون علامة (+) — Registration is limited to @gmail.com only (no '+' aliases).",
-});
+export function isAllowedGmailAddress(email: string): boolean {
+  return canonicalizeGmailAddress(email) !== null;
+}
+
+/**
+ * Lowercases and trims any email address, and canonicalizes valid `@gmail.com`
+ * dot-variants (`a.b@gmail.com` -> `ab@gmail.com`) so users signing up with dots
+ * can sign in or request password resets with or without dots while preventing
+ * duplicate dot-variant Supabase Auth accounts.
+ */
+export function canonicalizeAuthEmail(rawEmail: string): string {
+  const cleaned = rawEmail.trim().toLowerCase();
+  return canonicalizeGmailAddress(cleaned) ?? cleaned;
+}
+
+const trimmedEmailBase = z
+  .string()
+  .trim()
+  .max(254)
+  .pipe(z.email({ error: "Enter a valid email address." }));
+
+const emailField = trimmedEmailBase.transform(canonicalizeAuthEmail);
+
+const signUpEmailField = trimmedEmailBase
+  .refine(isAllowedGmailAddress, {
+    message:
+      "التسجيل متاح ببريد @gmail.com فقط بدون علامة (+) — Registration is limited to @gmail.com only (no '+' aliases).",
+  })
+  .transform((email) => canonicalizeGmailAddress(email)!);
 
 const passwordField = z
   .string()
@@ -68,23 +94,94 @@ export const resetPasswordSchema = z
     path: ["confirmPassword"],
   });
 
+const REDIRECT_VALIDATION_ORIGIN = "https://chatphoton.local";
+const REDIRECT_FORBIDDEN_CHAR_REGEX = /[\u0000-\u001F\u007F\uFFFD]/;
+
+function parseValidatedRelativeRedirect(rawCandidate: string): string | null {
+  if (!rawCandidate || REDIRECT_FORBIDDEN_CHAR_REGEX.test(rawCandidate)) {
+    return null;
+  }
+  if (rawCandidate.includes("\\")) {
+    return null;
+  }
+
+  const trimmed = rawCandidate.trim();
+  if (
+    !trimmed.startsWith("/") ||
+    trimmed.startsWith("//") ||
+    trimmed.includes("\\")
+  ) {
+    return null;
+  }
+
+  // Reject malformed percent-encoding and dangerous encoded control/backslash sequences
+  // without mutating or repeatedly decoding valid input.
+  let decodedTrimmed: string;
+  try {
+    decodedTrimmed = decodeURIComponent(trimmed);
+  } catch {
+    return null;
+  }
+
+  if (
+    REDIRECT_FORBIDDEN_CHAR_REGEX.test(decodedTrimmed) ||
+    decodedTrimmed.includes("\\")
+  ) {
+    return null;
+  }
+
+  let candidate: URL;
+  try {
+    candidate = new URL(trimmed, REDIRECT_VALIDATION_ORIGIN);
+  } catch {
+    return null;
+  }
+
+  if (
+    candidate.origin !== REDIRECT_VALIDATION_ORIGIN ||
+    candidate.username !== "" ||
+    candidate.password !== ""
+  ) {
+    return null;
+  }
+
+  let decodedPathname: string;
+  try {
+    decodedPathname = decodeURIComponent(candidate.pathname);
+  } catch {
+    return null;
+  }
+
+  if (
+    !candidate.pathname.startsWith("/") ||
+    candidate.pathname.startsWith("//") ||
+    candidate.pathname.includes("\\") ||
+    !decodedPathname.startsWith("/") ||
+    decodedPathname.startsWith("//") ||
+    decodedPathname.includes("\\") ||
+    REDIRECT_FORBIDDEN_CHAR_REGEX.test(candidate.pathname) ||
+    REDIRECT_FORBIDDEN_CHAR_REGEX.test(decodedPathname) ||
+    REDIRECT_FORBIDDEN_CHAR_REGEX.test(candidate.search) ||
+    REDIRECT_FORBIDDEN_CHAR_REGEX.test(candidate.hash)
+  ) {
+    return null;
+  }
+
+  return `${candidate.pathname}${candidate.search}${candidate.hash}`;
+}
+
 /**
- * Prevents open-redirect attacks by allowing only single-leading-slash
- * internal paths (rejecting `//evil.com`, `/\evil.com`, protocol URLs, etc.).
+ * Prevents open-redirect attacks by rejecting ASCII control characters,
+ * backslashes, malformed encodings, protocol-relative paths, and external
+ * origins, resolving candidates strictly against a fixed trusted base origin.
  */
 export function sanitizeRedirectPath(
   rawNext: string | null | undefined,
   fallback = "/",
 ): string {
-  if (!rawNext) return fallback;
-  const trimmed = rawNext.trim();
-  if (
-    !trimmed.startsWith("/") ||
-    trimmed.startsWith("//") ||
-    trimmed.startsWith("/\\") ||
-    trimmed.includes("://")
-  ) {
-    return fallback;
+  const safeFallback = parseValidatedRelativeRedirect(fallback) ?? "/";
+  if (typeof rawNext !== "string") {
+    return safeFallback;
   }
-  return trimmed;
+  return parseValidatedRelativeRedirect(rawNext) ?? safeFallback;
 }

@@ -1,5 +1,6 @@
 import "server-only";
 
+import { createHash } from "node:crypto";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 
 export interface RateLimitOptions {
@@ -146,4 +147,76 @@ export function buildRateLimitHeaders(
 
 export function resetRateLimitBucketsForTests(): void {
   buckets.clear();
+}
+
+export const ROUTE_RATE_LIMITS = {
+  conversationsRead: { limit: 60, windowMs: 60_000 },
+  conversationsWrite: { limit: 30, windowMs: 60_000 },
+  preferencesWrite: { limit: 20, windowMs: 60_000 },
+  healthIp: { limit: 60, windowMs: 60_000 },
+  healthGlobal: { limit: 180, windowMs: 60_000 },
+  authCallbackIp: { limit: 30, windowMs: 60_000 },
+  authCallbackGlobal: { limit: 180, windowMs: 60_000 },
+  authLoginAccount: { limit: 10, windowMs: 60_000 },
+  authLoginIp: { limit: 25, windowMs: 60_000 },
+  authLoginGlobal: { limit: 180, windowMs: 60_000 },
+  authSignupAccount: { limit: 5, windowMs: 600_000 },
+  authSignupIp: { limit: 10, windowMs: 600_000 },
+  authSignupGlobal: { limit: 120, windowMs: 60_000 },
+  authForgotAccount: { limit: 4, windowMs: 900_000 },
+  authForgotIp: { limit: 10, windowMs: 900_000 },
+  authForgotGlobal: { limit: 90, windowMs: 60_000 },
+  authResetUser: { limit: 5, windowMs: 600_000 },
+  authResetGlobal: { limit: 90, windowMs: 60_000 },
+} as const satisfies Record<string, RateLimitOptions>;
+
+/**
+ * Hashes sensitive identifiers (such as canonical email addresses or client IPs)
+ * with SHA-256 before storing rate-limit bucket keys in PostgreSQL/memory so PII
+ * is never persisted in `public.api_rate_limits`.
+ */
+export function hashRateLimitIdentifier(rawIdentifier: string): string {
+  return createHash("sha256")
+    .update(rawIdentifier.trim().toLowerCase())
+    .digest("hex")
+    .slice(0, 32);
+}
+
+/**
+ * Extracts a client network partition ONLY from platform-verified, non-spoofable
+ * edge headers (`x-vercel-forwarded-for` when `VERCEL=1`, or `cf-connecting-ip`
+ * when `CF_PAGES=1` / `CF_WARP_TAG_NAME` is active).
+ *
+ * Security invariant (`SEC-06` / `SEC-10`):
+ * - Arbitrary client-supplied `X-Forwarded-For` / `X-Real-IP` / `X-NF-*` headers
+ *   are NEVER trusted when not behind a verified edge runtime, so attackers
+ *   cannot bypass limits by rotating spoofed headers or frame other IPs.
+ * - Returns `null` when no verified platform IP exists so callers pair per-user /
+ *   per-account keys with a high-ceiling global surge guard rather than collapsing
+ *   all anonymous users into a low-threshold shared `"unknown"` bucket.
+ */
+export function resolveVerifiedPlatformIpKey(
+  headersLike: Pick<Headers, "get"> | null | undefined,
+  env: NodeJS.ProcessEnv = process.env,
+): string | null {
+  if (!headersLike) return null;
+
+  if (env.VERCEL === "1") {
+    const vercelIp = headersLike
+      .get("x-vercel-forwarded-for")
+      ?.split(",")[0]
+      ?.trim();
+    if (vercelIp) {
+      return hashRateLimitIdentifier(vercelIp);
+    }
+  }
+
+  if (env.CF_PAGES === "1") {
+    const cfIp = headersLike.get("cf-connecting-ip")?.trim();
+    if (cfIp) {
+      return hashRateLimitIdentifier(cfIp);
+    }
+  }
+
+  return null;
 }

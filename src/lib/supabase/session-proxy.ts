@@ -9,8 +9,11 @@ const GUEST_ONLY_PATHS = new Set(["/login", "/signup", "/forgot-password"]);
 /**
  * Public legal, PWA, SEO, and OpenGraph routes that must remain accessible to
  * both unauthenticated visitors, signed-in users, and social/search crawlers.
+ * /pricing is public per product decision (Decision C) for guest access and SEO.
+ * /sw.js and /pwa-icon/* are public for PWA installation and Service Worker registration.
  */
 const PUBLIC_ACCESS_PATHS = new Set([
+  "/pricing",
   "/privacy",
   "/terms",
   "/manifest.webmanifest",
@@ -21,6 +24,7 @@ const PUBLIC_ACCESS_PATHS = new Set([
   "/apple-icon",
   "/icon",
   "/icon.svg",
+  "/sw.js",
 ]);
 
 function isPublicMetadataOrLegalPath(pathname: string): boolean {
@@ -28,7 +32,8 @@ function isPublicMetadataOrLegalPath(pathname: string): boolean {
   return (
     pathname.startsWith("/opengraph-image") ||
     pathname.startsWith("/apple-icon") ||
-    pathname.startsWith("/icon")
+    pathname.startsWith("/icon") ||
+    pathname.startsWith("/pwa-icon/")
   );
 }
 
