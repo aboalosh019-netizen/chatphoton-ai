@@ -11,8 +11,13 @@ import {
 } from "@/config/models";
 
 describe("ChatPhoton AI multi-provider model registry", () => {
-  it("exposes verified Gemini, cloud, and Venice Uncensored 1.2 models with unique IDs", () => {
-    expect(AI_MODELS.length).toBeGreaterThanOrEqual(8);
+  it("exposes strictly the active Gemini Free and Venice Uncensored 1.2 Pro models with unique IDs", () => {
+    expect(AI_MODELS).toHaveLength(2);
+    expect(AI_MODELS.map((model) => model.id)).toEqual([
+      "gemini-3.5-flash-lite",
+      "venice-uncensored-1-2",
+    ]);
+
     const ids = new Set<string>();
 
     for (const model of AI_MODELS) {
@@ -22,6 +27,18 @@ describe("ChatPhoton AI multi-provider model registry", () => {
       expect(ids.has(model.id)).toBe(false);
       ids.add(model.id);
     }
+
+    // Verify Gemini 3.5 Flash-Lite active Free default model flags
+    const geminiFree = findVerifiedModelById("gemini-3.5-flash-lite");
+    expect(geminiFree).toBeDefined();
+    expect(geminiFree?.provider).toBe("gemini");
+    expect(geminiFree?.tier).toBe("free");
+    expect(isProModel(geminiFree!)).toBe(false);
+    expect(isUncensoredModel(geminiFree!)).toBe(false);
+    expect(geminiFree?.supportsVision).toBe(true);
+    expect(geminiFree?.supportsDocuments).toBe(true);
+    expect(geminiFree?.contextWindowLabel).toBe("1M");
+    expect(geminiFree?.isDefault).toBe(true);
 
     // Verify Venice Uncensored 1.2 Pro-only + uncensored + vision + 128K flags
     const venice = findVerifiedModelById("venice-uncensored-1-2");
@@ -33,17 +50,20 @@ describe("ChatPhoton AI multi-provider model registry", () => {
     expect(venice?.supportsVision).toBe(true);
     expect(venice?.contextWindowLabel).toBe("128K");
 
-    // Verify the 3 UnleashedAPI models remain hidden
-    expect(isAllowedModelId("deepseek-v4.1-flash-abliterated")).toBe(false);
-    expect(isAllowedModelId("deepseek-v4.1-flash-fast")).toBe(false);
-    expect(isAllowedModelId("minimax-m3.1-flash")).toBe(false);
-
-    // Verify Free vs Pro Gemini & cloud models
-    expect(findVerifiedModelById("gemini-3.5-flash-lite")?.tier).toBe("free");
-    expect(findVerifiedModelById("gemini-3.5-flash")?.tier).toBe("free");
-    expect(findVerifiedModelById("qwen-2.5-3b")?.tier).toBe("free");
-    expect(findVerifiedModelById("gemini-3.6-flash")?.tier).toBe("pro");
-    expect(findVerifiedModelById("dolphin-2.9.3-12b")?.tier).toBe("pro");
+    // Verify inactive UnleashedAPI and legacy Gemini/cloud models remain hidden
+    for (const inactiveId of [
+      "deepseek-v4.1-flash-abliterated",
+      "deepseek-v4.1-flash-fast",
+      "minimax-m3.1-flash",
+      "gemini-3.5-flash",
+      "qwen-2.5-3b",
+      "qwen-2.5-72b",
+      "gemini-3.6-flash",
+      "dolphin-2.9.3-12b",
+    ]) {
+      expect(isAllowedModelId(inactiveId)).toBe(false);
+      expect(findVerifiedModelById(inactiveId)).toBeUndefined();
+    }
   });
 
   it("includes DEFAULT_MODEL_ID in AI_MODELS", () => {

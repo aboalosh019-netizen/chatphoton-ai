@@ -69,7 +69,7 @@ export function WelcomeScreen() {
                 centeredWelcomeComposer: !preferences.centeredWelcomeComposer,
               })
             }
-            className="bg-muted/60 hover:bg-muted text-muted-foreground hover:text-foreground border-border mt-1 inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] transition-colors"
+            className="bg-muted/60 hover:bg-muted text-muted-foreground hover:text-foreground border-border hover:border-foreground/15 mt-1 inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] transition-colors"
           >
             {preferences.centeredWelcomeComposer ? (
               <>
@@ -104,13 +104,13 @@ export function WelcomeScreen() {
                 key={item.id}
                 type="button"
                 onClick={() => applySuggestedPrompt(item.prompt)}
-                className="bg-card hover:bg-accent/50 border-border group flex flex-col justify-between gap-2 rounded-xl border p-3.5 text-start transition-colors"
+                className="bg-card/90 hover:bg-accent/45 border-border/90 hover:border-primary/30 shadow-subtle group flex flex-col justify-between gap-2 rounded-xl border p-3.5 text-start transition-[color,background-color,border-color,box-shadow,transform] duration-200 active:scale-[0.99]"
               >
                 <div className="flex w-full items-center justify-between gap-2">
                   <span className="text-primary text-[11px] font-medium">
                     {item.category}
                   </span>
-                  <ArrowUpRight className="text-muted-foreground group-hover:text-foreground size-3.5 shrink-0 transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5 rtl:-scale-x-100" />
+                  <ArrowUpRight className="text-muted-foreground group-hover:text-foreground size-3.5 shrink-0 transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5 rtl:-scale-x-100 rtl:group-hover:-translate-x-0.5" />
                 </div>
                 <p className="text-xs font-medium text-foreground">
                   {item.title}

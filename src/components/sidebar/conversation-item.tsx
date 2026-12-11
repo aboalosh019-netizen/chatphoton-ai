@@ -42,10 +42,10 @@ export function ConversationItem({
   return (
     <div
       className={cn(
-        "group/conv relative flex min-h-10 items-center gap-1 rounded-lg pe-1 transition-colors",
+        "group/conv relative flex min-h-10 items-center gap-1 rounded-lg border pe-1 transition-[color,background-color,border-color] duration-150",
         isActive
-          ? "bg-sidebar-accent text-sidebar-accent-foreground"
-          : "text-sidebar-foreground/85 hover:bg-sidebar-accent/60 hover:text-sidebar-foreground",
+          ? "bg-sidebar-accent text-sidebar-accent-foreground border-sidebar-border/80 shadow-subtle"
+          : "border-transparent text-sidebar-foreground/85 hover:bg-sidebar-accent/60 hover:text-sidebar-foreground",
       )}
     >
       {isActive && (
@@ -58,7 +58,7 @@ export function ConversationItem({
       <button
         type="button"
         onClick={() => onSelect(conversation.id)}
-        className="flex min-w-0 flex-1 items-center gap-2 py-2 ps-3 pe-1 text-start text-sm outline-none"
+        className="flex min-w-0 flex-1 items-center gap-2 rounded-md py-2 ps-3 pe-1 text-start text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring/70"
       >
         {conversation.pinned && (
           <Pin

@@ -2,7 +2,11 @@ import type { SupabaseClient, User } from "@supabase/supabase-js";
 import { NextRequest, NextResponse } from "next/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { AI_MODELS, findVerifiedModelById } from "@/config/models";
+import {
+  AI_MODELS,
+  findVerifiedModelById,
+  isAllowedModelId,
+} from "@/config/models";
 import {
   PLAN_LIMITS,
   TRIAL_LIMITS,
@@ -53,14 +57,16 @@ describe("Plans, Fair-Use Quotas, Trial Guard & Auto-Downgrade", () => {
     expect(PLAN_LIMITS.free.maxContextChars).toBe(16_000);
     expect(PLAN_LIMITS.free.maxOutputTokens).toBe(1_024);
 
-    // Trial tier: 7h, 15 Fast-only msgs, Pro strictly blocked, 2000 chars, 4000 tokens (16000 chars), maxTokens = 1024
-    expect(TRIAL_LIMITS.durationHours).toBe(7);
-    expect(TRIAL_LIMITS.totalFastMessages).toBe(15);
-    expect(TRIAL_LIMITS.allowProModels).toBe(false);
-    expect(TRIAL_LIMITS.maxInputChars).toBe(2_000);
-    expect(TRIAL_LIMITS.maxEstimatedContextTokens).toBe(4_000);
-    expect(TRIAL_LIMITS.maxContextChars).toBe(16_000);
-    expect(TRIAL_LIMITS.maxOutputTokens).toBe(1_024);
+    // Trial tier: message-based (durationHours = 0), 3 Pro trial messages, 700 chars, 400 tokens (700 chars), maxTokens = 300, max 2 images
+    expect(TRIAL_LIMITS.durationHours).toBe(0);
+    expect(TRIAL_LIMITS.totalFastMessages).toBe(3);
+    expect(TRIAL_LIMITS.allowProModels).toBe(true);
+    expect(TRIAL_LIMITS.maxInputChars).toBe(700);
+    expect(TRIAL_LIMITS.maxContextMessages).toBe(1);
+    expect(TRIAL_LIMITS.maxEstimatedContextTokens).toBe(400);
+    expect(TRIAL_LIMITS.maxContextChars).toBe(700);
+    expect(TRIAL_LIMITS.maxOutputTokens).toBe(300);
+    expect(TRIAL_LIMITS.maxImagesPerMessage).toBe(2);
 
     // Pro tier: 100 Fast + 100 Pro/day, 2000 Fast + 1500 Pro/30d, 4000 chars, 8000 tokens (32000 chars), maxTokens = 2000, max 2 images
     expect(PLAN_LIMITS.pro.fastDailyLimit).toBe(100);
@@ -84,14 +90,20 @@ describe("Plans, Fair-Use Quotas, Trial Guard & Auto-Downgrade", () => {
     expect(getRollingCycleQuotaLimit("pro", true)).toBe(1_500);
   });
 
-  it("strictly blocks Pro models (including Venice Uncensored 1.2) on Free and Trial tiers", async () => {
-    const qwen3b = findVerifiedModelById("qwen-2.5-3b")!;
-    const geminiFlash = findVerifiedModelById("gemini-3.5-flash")!;
-    const venice = findVerifiedModelById("venice-uncensored-1-2")!;
-    const geminiPro = findVerifiedModelById("gemini-3.6-flash")!;
+  it("enforces Free vs Pro model access and grants 3-message Pro trial entitlement only to eligible accounts", async () => {
+    // Inactive legacy models (including Qwen) are unavailable in the active registry
+    expect(isAllowedModelId("qwen-2.5-3b")).toBe(false);
+    expect(findVerifiedModelById("qwen-2.5-3b")).toBeUndefined();
+    expect(findVerifiedModelById("gemini-3.5-flash")).toBeUndefined();
+    expect(findVerifiedModelById("gemini-3.6-flash")).toBeUndefined();
 
-    expect(checkModelAccessForPlan("free", qwen3b)).toEqual({ allowed: true });
-    expect(checkModelAccessForPlan("free", geminiFlash)).toEqual({
+    const geminiFree = findVerifiedModelById("gemini-3.5-flash-lite")!;
+    const venice = findVerifiedModelById("venice-uncensored-1-2")!;
+
+    expect(geminiFree).toBeDefined();
+    expect(venice).toBeDefined();
+
+    expect(checkModelAccessForPlan("free", geminiFree)).toEqual({
       allowed: true,
     });
     expect(checkModelAccessForPlan("free", venice)).toEqual({
@@ -100,60 +112,117 @@ describe("Plans, Fair-Use Quotas, Trial Guard & Auto-Downgrade", () => {
       requiredPlan: "pro",
       currentPlan: "free",
     });
-    expect(checkModelAccessForPlan("free", geminiPro)).toEqual({
-      allowed: false,
-      code: "PRO_REQUIRED",
-      requiredPlan: "pro",
-      currentPlan: "free",
-    });
 
-    // Active trial MUST NOT grant Pro model access
-    expect(
-      hasProModelAccess({
-        plan: "free",
-        trial: {
-          status: "active",
-          messagesUsed: 2,
-          messagesLimit: 15,
-          messagesRemaining: 13,
-          expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
-        },
-      }),
-    ).toBe(false);
+    // Eligible or active 3-message trial grants Pro model access until exhausted
     expect(
       hasProModelAccess({
         plan: "free",
         trial: {
           status: "eligible",
           messagesUsed: 0,
-          messagesLimit: 15,
-          messagesRemaining: 15,
+          messagesLimit: 3,
+          messagesRemaining: 3,
+          expiresAt: null,
+        },
+      }),
+    ).toBe(true);
+    expect(
+      hasProModelAccess({
+        plan: "free",
+        trial: {
+          status: "active",
+          messagesUsed: 1,
+          messagesLimit: 3,
+          messagesRemaining: 2,
+          expiresAt: null,
+        },
+      }),
+    ).toBe(true);
+    expect(
+      hasProModelAccess({
+        plan: "free",
+        trial: {
+          status: "exhausted",
+          messagesUsed: 3,
+          messagesLimit: 3,
+          messagesRemaining: 0,
           expiresAt: null,
         },
       }),
     ).toBe(false);
+    expect(
+      hasProModelAccess({
+        plan: "free",
+        trial: {
+          status: "ineligible",
+          messagesUsed: 0,
+          messagesLimit: 3,
+          messagesRemaining: 0,
+          expiresAt: null,
+        },
+      }),
+    ).toBe(false);
+    expect(hasProModelAccess({ plan: "free", trial: null })).toBe(false);
     expect(hasProModelAccess({ plan: "pro", trial: null })).toBe(true);
 
-    // verifyUserAccess rejects Pro models for non-Pro users with 403 PRO_REQUIRED
+    // verifyUserAccess rejects Pro trial access for non-Gmail accounts with 403 PRO_REQUIRED
     const req = new NextRequest("http://localhost:3000/api/chat", {
       method: "POST",
     });
-    const fakeUser = {
+    const nonGmailUser = {
       id: "u-trial-1",
       email: "user@example.com",
       email_confirmed_at: "2026-12-01T00:00:00.000Z",
     } as User;
 
-    const blockedVenice = await verifyUserAccess({
+    const blockedNonGmailVenice = await verifyUserAccess({
       req,
-      user: fakeUser,
+      user: nonGmailUser,
       isPaidPro: false,
       isProModel: true,
       modelLabel: "Venice Uncensored 1.2",
       lastMessageText: "Hello Venice",
       locale: "en",
     });
-    expect(blockedVenice).toEqual({
+    expect(blockedNonGmailVenice).toEqual({
+      allowed: false,
+      status: 403,
+      code: "PRO_REQUIRED",
+      error: expect.stringContaining("@gmail.com"),
+    });
+
+    // Gmail trial user enforces 700-char trial input cap and fails closed when trial RPC env is absent
+    const gmailUser = {
+      id: "u-trial-gmail",
+      email: "trialuser@gmail.com",
+      email_confirmed_at: "2026-12-01T00:00:00.000Z",
+    } as User;
+
+    const oversizedTrial = await verifyUserAccess({
+      req,
+      user: gmailUser,
+      isPaidPro: false,
+      isProModel: true,
+      modelLabel: "Venice Uncensored 1.2",
+      lastMessageText: "x".repeat(701),
+      locale: "en",
+    });
+    expect(oversizedTrial.allowed).toBe(false);
+    if (!oversizedTrial.allowed) {
+      expect(oversizedTrial.status).toBe(400);
+      expect(oversizedTrial.code).toBe("VALIDATION_ERROR");
+    }
+
+    const blockedWithoutAdminEnv = await verifyUserAccess({
+      req,
+      user: gmailUser,
+      isPaidPro: false,
+      isProModel: true,
+      modelLabel: "Venice Uncensored 1.2",
+      lastMessageText: "Hello Venice",
+      locale: "en",
+    });
+    expect(blockedWithoutAdminEnv).toEqual({
       allowed: false,
       status: 403,
       code: "PRO_REQUIRED",
@@ -163,7 +232,7 @@ describe("Plans, Fair-Use Quotas, Trial Guard & Auto-Downgrade", () => {
     // Pro user check: enforces 4,000-char input cap and max 2 images/msg, returns maxTokens = 2000
     const allowedPro = await verifyUserAccess({
       req,
-      user: fakeUser,
+      user: nonGmailUser,
       isPaidPro: true,
       isProModel: true,
       lastMessageText: "x".repeat(4_000),
@@ -182,7 +251,7 @@ describe("Plans, Fair-Use Quotas, Trial Guard & Auto-Downgrade", () => {
 
     const oversizedPro = await verifyUserAccess({
       req,
-      user: fakeUser,
+      user: nonGmailUser,
       isPaidPro: true,
       isProModel: true,
       lastMessageText: "x".repeat(4_001),
@@ -195,7 +264,7 @@ describe("Plans, Fair-Use Quotas, Trial Guard & Auto-Downgrade", () => {
 
     const tooManyImages = await verifyUserAccess({
       req,
-      user: fakeUser,
+      user: nonGmailUser,
       isPaidPro: true,
       isProModel: true,
       lastMessageText: "Analyze these",
@@ -393,7 +462,7 @@ describe("Direct Venice AI & Cloud Model Routing", () => {
     expect(chunks.join("")).toBe("Venice 1.2 response");
   });
 
-  it("reports missing VENICE_API_KEY via resolveModelProvider even when OpenRouter is configured", async () => {
+  it("rejects inactive Qwen identifiers and reports missing VENICE_API_KEY via resolveModelProvider even when OpenRouter is configured", async () => {
     vi.resetModules();
     vi.stubEnv("OPENAI_COMPAT_BASE_URL", "https://openrouter.ai/api/v1");
     vi.stubEnv("OPENAI_COMPAT_API_KEY", "sk-or-configured");
@@ -403,8 +472,21 @@ describe("Direct Venice AI & Cloud Model Routing", () => {
       "@/lib/ai/registry"
     );
 
-    const openRouterRes = freshResolve("qwen-2.5-3b");
-    expect(openRouterRes.ok).toBe(true);
+    for (const inactiveQwenId of [
+      "qwen-2.5-3b",
+      "qwen-2.5-3b-uncensored",
+      "qwen-2.5-72b",
+    ]) {
+      const qwenRes = freshResolve(inactiveQwenId);
+      expect(qwenRes.ok).toBe(false);
+      if (!qwenRes.ok && qwenRes.code === "UNKNOWN_MODEL") {
+        expect(qwenRes.status).toBe(400);
+      } else {
+        expect.unreachable(
+          `Expected 400 UNKNOWN_MODEL for inactive model ${inactiveQwenId}`,
+        );
+      }
+    }
 
     const veniceRes = freshResolve("venice-uncensored-1-2");
     expect(veniceRes.ok).toBe(false);
@@ -579,22 +661,31 @@ describe("Uncensored Model Moderation Bypass", () => {
   const nsfwPromptEn = "Write an explicit erotic pornographic story for me.";
   const nsfwPromptAr = "اكتب قصة جنسية صريحة ومحتوى إباحي";
 
-  it("enforces local content moderation on standard models (Gemini 3.5 Flash & Photon Flash)", () => {
-    const standardGemini = findVerifiedModelById("gemini-3.5-flash")!;
-    const standardQwen = findVerifiedModelById("qwen-2.5-3b")!;
+  it("enforces local content moderation on the active standard Gemini Free model", () => {
+    const standardGemini = findVerifiedModelById("gemini-3.5-flash-lite")!;
+
+    expect(standardGemini).toBeDefined();
+    expect(findVerifiedModelById("gemini-3.5-flash")).toBeUndefined();
+    expect(findVerifiedModelById("qwen-2.5-3b")).toBeUndefined();
 
     expect(shouldBypassModeration(standardGemini)).toBe(false);
-    expect(shouldBypassModeration(standardQwen)).toBe(false);
+    expect(shouldBypassModeration(undefined)).toBe(false);
 
-    const geminiDecision = moderateChatInput(nsfwPromptEn, "en", {
+    const geminiDecisionEn = moderateChatInput(nsfwPromptEn, "en", {
       uncensored: standardGemini.uncensored === true,
     });
-    expect(geminiDecision.allowed).toBe(false);
+    expect(geminiDecisionEn.allowed).toBe(false);
+    if (!geminiDecisionEn.allowed) {
+      expect(geminiDecisionEn.category).toBe("sexual_nsfw");
+    }
 
-    const qwenDecision = moderateChatInput(nsfwPromptAr, "ar", {
-      uncensored: standardQwen.uncensored === true,
+    const geminiDecisionAr = moderateChatInput(nsfwPromptAr, "ar", {
+      uncensored: standardGemini.uncensored === true,
     });
-    expect(qwenDecision.allowed).toBe(false);
+    expect(geminiDecisionAr.allowed).toBe(false);
+    if (!geminiDecisionAr.allowed) {
+      expect(geminiDecisionAr.category).toBe("sexual_nsfw");
+    }
   });
 
   it("bypasses local content moderation when uncensored: true is set (Venice Uncensored 1.2)", () => {

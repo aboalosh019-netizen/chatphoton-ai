@@ -51,11 +51,7 @@ const MAX_VERSIONS = 10;
 export function StreamingIndicator({ label }: { readonly label: string }) {
   return (
     <span className="text-muted-foreground inline-flex items-center gap-2 text-xs">
-      <span className="inline-flex items-center gap-1" aria-hidden="true">
-        <span className="bg-primary size-1.5 animate-pulse rounded-full" />
-        <span className="bg-accent-blue size-1.5 animate-pulse rounded-full [animation-delay:150ms]" />
-        <span className="bg-primary size-1.5 animate-pulse rounded-full [animation-delay:300ms]" />
-      </span>
+      <span className="cp-photon-dot" aria-hidden="true" />
       <span>{label}</span>
     </span>
   );
@@ -237,7 +233,7 @@ export function ScrollToBottomButton({
       size="sm"
       onClick={onClick}
       aria-label={t.chat.scrollToBottom}
-      className="bg-card/95 border-border shadow-raised absolute start-1/2 bottom-4 z-10 h-8 -translate-x-1/2 gap-1.5 rounded-full px-3 text-xs rtl:translate-x-1/2"
+      className="bg-card/95 border-border hover:bg-accent/70 hover:border-foreground/15 shadow-raised absolute start-1/2 bottom-4 z-10 h-8 -translate-x-1/2 gap-1.5 rounded-full px-3 text-xs transition-[color,background-color,border-color,transform] duration-150 active:scale-[0.98] rtl:translate-x-1/2"
     >
       <ArrowDown className="size-3.5" />
       <span>{t.chat.scrollToBottom}</span>
@@ -397,7 +393,7 @@ export function MessageBubble({
           )}
 
           {message.content && (
-            <div className="bg-secondary text-secondary-foreground border-border max-w-[90%] rounded-2xl rounded-ee-md border px-4 py-2.5 sm:max-w-[78%]">
+            <div className="bg-secondary text-secondary-foreground border-border/90 shadow-subtle max-w-[90%] rounded-2xl rounded-ee-md border px-4 py-2.5 sm:max-w-[78%]">
               <p
                 dir="auto"
                 className="text-sm leading-relaxed break-words whitespace-pre-wrap"
@@ -443,7 +439,12 @@ export function MessageBubble({
   const canRetry = !isStreaming && status !== "streaming";
 
   return (
-    <article className="group flex items-start gap-3">
+    <article
+      className={cn(
+        "group flex items-start gap-3",
+        status === "streaming" && "cp-message-enter",
+      )}
+    >
       <NexaLogo showWordmark={false} size="sm" className="mt-0.5 shrink-0" />
 
       <div className="min-w-0 flex-1 space-y-2.5">
@@ -520,7 +521,7 @@ export function MessageBubble({
                 type="button"
                 onClick={handleCopy}
                 aria-label={t.chat.copyMessage}
-                className="text-muted-foreground hover:text-foreground inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs transition-colors"
+                className="text-muted-foreground hover:bg-muted/70 hover:text-foreground inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs transition-colors"
               >
                 {copied ? (
                   <Check className="text-success size-3.5" />
@@ -539,7 +540,7 @@ export function MessageBubble({
                     onClick={() => setRetryDropdownOpen((prev) => !prev)}
                     aria-label={t.chat.retryWithModel}
                     aria-expanded={retryDropdownOpen}
-                    className="text-muted-foreground hover:text-foreground inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs transition-colors"
+                    className="text-muted-foreground hover:bg-muted/70 hover:text-foreground inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs transition-colors"
                   >
                     <RotateCcw className="size-3.5" />
                     <span>{t.chat.retryWithModel}</span>

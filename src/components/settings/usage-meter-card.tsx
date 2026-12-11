@@ -256,7 +256,7 @@ export function SidebarUsageMeter({
   const isPro = accountUsage.plan === "pro";
 
   return (
-    <div className="bg-card/65 border-sidebar-border space-y-2 rounded-xl border p-2.5">
+    <div className="bg-card/70 border-sidebar-border/90 hover:border-border shadow-subtle space-y-2 rounded-xl border p-2.5 transition-colors">
       <div className="flex items-center justify-between gap-2">
         <PlanBadge plan={accountUsage.plan} />
 
@@ -323,7 +323,7 @@ export function SettingsUsageSummaryCard({
       : null;
 
   return (
-    <div className="bg-card border-border space-y-3.5 rounded-xl border p-4">
+    <div className="bg-card border-border/90 shadow-subtle space-y-3.5 rounded-xl border p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <span className="text-sm font-medium text-foreground">

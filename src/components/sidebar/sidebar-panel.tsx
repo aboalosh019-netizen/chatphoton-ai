@@ -76,7 +76,7 @@ export function SidebarPanel({ mode, onRequestCloseMobile }: SidebarPanelProps) 
         <Link
           href="/"
           onClick={() => onRequestCloseMobile?.()}
-          className="rounded-lg outline-none"
+          className="rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring/70"
         >
           <NexaLogo size="md" />
         </Link>
@@ -134,7 +134,7 @@ export function SidebarPanel({ mode, onRequestCloseMobile }: SidebarPanelProps) 
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder={t.nav.searchPlaceholder}
             dir="auto"
-            className="bg-background/60 h-8 ps-8 pe-8 text-xs"
+            className="bg-background/60 border-sidebar-border/90 hover:border-border h-8 ps-8 pe-8 text-xs transition-colors"
           />
           {searchQuery && (
             <button

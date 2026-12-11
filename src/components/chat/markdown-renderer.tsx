@@ -320,9 +320,9 @@ function CodeBlock({ language, code, onPreview }: CodeBlockProps) {
   return (
     <div
       dir="ltr"
-      className="bg-card border-border my-3 overflow-hidden rounded-xl border text-start"
+      className="bg-card border-border/90 shadow-subtle my-3 overflow-hidden rounded-xl border text-start"
     >
-      <div className="bg-muted/60 border-border flex items-center justify-between border-b px-3.5 py-1.5 text-xs">
+      <div className="bg-muted/50 border-border/80 flex items-center justify-between border-b px-3.5 py-1.5 text-xs">
         <span className="text-muted-foreground font-mono text-[11px]">
           {language || "text"}
         </span>
@@ -367,7 +367,12 @@ function CodeBlock({ language, code, onPreview }: CodeBlockProps) {
             type="button"
             onClick={handleCopy}
             aria-label={t.chat.copyCode}
-            className="text-muted-foreground hover:text-foreground inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] transition-colors"
+            className={cn(
+              "inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium transition-[color,background-color,border-color,transform] duration-150 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60",
+              copied
+                ? "border-success/30 bg-success/10 text-success"
+                : "border-transparent text-muted-foreground hover:border-border/80 hover:bg-background/70 hover:text-foreground",
+            )}
           >
             {copied ? (
               <Check className="text-success size-3.5" />

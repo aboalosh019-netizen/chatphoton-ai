@@ -191,8 +191,9 @@ export function ChatComposer({ layoutMode = "docked" }: ChatComposerProps) {
           onDragOver={handleDragOver}
           onDragLeave={handleDragLeave}
           onDrop={handleDrop}
+          data-drag-over={isDragOver ? "true" : undefined}
           className={cn(
-            "bg-card border-border focus-within:border-ring/70 shadow-raised flex flex-col rounded-2xl border p-2.5 transition-colors",
+            "cp-composer-shell bg-card border-border shadow-raised flex flex-col rounded-2xl border p-2.5",
             isDragOver && "border-accent-blue ring-accent-blue/30 ring-2",
           )}
         >
@@ -230,7 +231,7 @@ export function ChatComposer({ layoutMode = "docked" }: ChatComposerProps) {
                 type="button"
                 aria-label={t.contextMeter.label}
                 className={cn(
-                  "flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium transition-colors hover:bg-muted",
+                  "flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium transition-[color,background-color,transform] duration-150 hover:bg-muted/80 active:scale-[0.98]",
                   contextColorClass,
                 )}
                 dir="ltr"
@@ -343,7 +344,7 @@ export function ChatComposer({ layoutMode = "docked" }: ChatComposerProps) {
                 onClick={() => fileInputRef.current?.click()}
                 aria-label={t.composer.attachFile}
                 title={t.composer.attachFile}
-                className="text-muted-foreground hover:text-foreground size-8 shrink-0 rounded-full"
+                className="text-muted-foreground hover:bg-muted/80 hover:text-foreground size-8 shrink-0 rounded-full transition-[color,background-color,transform] duration-150 active:scale-[0.95]"
               >
                 <Paperclip className="size-4" />
               </Button>
@@ -370,7 +371,7 @@ export function ChatComposer({ layoutMode = "docked" }: ChatComposerProps) {
                     type="button"
                     variant="ghost"
                     size="icon"
-                    className="sm:hidden text-muted-foreground hover:text-foreground size-8 shrink-0 rounded-full"
+                    className="sm:hidden text-muted-foreground hover:bg-muted/80 hover:text-foreground size-8 shrink-0 rounded-full transition-[color,background-color,transform] duration-150 active:scale-[0.95]"
                     aria-label={`${t.tools.toolsMenuLabel} / ${t.header.selectModel}`}
                   >
                     <Paperclip className="size-4" />
@@ -413,7 +414,7 @@ export function ChatComposer({ layoutMode = "docked" }: ChatComposerProps) {
                 onClick={stopGeneration}
                 aria-label={t.composer.stop}
                 title={t.composer.stop}
-                className="border-border size-8 shrink-0 rounded-full border"
+                className="border-border hover:bg-secondary/80 hover:border-foreground/20 size-8 shrink-0 rounded-full border transition-[color,background-color,border-color,transform] duration-150 active:scale-[0.94]"
               >
                 <Square className="size-3.5 fill-current" />
               </Button>
@@ -424,7 +425,7 @@ export function ChatComposer({ layoutMode = "docked" }: ChatComposerProps) {
                 disabled={!canSend}
                 aria-label={t.composer.send}
                 title={t.composer.send}
-                className="size-8 shrink-0 rounded-full shadow-subtle"
+                className="size-8 shrink-0 rounded-full shadow-subtle transition-[color,background-color,box-shadow,transform,opacity] duration-150 hover:brightness-110 active:scale-[0.94] disabled:hover:brightness-100 disabled:active:scale-100"
               >
                 <ArrowUp className="size-4" />
               </Button>

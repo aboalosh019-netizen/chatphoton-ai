@@ -15,17 +15,31 @@ import {
 } from "@/lib/validation/conversations";
 
 describe("auth validation & redirect sanitization", () => {
-  it("normalizes email and validates sign-up payloads", () => {
-    const res = signUpSchema.safeParse({
+  it("normalizes Gmail addresses and restricts sign-up to @gmail.com without plus aliases", () => {
+    const validGmail = signUpSchema.safeParse({
       displayName: "  Ada Lovelace  ",
+      email: "  ADA.Lovelace@Gmail.com  ",
+      password: "strong-password-123",
+    });
+    expect(validGmail.success).toBe(true);
+    if (validGmail.success) {
+      expect(validGmail.data.displayName).toBe("Ada Lovelace");
+      expect(validGmail.data.email).toBe("adalovelace@gmail.com");
+    }
+
+    const nonGmail = signUpSchema.safeParse({
+      displayName: "Ada Lovelace",
       email: "ADA@Example.com",
       password: "strong-password-123",
     });
-    expect(res.success).toBe(true);
-    if (res.success) {
-      expect(res.data.displayName).toBe("Ada Lovelace");
-      expect(res.data.email).toBe("ada@example.com");
-    }
+    expect(nonGmail.success).toBe(false);
+
+    const plusAliasGmail = signUpSchema.safeParse({
+      displayName: "Ada Lovelace",
+      email: "ada+alias@gmail.com",
+      password: "strong-password-123",
+    });
+    expect(plusAliasGmail.success).toBe(false);
   });
 
   it("enforces password length and confirmation match", () => {
