@@ -41,7 +41,11 @@ import {
 import { NexaLogo } from "@/components/sidebar/nexa-logo";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { getModelById, DEFAULT_MODEL_ID, type VerifiedModelId } from "@/config/models";
+import {
+  getModelById,
+  DEFAULT_MODEL_ID,
+  type VerifiedModelId,
+} from "@/config/models";
 import { useNexaWorkspace } from "@/hooks/use-nexa-workspace";
 import { cn, formatDistanceToNow } from "@/lib/utils";
 import type { ChatMessage, WorkspaceBanner } from "@/types/chat";
@@ -155,22 +159,22 @@ export function WorkspaceNoticeBanner({
     banner.tone === "error"
       ? "border-destructive/40 bg-destructive/10 text-foreground"
       : banner.tone === "warning"
-      ? "border-warning/40 bg-warning/10 text-foreground"
-      : "border-accent-blue/35 bg-card text-foreground";
+        ? "border-warning/40 bg-warning/10 text-foreground"
+        : "border-accent-blue/35 bg-card text-foreground";
 
   const Icon =
     banner.tone === "error"
       ? OctagonAlert
       : banner.tone === "warning"
-      ? AlertTriangle
-      : Info;
+        ? AlertTriangle
+        : Info;
 
   const iconColor =
     banner.tone === "error"
       ? "text-destructive"
       : banner.tone === "warning"
-      ? "text-warning"
-      : "text-accent-blue";
+        ? "text-warning"
+        : "text-accent-blue";
 
   return (
     <div
@@ -318,6 +322,8 @@ export function MessageBubble({
   const [previewAttachment, setPreviewAttachment] =
     useState<PreviewableAttachment | null>(null);
   const [retryDropdownOpen, setRetryDropdownOpen] = useState(false);
+  // Decided once at mount so a later transition to streaming never re-runs the entrance animation.
+  const [animateOnMount] = useState(() => message.status === "streaming");
 
   const activeVersion = getActiveVersion(message);
   const hasVersions = message.versions && message.versions.length > 1;
@@ -346,7 +352,10 @@ export function MessageBubble({
 
   function handleVersionChange(delta: number) {
     if (!onSelectVersion || !hasVersions) return;
-    const nextIndex = Math.max(0, Math.min(versionCount - 1, activeIndex + delta));
+    const nextIndex = Math.max(
+      0,
+      Math.min(versionCount - 1, activeIndex + delta),
+    );
     if (nextIndex !== activeIndex) {
       onSelectVersion(nextIndex);
     }
@@ -414,7 +423,7 @@ export function MessageBubble({
                 type="button"
                 onClick={handleCopy}
                 aria-label={t.chat.copyMessage}
-                className="hover:text-foreground inline-flex items-center gap-1 opacity-100 transition-opacity md:opacity-0 md:group-hover:opacity-100"
+                className="hover:text-foreground focus-visible:ring-ring/60 -m-1 inline-flex size-9 items-center justify-center gap-1 rounded-md p-2 opacity-100 transition-opacity focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 group-focus-within:opacity-100 sm:size-7 sm:p-1.5 md:opacity-0 md:group-hover:opacity-100"
               >
                 {copied ? (
                   <Check className="text-success size-3" />
@@ -442,7 +451,7 @@ export function MessageBubble({
     <article
       className={cn(
         "group flex items-start gap-3",
-        status === "streaming" && "cp-message-enter",
+        animateOnMount && "cp-message-enter",
       )}
     >
       <NexaLogo showWordmark={false} size="sm" className="mt-0.5 shrink-0" />
@@ -471,7 +480,7 @@ export function MessageBubble({
               onClick={() => handleVersionChange(-1)}
               disabled={activeIndex === 0}
               aria-label={t.chat.versionSwitcher}
-              className="text-muted-foreground hover:text-foreground disabled:opacity-30 disabled:cursor-not-allowed inline-flex items-center justify-center size-6 rounded transition-colors shrink-0"
+              className="text-muted-foreground hover:text-foreground disabled:opacity-30 disabled:cursor-not-allowed inline-flex items-center justify-center size-9 sm:size-7 rounded transition-colors shrink-0"
             >
               <ChevronLeft className="size-3.5 rtl:rotate-180" />
             </button>
@@ -480,7 +489,7 @@ export function MessageBubble({
               onClick={() => handleVersionChange(1)}
               disabled={activeIndex >= versionCount - 1}
               aria-label={t.chat.versionSwitcher}
-              className="text-muted-foreground hover:text-foreground disabled:opacity-30 disabled:cursor-not-allowed inline-flex items-center justify-center size-6 rounded transition-colors shrink-0"
+              className="text-muted-foreground hover:text-foreground disabled:opacity-30 disabled:cursor-not-allowed inline-flex items-center justify-center size-9 sm:size-7 rounded transition-colors shrink-0"
             >
               <ChevronRight className="size-3.5 rtl:rotate-180" />
             </button>
@@ -488,7 +497,10 @@ export function MessageBubble({
               <span className="hidden sm:inline-flex bg-muted/50 rounded px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground whitespace-nowrap shrink-0 truncate max-w-[120px]">
                 {t.chat.versionModelBadge
                   .replace("{model}", activeVersion.modelId)
-                  .replace("{time}", formatVersionTime(activeVersion.createdAt, locale))}
+                  .replace(
+                    "{time}",
+                    formatVersionTime(activeVersion.createdAt, locale),
+                  )}
               </span>
             )}
           </div>
@@ -499,7 +511,10 @@ export function MessageBubble({
         )}
 
         {content ? (
-          <MarkdownRenderer content={content} onPreviewCodeBlock={onPreviewCodeBlock} />
+          <MarkdownRenderer
+            content={content}
+            onPreviewCodeBlock={onPreviewCodeBlock}
+          />
         ) : null}
 
         {citations && citations.length > 0 && (
@@ -521,7 +536,7 @@ export function MessageBubble({
                 type="button"
                 onClick={handleCopy}
                 aria-label={t.chat.copyMessage}
-                className="text-muted-foreground hover:bg-muted/70 hover:text-foreground inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs transition-colors"
+                className="text-muted-foreground hover:bg-muted/70 hover:text-foreground inline-flex min-h-9 items-center gap-1 rounded-md px-2 py-0.5 text-xs transition-colors sm:min-h-7"
               >
                 {copied ? (
                   <Check className="text-success size-3.5" />
@@ -533,14 +548,16 @@ export function MessageBubble({
             )}
 
             {canRegenerate && canRetry && onRetryWithModel && (
-              <DropdownMenu>
+              <DropdownMenu
+                open={retryDropdownOpen}
+                onOpenChange={setRetryDropdownOpen}
+              >
                 <DropdownMenuTrigger asChild>
                   <button
                     type="button"
-                    onClick={() => setRetryDropdownOpen((prev) => !prev)}
                     aria-label={t.chat.retryWithModel}
                     aria-expanded={retryDropdownOpen}
-                    className="text-muted-foreground hover:bg-muted/70 hover:text-foreground inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs transition-colors"
+                    className="text-muted-foreground hover:bg-muted/70 hover:text-foreground inline-flex min-h-9 items-center gap-1 rounded-md px-2 py-0.5 text-xs transition-colors sm:min-h-7"
                   >
                     <RotateCcw className="size-3.5" />
                     <span>{t.chat.retryWithModel}</span>
@@ -554,7 +571,10 @@ export function MessageBubble({
                     <span className="text-xs font-medium text-foreground">
                       {t.chat.sameModel.replace("{model}", model.shortLabel)}
                     </span>
-                    <Check className="text-primary size-3.5 shrink-0" aria-hidden="true" />
+                    <Check
+                      className="text-primary size-3.5 shrink-0"
+                      aria-hidden="true"
+                    />
                   </DropdownMenuItem>
                   <ModelSelector
                     value={currentModelId as VerifiedModelId}

@@ -6,6 +6,7 @@ import { useSyncExternalStore } from "react";
 import { ChatComposer } from "@/components/chat/chat-composer";
 import { useLocale } from "@/components/providers/locale-provider";
 import { NexaLogo } from "@/components/sidebar/nexa-logo";
+import { siteConfig } from "@/config/site";
 import { useNexaWorkspace } from "@/hooks/use-nexa-workspace";
 
 function subscribeNoop(): () => void {
@@ -43,17 +44,30 @@ export function WelcomeScreen() {
         : t.welcome.greetingEvening;
 
   return (
-    <div className="flex flex-1 flex-col items-center justify-center px-4 py-8 sm:px-6">
-      <div className="flex w-full max-w-3xl flex-col items-center gap-7">
+    <div className="flex flex-1 flex-col items-center px-4 py-8 sm:px-6">
+      <div className="m-auto flex w-full max-w-3xl flex-col items-center gap-7">
         {/* Brand + Personalized Greeting + Tagline */}
         <div className="flex flex-col items-center gap-3 text-center">
-          <NexaLogo showWordmark={false} size="lg" />
+          <div className="relative flex flex-col items-center gap-2">
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute left-1/2 top-1/2 -z-10 size-40 -translate-x-1/2 -translate-y-1/2 rounded-full opacity-70 blur-2xl"
+              style={{
+                background:
+                  "radial-gradient(circle, var(--photon-halo) 0%, transparent 70%)",
+              }}
+            />
+            <NexaLogo showWordmark={false} size="lg" />
+            <span className="text-foreground text-sm font-semibold tracking-tight">
+              {siteConfig.name}
+            </span>
+          </div>
 
           <div className="space-y-1.5">
-            <p className="text-accent-blue text-xs font-medium tracking-wide uppercase">
+            <p className="text-accent-blue text-xs font-medium tracking-wide uppercase rtl:tracking-normal">
               {greeting}
             </p>
-            <h1 className="text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
+            <h1 className="text-2xl font-semibold tracking-tight text-foreground sm:text-3xl ltr:from-foreground ltr:to-accent-blue ltr:bg-gradient-to-r ltr:bg-clip-text ltr:text-transparent">
               {t.welcome.tagline}
             </h1>
             <p className="text-muted-foreground max-w-lg text-sm leading-relaxed">
@@ -98,13 +112,13 @@ export function WelcomeScreen() {
           <h2 className="text-muted-foreground px-1 text-xs font-medium">
             {t.welcome.promptsHeading}
           </h2>
-          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+          <div className="flex snap-x snap-mandatory gap-2.5 overflow-x-auto sm:grid sm:grid-cols-2 sm:overflow-visible">
             {t.welcome.suggestedPrompts.map((item) => (
               <button
                 key={item.id}
                 type="button"
                 onClick={() => applySuggestedPrompt(item.prompt)}
-                className="bg-card/90 hover:bg-accent/45 border-border/90 hover:border-primary/30 shadow-subtle group flex flex-col justify-between gap-2 rounded-xl border p-3.5 text-start transition-[color,background-color,border-color,box-shadow,transform] duration-200 active:scale-[0.99]"
+                className="bg-card/90 w-[78%] shrink-0 snap-start sm:w-auto hover:bg-accent/45 border-border/90 hover:border-primary/30 shadow-subtle group flex flex-col justify-between gap-2 rounded-xl border p-3.5 text-start transition-[color,background-color,border-color,box-shadow,transform] duration-200 active:scale-[0.99]"
               >
                 <div className="flex w-full items-center justify-between gap-2">
                   <span className="text-primary text-[11px] font-medium">
@@ -112,7 +126,7 @@ export function WelcomeScreen() {
                   </span>
                   <ArrowUpRight className="text-muted-foreground group-hover:text-foreground size-3.5 shrink-0 transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5 rtl:-scale-x-100 rtl:group-hover:-translate-x-0.5" />
                 </div>
-                <p className="text-xs font-medium text-foreground">
+                <p className="text-sm font-medium text-foreground">
                   {item.title}
                 </p>
                 <p className="text-muted-foreground line-clamp-2 text-xs leading-relaxed">

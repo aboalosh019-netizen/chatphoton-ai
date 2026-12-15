@@ -77,7 +77,7 @@ export function ToolActivityTrace({
         type="button"
         onClick={() => setExpanded((prev) => !prev)}
         aria-expanded={expanded}
-        className="hover:bg-muted/50 flex w-full items-center justify-between gap-2 px-3 py-1.5 text-start transition-colors"
+        className="hover:bg-muted/50 flex w-full items-center justify-between gap-2 px-3 py-2 text-start transition-colors sm:py-1.5"
       >
         <span className="flex min-w-0 items-center gap-2">
           {hasRunning ? (
@@ -87,7 +87,7 @@ export function ToolActivityTrace({
           )}
           <span className="truncate font-medium text-foreground">
             {hasRunning && latestRunning
-              ? resolveToolLabel(latestRunning.toolName)
+              ? `${resolveToolLabel(latestRunning.toolName)}…`
               : `${t.tools.usedToolsCount} (${invocations.length})`}
           </span>
         </span>
@@ -133,11 +133,11 @@ export function ToolActivityTrace({
                   </span>
                 )}
                 {inv.status === "running" ? (
-                  <Loader2 className="text-accent-blue size-3 animate-spin" />
+                  <Loader2 className="text-accent-blue size-3.5 animate-spin" />
                 ) : inv.status === "error" ? (
-                  <AlertCircle className="text-destructive size-3" />
+                  <AlertCircle className="text-destructive size-3.5" />
                 ) : (
-                  <CheckCircle2 className="text-success size-3" />
+                  <CheckCircle2 className="text-success size-3.5" />
                 )}
               </div>
             </div>

@@ -506,32 +506,32 @@ export const dictionaries: Record<Locale, Dictionary> = {
       promptsHeading: "Suggested starting points",
       suggestedPrompts: [
         {
-          id: "arch",
-          category: "Architecture",
-          title: "Design a secure multi-tenant schema",
+          id: "artifacts",
+          category: "Live Artifacts",
+          title: "Build an interactive dashboard",
           prompt:
-            "Design a PostgreSQL schema with strict Row Level Security policies for a multi-workspace SaaS app, including indexes for cursor pagination.",
+            "Build a live artifact: an interactive sales dashboard with filters and a chart that I can preview and iterate on.",
         },
         {
-          id: "code",
-          category: "Engineering",
-          title: "Review TypeScript streaming handler",
+          id: "url",
+          category: "URL Reader",
+          title: "Summarize any web page",
           prompt:
-            "Show me a clean, cancellation-safe TypeScript pattern for streaming Server-Sent Events from a Next.js Route Handler with AbortController.",
+            "Read this URL and give me a concise summary with key takeaways and action items: https://",
         },
         {
-          id: "analysis",
-          category: "Analysis",
-          title: "Compare tradeoffs clearly",
+          id: "personas",
+          category: "Personas",
+          title: "Explain it with a persona",
           prompt:
-            "Compare server-side session cookies vs. short-lived JWTs with refresh rotation across mobile browsers, latency, and revocation.",
+            "Act as a senior security reviewer and critique a Next.js API route that handles file uploads, listing risks and fixes.",
         },
         {
-          id: "bilingual",
-          category: "Writing",
-          title: "Executive product brief",
+          id: "compare",
+          category: "Model comparison",
+          title: "Compare models on one task",
           prompt:
-            "Write a concise one-page product launch brief with clear problem statement, target audience, measurable milestones, and risk mitigations.",
+            "Compare how different AI models would approach designing a rate limiter for an API, then recommend the best approach.",
         },
       ],
     },
@@ -1012,32 +1012,32 @@ export const dictionaries: Record<Locale, Dictionary> = {
       promptsHeading: "نقاط بداية مقترحة",
       suggestedPrompts: [
         {
-          id: "arch",
-          category: "هندسة البيانات",
-          title: "تصميم قاعدة بيانات آمنة متعددة المستأجرين",
+          id: "artifacts",
+          category: "العناصر التفاعلية",
+          title: "ابنِ لوحة بيانات تفاعلية",
           prompt:
-            "صمّم مخطط PostgreSQL مع سياسات Row Level Security صارمة لتطبيق SaaS متعدد المساحات مع فهارس التصفح السريع.",
+            "أنشئ عنصراً تفاعلياً حياً: لوحة مبيعات تفاعلية مع مرشحات ورسم بياني يمكنني معاينته وتطويره.",
         },
         {
-          id: "code",
-          category: "برمجة",
-          title: "بثّ الاستجابات بأمان في TypeScript",
+          id: "url",
+          category: "قارئ الروابط",
+          title: "لخّص أي صفحة ويب",
           prompt:
-            "اشرح نمطاً برمجياً نظيفاً في TypeScript لبثّ Server-Sent Events من Next.js Route Handler مع دعم الإيقاف عبر AbortController.",
+            "اقرأ هذا الرابط وقدّم لي ملخصاً موجزاً بأهم النقاط والإجراءات المطلوبة: https://",
         },
         {
-          id: "analysis",
-          category: "تحليل تقني",
-          title: "مقارنة معمارية واضحة",
+          id: "personas",
+          category: "الشخصيات",
+          title: "اشرح بأسلوب شخصية محددة",
           prompt:
-            "قارن بين جلسات الكوكيز على الخادم ورموز JWT قصيرة العمر مع تدوير التحديث من حيث الأمان والأداء على متصفحات الهواتف.",
+            "تصرّف كمراجع أمني خبير وانتقد مسار API في Next.js يتعامل مع رفع الملفات، مع ذكر المخاطر والحلول.",
         },
         {
-          id: "bilingual",
-          category: "كتابة احترافية",
-          title: "ملخص تنفيذي لإطلاق منتج",
+          id: "compare",
+          category: "مقارنة النماذج",
+          title: "قارن النماذج في مهمة واحدة",
           prompt:
-            "اكتب ملخصاً تنفيذياً موجزاً من صفحة واحدة لإطلاق منتج تقني يتضمن المشكلة والجمهور المستهدف ومؤشرات النجاح.",
+            "قارن كيف تتعامل نماذج ذكاء اصطناعي مختلفة مع تصميم محدِّد معدل الطلبات لواجهة API، ثم اقترح أفضل نهج.",
         },
       ],
     },
@@ -1053,8 +1053,8 @@ export const dictionaries: Record<Locale, Dictionary> = {
       queuedLocalBadge: "محفوظ في حالة الواجهة",
       scrollToBottom: "الانتقال إلى الأسفل",
       emptyThread: "أرسل رسالة بالأسفل لبدء هذه المحادثة.",
-      wrapLines: "إفطار الأسطر",
-      unwrapLines: "إلغاء إفطار الأسطر",
+      wrapLines: "التفاف الأسطر",
+      unwrapLines: "إلغاء التفاف الأسطر",
       showLineNumbers: "إظهار أرقام الأسطر",
       hideLineNumbers: "إخفاء أرقام الأسطر",
       dismissBanner: "إغلاق التنبيه",
