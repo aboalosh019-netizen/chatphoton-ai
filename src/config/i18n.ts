@@ -154,6 +154,9 @@ export interface Dictionary {
     readonly quotaExceededTitle: string;
     readonly streamErrorTitle: string;
     readonly streamErrorDefault: string;
+    readonly incompleteReplyTitle: string;
+    readonly incompleteReplyDesc: string;
+    readonly truncatedReplyDesc: string;
     readonly loadConversationErrorTitle: string;
     readonly loadConversationErrorDesc: string;
     readonly retryWithModel: string;
@@ -615,6 +618,11 @@ export const dictionaries: Record<Locale, Dictionary> = {
       streamErrorTitle: "Unable to complete response",
       streamErrorDefault:
         "The response could not be completed right now. Click Regenerate to try again.",
+      incompleteReplyTitle: "Response may be incomplete",
+      incompleteReplyDesc:
+        "The connection ended before the reply finished. The partial reply was kept; click Regenerate to try again.",
+      truncatedReplyDesc:
+        "The reply reached its maximum length and was cut off. Click Regenerate or ask it to continue.",
       loadConversationErrorTitle: "Could not load conversation messages",
       loadConversationErrorDesc:
         "Failed to fetch persisted history for this conversation. Check your connection and retry.",
@@ -1125,6 +1133,11 @@ export const dictionaries: Record<Locale, Dictionary> = {
       streamErrorTitle: "تعذّر إكمال الإجابة",
       streamErrorDefault:
         "لم نتمكن من إكمال توليد هذه الإجابة الآن. اضغط على إعادة التوليد للمحاولة مرة أخرى.",
+      incompleteReplyTitle: "قد تكون الإجابة غير مكتملة",
+      incompleteReplyDesc:
+        "انقطع الاتصال قبل اكتمال الإجابة. تم الاحتفاظ بالجزء المُستلم؛ اضغط على إعادة التوليد للمحاولة مرة أخرى.",
+      truncatedReplyDesc:
+        "بلغت الإجابة الحد الأقصى للطول وتم اقتطاعها. اضغط على إعادة التوليد أو اطلب المتابعة.",
       loadConversationErrorTitle: "تعذّر تحميل رسائل المحادثة",
       loadConversationErrorDesc:
         "حدث خطأ أثناء جلب سجل المحادثة من الخادم. تحقّق من اتصالك ثم أعد المحاولة.",

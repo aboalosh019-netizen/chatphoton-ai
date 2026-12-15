@@ -285,6 +285,14 @@ async function loadActiveReservationCounts(
   }
 }
 
+const QUOTA_RPC_RETRY_DELAYS_MS: readonly number[] = [250, 600];
+
+function sleep(ms: number): Promise<void> {
+  return ms > 0
+    ? new Promise((resolve) => setTimeout(resolve, ms))
+    : Promise.resolve();
+}
+
 /**
  * Atomically consumes 1 message from the user's strictly separated bucket (`fast` or `pro`),
  * enforcing both the daily Fair-Use cap and the rolling 30-day cycle cap.
@@ -300,6 +308,8 @@ export async function consumeUserDailyQuota(params: {
   readonly isProModel: boolean;
   readonly now?: Date;
   readonly failClosed?: boolean;
+  /** Backoff delays (ms) between transient RPC retries; defaults to 250ms, 600ms. */
+  readonly retryDelaysMs?: readonly number[];
 }): Promise<ConsumeDailyQuotaRpcResult> {
   const now = params.now ?? new Date();
   const limit = getDailyQuotaLimit(params.plan, params.isProModel);
@@ -321,7 +331,9 @@ export async function consumeUserDailyQuota(params: {
     rpc_failed: true,
   });
 
-  // Pre-verify rolling 30-day cycle cap against `daily_usage` so even DBs awaiting SQL re-sync enforce it.
+  // Best-effort pre-check of the rolling 30-day cycle cap against `daily_usage`.
+  // A failed/throwing read is NOT fatal: the atomic `consume_daily_quota` RPC
+  // (Migration 006) authoritatively enforces both the daily and 30-day caps.
   try {
     const { data: cycleRows, error: cycleErr } = await params.supabase
       .from("daily_usage")
@@ -329,10 +341,6 @@ export async function consumeUserDailyQuota(params: {
       .eq("user_id", params.userId)
       .gte("usage_date", cycleStartDate)
       .lte("usage_date", usageDate);
-
-    if (cycleErr && failClosed) {
-      return buildFailClosedResult();
-    }
 
     if (!cycleErr && Array.isArray(cycleRows)) {
       let rollingUsed = 0;
@@ -362,22 +370,39 @@ export async function consumeUserDailyQuota(params: {
       }
     }
   } catch {
-    if (failClosed) {
-      return buildFailClosedResult();
-    }
+    // Skip the pre-check; the RPC below remains authoritative.
   }
 
+  // Transient network/RPC errors are retried briefly before failing. Only errors
+  // (thrown or returned by PostgREST) are retried, never a well-formed decision.
+  const retryDelays = failClosed
+    ? (params.retryDelaysMs ?? QUOTA_RPC_RETRY_DELAYS_MS)
+    : [];
   let data: unknown;
   let error: unknown;
-  try {
-    const rpcRes = await params.supabase.rpc("consume_daily_quota", {
-      p_user_id: params.userId,
-      p_is_pro_model: params.isProModel,
-      p_limit: limit,
-    });
-    data = rpcRes.data;
-    error = rpcRes.error;
-  } catch {
+  let threw = false;
+  for (let attempt = 0; attempt <= retryDelays.length; attempt += 1) {
+    if (attempt > 0) {
+      await sleep(retryDelays[attempt - 1] ?? 0);
+    }
+    threw = false;
+    try {
+      const rpcRes = await params.supabase.rpc("consume_daily_quota", {
+        p_user_id: params.userId,
+        p_is_pro_model: params.isProModel,
+        p_limit: limit,
+      });
+      data = rpcRes.data;
+      error = rpcRes.error;
+    } catch {
+      threw = true;
+      data = undefined;
+      error = undefined;
+    }
+    if (!threw && !error) break;
+  }
+
+  if (threw) {
     if (failClosed) {
       return buildFailClosedResult();
     }

@@ -52,6 +52,53 @@ const SSE_RESPONSE_HEADERS: Record<string, string> = {
   "X-Accel-Buffering": "no",
 };
 
+/** Abort the upstream provider if no event arrives within this window. */
+const UPSTREAM_IDLE_TIMEOUT_MS = 40_000;
+/** SSE comment keepalive cadence so proxies/clients don't drop idle connections. */
+const SSE_KEEPALIVE_INTERVAL_MS = 15_000;
+const SSE_KEEPALIVE_FRAME = ": ping\n\n";
+
+class UpstreamIdleTimeoutError extends Error {
+  constructor() {
+    super("Upstream provider stalled.");
+    this.name = "UpstreamIdleTimeoutError";
+  }
+}
+
+/**
+ * Iterates `source`, throwing `UpstreamIdleTimeoutError` (and invoking `onTimeout`)
+ * if the gap between consecutive events exceeds `idleMs`.
+ */
+async function* iterateWithIdleTimeout<T>(
+  source: AsyncIterable<T>,
+  idleMs: number,
+  onTimeout: () => void,
+): AsyncGenerator<T, void, unknown> {
+  const iterator = source[Symbol.asyncIterator]();
+  try {
+    while (true) {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const timeout = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          onTimeout();
+          reject(new UpstreamIdleTimeoutError());
+        }, idleMs);
+      });
+      let step: IteratorResult<T>;
+      try {
+        step = await Promise.race([iterator.next(), timeout]);
+      } finally {
+        clearTimeout(timer);
+      }
+      if (step.done) return;
+      yield step.value;
+    }
+  } finally {
+    // Don't await: a stalled generator may never settle its pending `next()`.
+    void Promise.resolve(iterator.return?.()).catch(() => {});
+  }
+}
+
 export async function POST(request: NextRequest) {
   // 1. Authoritative server-side session verification (never trust client user_id).
   const auth = await requireApiAuth();
@@ -278,7 +325,7 @@ export async function POST(request: NextRequest) {
               ? "تعذّر التحقق من الحصة حاليًا. يرجى المحاولة بعد قليل."
               : "Unable to verify your usage quota right now. Please try again shortly.",
         },
-        { status: 503, headers: { ...rateHeaders, "Retry-After": "5" } },
+        { status: 503, headers: { ...rateHeaders, "Retry-After": "2" } },
       );
     }
 
@@ -695,6 +742,14 @@ export async function POST(request: NextRequest) {
 
     // 9. Stream live tokens & tool events via SSE with AbortSignal cancellation & PostgreSQL persistence.
     const streamAbortController = new AbortController();
+    // Separate controller for the provider so an idle timeout can stop upstream
+    // generation without being mistaken for a client disconnect.
+    const upstreamAbortController = new AbortController();
+    streamAbortController.signal.addEventListener(
+      "abort",
+      () => upstreamAbortController.abort(),
+      { once: true },
+    );
     let abortReleaseSafetyTimer: ReturnType<typeof setTimeout> | null = null;
 
     const clearAbortSafetyTimer = () => {
@@ -754,6 +809,11 @@ export async function POST(request: NextRequest) {
           }),
         );
 
+        const keepaliveTimer = setInterval(() => {
+          safeEnqueue(SSE_KEEPALIVE_FRAME);
+        }, SSE_KEEPALIVE_INTERVAL_MS);
+        keepaliveTimer.unref?.();
+
         try {
           const providerStream = provider.generateStream({
             model: verifiedModel.id,
@@ -761,11 +821,15 @@ export async function POST(request: NextRequest) {
             systemInstruction: effectiveSystemInstruction,
             enabledTools,
             locale,
-            signal: streamAbortController.signal,
+            signal: upstreamAbortController.signal,
             maxOutputTokens: guardResult.maxTokens,
           });
 
-          for await (const event of providerStream) {
+          for await (const event of iterateWithIdleTimeout(
+            providerStream,
+            UPSTREAM_IDLE_TIMEOUT_MS,
+            () => upstreamAbortController.abort(),
+          )) {
             if (isAborted()) {
               finishReason = "ABORTED";
               break;
@@ -840,50 +904,70 @@ export async function POST(request: NextRequest) {
               break;
             }
           }
-        } catch {
+        } catch (err) {
           if (!isAborted()) {
             emittedError = true;
+            const timedOut = err instanceof UpstreamIdleTimeoutError;
             safeEnqueue(
               encodeChatSseEvent({
                 type: "error",
-                code: "UPSTREAM_ERROR",
-                message:
-                  "An unexpected error occurred while generating the response.",
+                code: timedOut ? "UPSTREAM_TIMEOUT" : "UPSTREAM_ERROR",
+                message: timedOut
+                  ? "The AI provider stopped responding. Please try again."
+                  : "An unexpected error occurred while generating the response.",
               }),
             );
           }
         } finally {
+          clearInterval(keepaliveTimer);
           request.signal.removeEventListener("abort", onRequestAbort);
           clearAbortSafetyTimer();
 
+          // Upstream generation is over: release the stream lock now, in parallel
+          // with persistence, so an immediate follow-up send doesn't hit 429.
+          const lockReleasePromise = streamLock.release().catch(() => {});
+
           let persistedAssistantId: string | null = null;
 
-          // Persist completed or partially stopped assistant response + tool/citation metadata to PostgreSQL.
-          if (assistantText.trim().length > 0) {
-            try {
-              const metadataJson: StoredMessageMetadataJson = {
-                ...(toolTraceMap.size > 0
-                  ? { toolInvocations: Array.from(toolTraceMap.values()) }
-                  : {}),
-                ...(finalCitations.length > 0
-                  ? {
-                      citations: finalCitations.map((c) => ({
-                        title: c.title,
-                        url: c.url,
-                        ...(c.domain ? { domain: c.domain } : {}),
-                      })),
-                    }
-                  : {}),
-                ...(finalSearchQueries.length > 0
-                  ? { searchQueries: [...finalSearchQueries] }
-                  : {}),
-              };
+          const insertAssistantMessage = async (): Promise<string | null> => {
+            const metadataJson: StoredMessageMetadataJson = {
+              ...(toolTraceMap.size > 0
+                ? { toolInvocations: Array.from(toolTraceMap.values()) }
+                : {}),
+              ...(finalCitations.length > 0
+                ? {
+                    citations: finalCitations.map((c) => ({
+                      title: c.title,
+                      url: c.url,
+                      ...(c.domain ? { domain: c.domain } : {}),
+                    })),
+                  }
+                : {}),
+              ...(finalSearchQueries.length > 0
+                ? { searchQueries: [...finalSearchQueries] }
+                : {}),
+            };
 
-              const hasMetadata = Object.keys(metadataJson).length > 0;
+            const hasMetadata = Object.keys(metadataJson).length > 0;
 
-              let savedId: string | null = null;
-              if (hasMetadata) {
-                const withMetaInsert = await supabase
+            let savedId: string | null = null;
+            if (hasMetadata) {
+              const withMetaInsert = await supabase
+                .from("messages")
+                .insert({
+                  conversation_id: conversationId,
+                  user_id: user.id,
+                  role: "assistant",
+                  content: assistantText,
+                  attachments: [],
+                  metadata: metadataJson as unknown as Json,
+                })
+                .select("id")
+                .single();
+
+              if (withMetaInsert.error) {
+                // Fallback if Migration 002 (`metadata` column) has not been applied yet.
+                const legacyInsert = await supabase
                   .from("messages")
                   .insert({
                     conversation_id: conversationId,
@@ -891,69 +975,60 @@ export async function POST(request: NextRequest) {
                     role: "assistant",
                     content: assistantText,
                     attachments: [],
-                    metadata: metadataJson as unknown as Json,
                   })
                   .select("id")
                   .single();
-
-                if (withMetaInsert.error) {
-                  // Fallback if Migration 002 (`metadata` column) has not been applied yet.
-                  const legacyInsert = await supabase
-                    .from("messages")
-                    .insert({
-                      conversation_id: conversationId,
-                      user_id: user.id,
-                      role: "assistant",
-                      content: assistantText,
-                      attachments: [],
-                    })
-                    .select("id")
-                    .single();
-                  savedId = legacyInsert.data?.id ?? null;
-                } else {
-                  savedId = withMetaInsert.data?.id ?? null;
-                }
+                savedId = legacyInsert.data?.id ?? null;
               } else {
-                const plainInsert = await supabase
-                  .from("messages")
-                  .insert({
-                    conversation_id: conversationId,
-                    user_id: user.id,
-                    role: "assistant",
-                    content: assistantText,
-                    attachments: [],
-                  })
-                  .select("id")
-                  .single();
-                savedId = plainInsert.data?.id ?? null;
+                savedId = withMetaInsert.data?.id ?? null;
               }
+            } else {
+              const plainInsert = await supabase
+                .from("messages")
+                .insert({
+                  conversation_id: conversationId,
+                  user_id: user.id,
+                  role: "assistant",
+                  content: assistantText,
+                  attachments: [],
+                })
+                .select("id")
+                .single();
+              savedId = plainInsert.data?.id ?? null;
+            }
 
-              persistedAssistantId = savedId;
+            return savedId;
+          };
 
-              await supabase
+          // Persist completed or partially stopped assistant response + tool/citation metadata to PostgreSQL.
+          // Serverless guardrail: all writes are awaited BEFORE the response stream closes.
+          if (assistantText.trim().length > 0) {
+            const [insertResult] = await Promise.allSettled([
+              insertAssistantMessage(),
+              supabase
                 .from("conversations")
                 .update({
                   model: verifiedModel.id,
                   updated_at: new Date().toISOString(),
                 })
                 .eq("id", conversationId)
-                .eq("user_id", user.id);
-            } catch {
-              // Never surface internal DB errors inside a closing stream.
-            }
+                .eq("user_id", user.id),
+            ]);
+            // Never surface internal DB errors inside a closing stream.
+            persistedAssistantId =
+              insertResult.status === "fulfilled" ? insertResult.value : null;
           }
+          await lockReleasePromise;
 
           if (!emittedError && !isAborted()) {
             safeEnqueue(
               encodeChatSseEvent({
                 type: "done",
                 assistantMessageId: persistedAssistantId,
-                finishReason: finishReason ?? "STOP",
+                finishReason: finishReason ?? "INCOMPLETE",
               }),
             );
           }
-
-          await streamLock.release();
 
           try {
             controller.close();

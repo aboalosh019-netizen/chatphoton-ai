@@ -125,6 +125,43 @@ function getActiveToolInvocations(message: ChatMessage) {
   return activeVersion?.toolInvocations ?? message.toolInvocations;
 }
 
+/** Max client wait (seconds) before auto-retrying a 503 QUOTA_UNAVAILABLE. */
+const QUOTA_UNAVAILABLE_MAX_RETRY_WAIT_S = 3;
+
+function parseRetryAfterSeconds(header: string | null): number {
+  const parsed = header ? Number(header) : NaN;
+  if (!Number.isFinite(parsed) || parsed < 0) return 1;
+  return Math.min(parsed, QUOTA_UNAVAILABLE_MAX_RETRY_WAIT_S);
+}
+
+function waitWithAbort(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    if (signal.aborted) {
+      resolve();
+      return;
+    }
+    const onAbort = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
+/** Classifies a server `done.finishReason` into a user-facing completeness state. */
+function classifyFinishReason(
+  finishReason: string | undefined,
+): "complete" | "truncated" | "incomplete" {
+  const normalized = (finishReason ?? "").trim().toLowerCase();
+  if (normalized === "length" || normalized === "max_tokens") return "truncated";
+  if (normalized === "incomplete" || normalized === "") return "incomplete";
+  return "complete";
+}
+
 function getActiveCitations(message: ChatMessage) {
   const activeVersion = getActiveVersion(message);
   return activeVersion?.citations ?? message.citations;
@@ -1070,7 +1107,7 @@ export function NexaWorkspaceProvider({
       }
 
       try {
-        const res = await fetch("/api/chat", {
+        const sendChatRequest = () => fetch("/api/chat", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           signal: controller.signal,
@@ -1086,6 +1123,26 @@ export function NexaWorkspaceProvider({
             regenerate: params.regenerate,
           }),
         });
+
+        let res = await sendChatRequest();
+
+        // Transient quota-verification failure: auto-retry once after Retry-After (<= 3s).
+        if (res.status === 503 && !controller.signal.aborted) {
+          let peek: ApiErrorPayload = {};
+          try {
+            peek = (await res.clone().json()) as ApiErrorPayload;
+          } catch {
+            // Non-JSON error body.
+          }
+          if (peek.error === "QUOTA_UNAVAILABLE") {
+            await waitWithAbort(
+              parseRetryAfterSeconds(res.headers.get("Retry-After")) * 1000,
+              controller.signal,
+            );
+            if (controller.signal.aborted) return;
+            res = await sendChatRequest();
+          }
+        }
 
         if (!res.ok || !res.body) {
           let errPayload: ApiErrorPayload = {};
@@ -1651,6 +1708,20 @@ export function NexaWorkspaceProvider({
                 };
               }),
             );
+            const completeness = classifyFinishReason(event.finishReason);
+            if (completeness !== "complete") {
+              setBanner({
+                id: createClientId(),
+                tone: "warning",
+                title: t.chat.incompleteReplyTitle,
+                description:
+                  completeness === "truncated"
+                    ? t.chat.truncatedReplyDesc
+                    : t.chat.incompleteReplyDesc,
+                actionLabel: t.chat.regenerateResponse,
+                actionKind: "regenerate",
+              });
+            }
             void refreshAccountUsage();
           } else if (event.type === "error") {
             const targetConvId = resolvedConvId;
@@ -1695,9 +1766,17 @@ export function NexaWorkspaceProvider({
           }
         }
 
-        // Ensure streaming message transitions to complete if stream closed without explicit done frame.
+        // Stream closed without an explicit done frame: keep the partial reply but flag it as incomplete.
         if (!controller.signal.aborted && activeStreamTargetRef.current) {
           finalizeAbortedStreamMessage();
+          setBanner({
+            id: createClientId(),
+            tone: "warning",
+            title: t.chat.incompleteReplyTitle,
+            description: t.chat.incompleteReplyDesc,
+            actionLabel: t.chat.regenerateResponse,
+            actionKind: "regenerate",
+          });
           void refreshAccountUsage();
         }
       } catch (err) {
@@ -1765,6 +1844,8 @@ export function NexaWorkspaceProvider({
       t.billing.viewPlansCta,
       t.chat.cloudProviderSetupDesc,
       t.chat.concurrentStreamTitle,
+      t.chat.incompleteReplyDesc,
+      t.chat.incompleteReplyTitle,
       t.chat.proRequiredTitle,
       t.chat.providerSetupDesc,
       t.chat.providerSetupTitle,
@@ -1777,6 +1858,7 @@ export function NexaWorkspaceProvider({
       t.chat.streamErrorTitle,
       t.chat.supabaseSetupDesc,
       t.chat.supabaseSetupTitle,
+      t.chat.truncatedReplyDesc,
       t.profile.signIn,
     ],
   );

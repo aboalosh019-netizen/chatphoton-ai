@@ -375,6 +375,68 @@ function buildOpenAIMessages(
   return formatted;
 }
 
+/**
+ * Finish reason reported when the upstream connection closes without a `[DONE]`
+ * sentinel or an explicit `finish_reason`, i.e. the reply may have been cut off.
+ */
+export const INCOMPLETE_FINISH_REASON = "INCOMPLETE";
+
+type SseLineResult =
+  | { readonly kind: "skip" }
+  | { readonly kind: "done" }
+  | { readonly kind: "event"; readonly event: StreamEvent; readonly terminal: boolean };
+
+function parseOpenAICompatSseLine(
+  rawLine: string,
+  state: { finishReason?: string },
+): SseLineResult {
+  const line = rawLine.trim();
+  if (!line || line.startsWith(":") || !line.startsWith("data:")) {
+    return { kind: "skip" };
+  }
+
+  const payload = line.slice(5).trim();
+  if (!payload) return { kind: "skip" };
+  if (payload === "[DONE]") return { kind: "done" };
+
+  let parsed: Record<string, unknown>;
+  try {
+    parsed = JSON.parse(payload) as Record<string, unknown>;
+  } catch {
+    return { kind: "skip" };
+  }
+
+  if (parsed.error && typeof parsed.error === "object") {
+    return {
+      kind: "event",
+      terminal: true,
+      event: {
+        type: "error",
+        code: "UPSTREAM_ERROR",
+        message: "The upstream AI provider reported an error while streaming.",
+      },
+    };
+  }
+
+  const choices = Array.isArray(parsed.choices) ? parsed.choices : [];
+  const firstChoice = choices[0] as Record<string, unknown> | undefined;
+  if (!firstChoice) return { kind: "skip" };
+
+  if (typeof firstChoice.finish_reason === "string" && firstChoice.finish_reason) {
+    state.finishReason = firstChoice.finish_reason;
+  }
+
+  const delta = firstChoice.delta as Record<string, unknown> | undefined;
+  if (delta && typeof delta.content === "string" && delta.content.length > 0) {
+    return {
+      kind: "event",
+      terminal: false,
+      event: { type: "delta", text: delta.content },
+    };
+  }
+  return { kind: "skip" };
+}
+
 export async function* parseOpenAICompatSseStream(
   body: ReadableStream<Uint8Array>,
   signal?: AbortSignal,
@@ -382,7 +444,7 @@ export async function* parseOpenAICompatSseStream(
   const reader = body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
-  let finishReason: string | undefined;
+  const state: { finishReason?: string } = {};
 
   try {
     while (true) {
@@ -391,58 +453,46 @@ export async function* parseOpenAICompatSseStream(
       }
 
       const { value, done } = await reader.read();
-      if (done) break;
+      if (done) {
+        // Flush any trailing bytes/line that arrived without a terminating newline.
+        buffer += decoder.decode();
+        break;
+      }
 
       buffer += decoder.decode(value, { stream: true });
       const lines = buffer.split(/\r?\n/);
       buffer = lines.pop() ?? "";
 
       for (const rawLine of lines) {
-        const line = rawLine.trim();
-        if (!line || line.startsWith(":")) continue;
-        if (!line.startsWith("data:")) continue;
-
-        const payload = line.slice(5).trim();
-        if (!payload) continue;
-
-        if (payload === "[DONE]") {
-          yield { type: "done", finishReason: finishReason ?? "stop" };
+        const result = parseOpenAICompatSseLine(rawLine, state);
+        if (result.kind === "done") {
+          yield { type: "done", finishReason: state.finishReason ?? "stop" };
           return;
         }
-
-        let parsed: Record<string, unknown>;
-        try {
-          parsed = JSON.parse(payload) as Record<string, unknown>;
-        } catch {
-          continue;
-        }
-
-        if (parsed.error && typeof parsed.error === "object") {
-          yield {
-            type: "error",
-            code: "UPSTREAM_ERROR",
-            message:
-              "The upstream AI provider reported an error while streaming.",
-          };
-          return;
-        }
-
-        const choices = Array.isArray(parsed.choices) ? parsed.choices : [];
-        const firstChoice = choices[0] as Record<string, unknown> | undefined;
-        if (!firstChoice) continue;
-
-        if (typeof firstChoice.finish_reason === "string") {
-          finishReason = firstChoice.finish_reason;
-        }
-
-        const delta = firstChoice.delta as Record<string, unknown> | undefined;
-        if (delta && typeof delta.content === "string" && delta.content.length > 0) {
-          yield { type: "delta", text: delta.content };
+        if (result.kind === "event") {
+          yield result.event;
+          if (result.terminal) return;
         }
       }
     }
 
-    yield { type: "done", finishReason: finishReason ?? "stop" };
+    for (const rawLine of buffer.split(/\r?\n/)) {
+      const result = parseOpenAICompatSseLine(rawLine, state);
+      if (result.kind === "done") {
+        yield { type: "done", finishReason: state.finishReason ?? "stop" };
+        return;
+      }
+      if (result.kind === "event") {
+        yield result.event;
+        if (result.terminal) return;
+      }
+    }
+
+    // Connection closed without `[DONE]`: only trust an explicit upstream finish reason.
+    yield {
+      type: "done",
+      finishReason: state.finishReason ?? INCOMPLETE_FINISH_REASON,
+    };
   } finally {
     reader.releaseLock();
   }

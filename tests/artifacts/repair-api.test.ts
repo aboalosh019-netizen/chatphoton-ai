@@ -318,6 +318,7 @@ describe("Fail-closed daily quota option in consumeUserDailyQuota", () => {
       plan: "free",
       isProModel: false,
       failClosed: true,
+      retryDelaysMs: [0, 0],
     });
 
     expect(result.allowed).toBe(false);
@@ -338,10 +339,144 @@ describe("Fail-closed daily quota option in consumeUserDailyQuota", () => {
       plan: "pro",
       isProModel: true,
       failClosed: true,
+      retryDelaysMs: [0, 0],
     });
 
     expect(thrownResult.allowed).toBe(false);
     expect(thrownResult.rpc_failed).toBe(true);
+  });
+
+  const okRpcPayload = {
+    allowed: true,
+    used: 1,
+    remaining: 9,
+    limit: 10,
+    usage_date: "2026-12-15",
+    reset_at: "2026-12-16T00:00:00.000Z",
+    cap_period: "daily",
+    cycle_used: 1,
+    cycle_limit: 300,
+  };
+
+  it("skips a failing 30-day pre-check (error or throw) and lets the atomic RPC decide", async () => {
+    const rpc = vi.fn(async () => ({ data: okRpcPayload, error: null }));
+    const errorPrecheck = {
+      from: () => ({
+        select: () => ({
+          eq: () => ({
+            gte: () => ({
+              lte: async () => ({ data: null, error: { message: "timeout" } }),
+            }),
+          }),
+        }),
+      }),
+      rpc,
+    } as unknown as SupabaseClient<Database>;
+
+    const result = await consumeUserDailyQuota({
+      supabase: errorPrecheck,
+      userId: "u-precheck-error",
+      plan: "free",
+      isProModel: false,
+      failClosed: true,
+      retryDelaysMs: [0, 0],
+    });
+    expect(result.allowed).toBe(true);
+    expect(result.rpc_failed).toBeUndefined();
+    expect(rpc).toHaveBeenCalledTimes(1);
+
+    const throwingPrecheck = {
+      from: () => {
+        throw new Error("socket hang up");
+      },
+      rpc,
+    } as unknown as SupabaseClient<Database>;
+
+    const thrown = await consumeUserDailyQuota({
+      supabase: throwingPrecheck,
+      userId: "u-precheck-throw",
+      plan: "free",
+      isProModel: false,
+      failClosed: true,
+      retryDelaysMs: [0, 0],
+    });
+    expect(thrown.allowed).toBe(true);
+    expect(thrown.rpc_failed).toBeUndefined();
+    expect(rpc).toHaveBeenCalledTimes(2);
+  });
+
+  it("retries transient RPC errors before succeeding, and gives up after 2 retries", async () => {
+    let calls = 0;
+    const flakyRpc = vi.fn(async () => {
+      calls += 1;
+      if (calls === 1) throw new Error("fetch failed");
+      if (calls === 2) return { data: null, error: { message: "503" } };
+      return { data: okRpcPayload, error: null };
+    });
+    const precheckOk = {
+      from: () => ({
+        select: () => ({
+          eq: () => ({
+            gte: () => ({
+              lte: async () => ({ data: [], error: null }),
+            }),
+          }),
+        }),
+      }),
+    };
+
+    const result = await consumeUserDailyQuota({
+      supabase: { ...precheckOk, rpc: flakyRpc } as unknown as SupabaseClient<Database>,
+      userId: "u-retry",
+      plan: "free",
+      isProModel: false,
+      failClosed: true,
+      retryDelaysMs: [0, 0],
+    });
+    expect(result.allowed).toBe(true);
+    expect(result.rpc_failed).toBeUndefined();
+    expect(flakyRpc).toHaveBeenCalledTimes(3);
+
+    const alwaysFailing = vi.fn(async () => ({
+      data: null,
+      error: { message: "db_down" },
+    }));
+    const failed = await consumeUserDailyQuota({
+      supabase: { ...precheckOk, rpc: alwaysFailing } as unknown as SupabaseClient<Database>,
+      userId: "u-retry-exhausted",
+      plan: "free",
+      isProModel: false,
+      failClosed: true,
+      retryDelaysMs: [0, 0],
+    });
+    expect(failed.rpc_failed).toBe(true);
+    expect(alwaysFailing).toHaveBeenCalledTimes(3);
+  });
+
+  it("does not retry a well-formed quota denial", async () => {
+    const denyRpc = vi.fn(async () => ({
+      data: { ...okRpcPayload, allowed: false, remaining: 0 },
+      error: null,
+    }));
+    const result = await consumeUserDailyQuota({
+      supabase: {
+        from: () => ({
+          select: () => ({
+            eq: () => ({
+              gte: () => ({ lte: async () => ({ data: [], error: null }) }),
+            }),
+          }),
+        }),
+        rpc: denyRpc,
+      } as unknown as SupabaseClient<Database>,
+      userId: "u-deny",
+      plan: "free",
+      isProModel: false,
+      failClosed: true,
+      retryDelaysMs: [0, 0],
+    });
+    expect(result.allowed).toBe(false);
+    expect(denyRpc).toHaveBeenCalledTimes(1);
   });
 });
 

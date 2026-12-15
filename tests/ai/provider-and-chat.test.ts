@@ -4,7 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_MODEL_ID } from "@/config/models";
 import { GeminiProvider } from "@/lib/ai/gemini-provider";
 import {
+  INCOMPLETE_FINISH_REASON,
   OpenAICompatibleProvider,
+  parseOpenAICompatSseStream,
   resolveChatCompletionsEndpoint,
   validateOpenAICompatBaseUrl,
 } from "@/lib/ai/openai-compatible-provider";
@@ -253,6 +255,69 @@ describe("OpenAI-compatible SSRF validation & SSE streaming", () => {
       { type: "delta", text: "ChatPhoton!" },
       { type: "done", finishReason: "stop" },
     ]);
+  });
+});
+
+describe("parseOpenAICompatSseStream end-of-stream handling", () => {
+  const streamOf = (chunks: readonly string[]) => {
+    const encoder = new TextEncoder();
+    return new ReadableStream<Uint8Array>({
+      start(controller) {
+        for (const chunk of chunks) controller.enqueue(encoder.encode(chunk));
+        controller.close();
+      },
+    });
+  };
+
+  it("flushes a trailing data line that lacks a terminating newline", async () => {
+    const events = await collectEvents(
+      parseOpenAICompatSseStream(
+        streamOf([
+          'data: {"choices":[{"delta":{"content":"Hello "}}]}\n\n',
+          'data: {"choices":[{"delta":{"content":"world"},"finish_reason":"stop"}]}',
+        ]),
+      ),
+    );
+    expect(events).toEqual([
+      { type: "delta", text: "Hello " },
+      { type: "delta", text: "world" },
+      { type: "done", finishReason: "stop" },
+    ]);
+  });
+
+  it("honors a trailing [DONE] without newline", async () => {
+    const events = await collectEvents(
+      parseOpenAICompatSseStream(
+        streamOf(['data: {"choices":[{"delta":{"content":"ok"}}]}\n', "data: [DONE]"]),
+      ),
+    );
+    expect(events).toEqual([
+      { type: "delta", text: "ok" },
+      { type: "done", finishReason: "stop" },
+    ]);
+  });
+
+  it("reports INCOMPLETE (not stop) when the connection closes without [DONE] or finish_reason", async () => {
+    const events = await collectEvents(
+      parseOpenAICompatSseStream(
+        streamOf(['data: {"choices":[{"delta":{"content":"partial"}}]}\n\n']),
+      ),
+    );
+    expect(events).toEqual([
+      { type: "delta", text: "partial" },
+      { type: "done", finishReason: INCOMPLETE_FINISH_REASON },
+    ]);
+  });
+
+  it("keeps an explicit length finish_reason when [DONE] is missing", async () => {
+    const events = await collectEvents(
+      parseOpenAICompatSseStream(
+        streamOf([
+          'data: {"choices":[{"delta":{"content":"cut"},"finish_reason":"length"}]}\n\n',
+        ]),
+      ),
+    );
+    expect(events.at(-1)).toEqual({ type: "done", finishReason: "length" });
   });
 });
 
