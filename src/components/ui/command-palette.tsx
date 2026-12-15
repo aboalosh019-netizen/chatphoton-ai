@@ -535,7 +535,7 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
                       <h3 className="text-muted-foreground px-3 py-1.5 text-[11px] font-medium tracking-wide uppercase">
                         {section}
                       </h3>
-                      {sectionItems.map((item, _itemIdx) => {
+                      {sectionItems.map((item) => {
                         const globalIdx = filteredItems.indexOf(item);
                         const isSelected = globalIdx === selectedIndex;
                         return (

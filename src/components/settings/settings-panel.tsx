@@ -1,6 +1,6 @@
 "use client";
 
-import { Bot, Laptop, Moon, Sun, Trash2 } from "lucide-react";
+import { Laptop, Moon, Sun, Trash2 } from "lucide-react";
 import { useTheme } from "next-themes";
 import { useState } from "react";
 

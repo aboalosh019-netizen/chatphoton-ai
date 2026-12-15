@@ -50,8 +50,6 @@ import { useNexaWorkspace } from "@/hooks/use-nexa-workspace";
 import { cn, formatDistanceToNow } from "@/lib/utils";
 import type { ChatMessage, WorkspaceBanner } from "@/types/chat";
 
-const MAX_VERSIONS = 10;
-
 export function StreamingIndicator({ label }: { readonly label: string }) {
   return (
     <span className="text-muted-foreground inline-flex items-center gap-2 text-xs">
@@ -283,11 +281,6 @@ function getActiveCitations(message: ChatMessage) {
   return activeVersion?.citations ?? message.citations;
 }
 
-function getActiveSearchQueries(message: ChatMessage) {
-  const activeVersion = getActiveVersion(message);
-  return activeVersion?.searchQueries ?? message.searchQueries;
-}
-
 function formatVersionTime(dateString: string, locale: "en" | "ar"): string {
   try {
     const date = new Date(dateString);
@@ -311,7 +304,6 @@ interface MessageBubbleProps {
 export function MessageBubble({
   message,
   canRegenerate = false,
-  onRegenerate,
   onRetryWithModel,
   onSelectVersion,
   onPreviewCodeBlock,
@@ -335,7 +327,6 @@ export function MessageBubble({
   const errorMessage = getActiveErrorMessage(message);
   const toolInvocations = getActiveToolInvocations(message);
   const citations = getActiveCitations(message);
-  const searchQueries = getActiveSearchQueries(message);
   const model = getModelById(modelId);
 
   async function handleCopy() {

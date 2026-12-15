@@ -3,13 +3,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { DEFAULT_MODEL_ID } from "@/config/models";
 import { GeminiProvider } from "@/lib/ai/gemini-provider";
-import { moderateChatInput } from "@/lib/ai/moderation";
 import {
   OpenAICompatibleProvider,
   resolveChatCompletionsEndpoint,
   validateOpenAICompatBaseUrl,
 } from "@/lib/ai/openai-compatible-provider";
 import { resolveModelProvider } from "@/lib/ai/registry";
+import { moderateChatInput } from "@/lib/security/moderation";
 import type { StreamEvent } from "@/lib/ai/types";
 import {
   encodeChatSseEvent,

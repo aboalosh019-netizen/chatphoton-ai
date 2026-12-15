@@ -48,7 +48,7 @@ function AuthStatusBanner({
   readonly state: AuthActionState;
   readonly urlError: string | null;
 }) {
-  const { t, locale } = useLocale();
+  const { t } = useLocale();
 
   if (state.status === "verification_sent") {
     return (

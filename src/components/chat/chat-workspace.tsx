@@ -70,15 +70,6 @@ export function ChatWorkspace() {
   const latestMessageContentLength = latestMessage?.content.length ?? 0;
   const latestToolCount = latestMessage?.toolInvocations?.length ?? 0;
 
-  const latestAssistantMessageId = useMemo(() => {
-    for (let i = messages.length - 1; i >= 0; i -= 1) {
-      if (messages[i]?.role === "assistant") {
-        return messages[i]?.id ?? null;
-      }
-    }
-    return null;
-  }, [messages]);
-
   const handleScroll = useCallback(() => {
     const el = scrollContainerRef.current;
     if (!el) return;

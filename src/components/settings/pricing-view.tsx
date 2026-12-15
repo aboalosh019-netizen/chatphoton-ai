@@ -33,7 +33,7 @@ const TELEGRAM_HANDLE = "py2_7";
 
 export function PricingView() {
   const { locale, t } = useLocale();
-  const { accountUsage, userProfile } = useNexaWorkspace();
+  const { accountUsage } = useNexaWorkspace();
   const isPro = accountUsage.plan === "pro";
 
   const tiktokUrl = `https://www.tiktok.com/@${TIKTOK_HANDLE}`;

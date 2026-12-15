@@ -163,18 +163,12 @@ import {
   CalendarSync,
   CalendarOff,
   Plus,
-  X,
   Edit,
   Copy,
   Trash as TrashIcon,
   Check,
-  ChevronDown,
-  ChevronUp,
-  Loader2,
-  AlertCircle,
-  Info,
 } from "lucide-react";
-import { useState, useCallback, useMemo, useEffect } from "react";
+import { useState, useCallback, useMemo } from "react";
 import { useLocale } from "@/components/providers/locale-provider";
 import { Button } from "@/components/ui/button";
 import {
@@ -183,16 +177,13 @@ import {
   DialogHeader,
   DialogTitle,
   DialogDescription,
-  DialogFooter,
-  DialogTrigger,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
+import { SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
-import { Toaster } from "@/components/ui/sonner";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { useNexaWorkspace } from "@/hooks/use-nexa-workspace";
 import { AI_MODELS, getModelById, type VerifiedModelId } from "@/config/models";
@@ -673,7 +664,7 @@ function PersonaForm({ initialData, onSubmit, onCancel, isEditing }: PersonaForm
 }
 
 export function PersonaStudio() {
-  const { t, dir } = useLocale();
+  const { t } = useLocale();
   const {
     personas,
     activePersonaId,
@@ -752,7 +743,6 @@ export function PersonaStudio() {
 
   const isMobile = typeof window !== "undefined" && window.innerWidth < 768;
 
-  const DialogComponent = isMobile ? Sheet : Dialog;
   const DialogContentComponent = isMobile ? SheetContent : DialogContent;
   const DialogHeaderComponent = isMobile ? SheetHeader : DialogHeader;
   const DialogTitleComponent = isMobile ? SheetTitle : DialogTitle;
