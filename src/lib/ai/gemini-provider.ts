@@ -533,7 +533,8 @@ export class GeminiProvider implements AIProvider {
 
       yield {
         type: "done",
-        finishReason: finishReason ?? "STOP",
+        // Gemini always sends a finishReason on the final candidate; its absence means the stream was cut off.
+        finishReason: finishReason ?? "INCOMPLETE",
         usage: latestUsage,
       };
     } catch (err) {
