@@ -452,7 +452,7 @@ end;
 $$;
 
 revoke all on function public.consume_daily_quota(uuid, boolean, integer, timestamptz) from public, anon, authenticated;
-grant execute on function public.consume_daily_quota(uuid, boolean, integer, timestamptz) to service_role;
+grant execute on function public.consume_daily_quota(uuid, boolean, integer, timestamptz) to authenticated, service_role;
 
 -- ----------------------------------------------------------------------------
 -- 4. Canonical RPC 2: `public.reserve_daily_quota`
