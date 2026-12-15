@@ -13,7 +13,7 @@ import {
   RotateCcw,
   X,
 } from "lucide-react";
-import { useState } from "react";
+import { memo, useState } from "react";
 import { toast } from "sonner";
 
 import { AttachmentChip } from "@/components/chat/attachment-chip";
@@ -301,7 +301,7 @@ interface MessageBubbleProps {
   readonly isStreaming?: boolean;
 }
 
-export function MessageBubble({
+function MessageBubbleImpl({
   message,
   canRegenerate = false,
   onRetryWithModel,
@@ -582,3 +582,18 @@ export function MessageBubble({
     </article>
   );
 }
+
+/**
+ * Memoized so settled messages skip re-render (and markdown re-parse) while another message streams.
+ * `onRetryWithModel` / `onSelectVersion` are inline closures over the message and conversation ids
+ * (constant for a given bubble), so they are intentionally excluded from the comparison.
+ */
+export const MessageBubble = memo(
+  MessageBubbleImpl,
+  (prev, next) =>
+    prev.message === next.message &&
+    prev.canRegenerate === next.canRegenerate &&
+    prev.isStreaming === next.isStreaming &&
+    prev.onRegenerate === next.onRegenerate &&
+    prev.onPreviewCodeBlock === next.onPreviewCodeBlock,
+);

@@ -2,12 +2,13 @@
 
 import { Check, Copy, Layout, ListOrdered, Type, WrapText } from "lucide-react";
 import {
+  memo,
   useEffect,
   useMemo,
   useState,
   type ComponentPropsWithoutRef,
 } from "react";
-import ReactMarkdown from "react-markdown";
+import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { toast } from "sonner";
 
@@ -611,6 +612,99 @@ function CodeBlock({ language, code, onPreview }: CodeBlockProps) {
   );
 }
 
+type PreviewHandler = ((code: string, language: string) => void) | undefined;
+
+/**
+ * Builds the ReactMarkdown `components` map. Memoized by `onPreview` identity at the call site so
+ * component types stay referentially stable across streamed tokens (no code-block remounts).
+ */
+function createMarkdownComponents(onPreview: PreviewHandler): Components {
+  return {
+    p: ({ children }) => <p className="leading-relaxed">{children}</p>,
+    h1: ({ children }) => (
+      <h1 className="mt-4 text-lg font-semibold">{children}</h1>
+    ),
+    h2: ({ children }) => (
+      <h2 className="mt-4 text-base font-semibold">{children}</h2>
+    ),
+    h3: ({ children }) => (
+      <h3 className="mt-3 text-[15px] font-semibold">{children}</h3>
+    ),
+    ul: ({ children }) => (
+      <ul className="list-disc space-y-1 ps-5">{children}</ul>
+    ),
+    ol: ({ children }) => (
+      <ol className="list-decimal space-y-1 ps-5">{children}</ol>
+    ),
+    blockquote: ({ children }) => (
+      <blockquote className="border-primary/50 text-muted-foreground border-s-2 ps-3.5 not-italic">
+        {children}
+      </blockquote>
+    ),
+    a: ({ href, children }) => {
+      const safeHref = sanitizeHref(href);
+      if (!safeHref) return <span>{children}</span>;
+      return (
+        <a
+          href={safeHref}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="text-accent-blue underline underline-offset-4 hover:opacity-80"
+        >
+          {children}
+        </a>
+      );
+    },
+    table: ({ children }) => (
+      <div className="border-border my-3 overflow-x-auto rounded-lg border">
+        <table className="w-full border-collapse text-[13px]">
+          {children}
+        </table>
+      </div>
+    ),
+    th: ({ children }) => (
+      <th className="bg-muted/60 border-border border-b px-3 py-2 text-start font-medium">
+        {children}
+      </th>
+    ),
+    td: ({ children }) => (
+      <td className="border-border border-t px-3 py-2 align-top">
+        {children}
+      </td>
+    ),
+    pre: ({ children }) => <>{children}</>,
+    code: ({
+      className: codeClassName,
+      children,
+      ...rest
+    }: ComponentPropsWithoutRef<"code">) => {
+      const raw = String(children ?? "").replace(/\n$/, "");
+      const langMatch = /language-([\w+-]+)/.exec(codeClassName ?? "");
+      const isBlock = Boolean(langMatch) || raw.includes("\n");
+
+      if (isBlock) {
+        return (
+          <CodeBlock
+            language={langMatch?.[1] ?? ""}
+            code={raw}
+            onPreview={onPreview}
+          />
+        );
+      }
+
+      return (
+        <code
+          {...rest}
+          dir="ltr"
+          className="bg-muted border-border rounded-md border px-1.5 py-0.5 font-mono text-[0.82em]"
+        >
+          {children}
+        </code>
+      );
+    },
+  };
+}
+
 interface MarkdownRendererProps {
   readonly content: string;
   readonly className?: string;
@@ -623,11 +717,15 @@ interface MarkdownRendererProps {
  * - Filters link protocols to `http:`, `https:`, and `mailto:` only.
  * - Never calls `dangerouslySetInnerHTML`.
  */
-export function MarkdownRenderer({
+function MarkdownRendererImpl({
   content,
   className,
   onPreviewCodeBlock,
 }: MarkdownRendererProps) {
+  const components = useMemo(
+    () => createMarkdownComponents(onPreviewCodeBlock),
+    [onPreviewCodeBlock],
+  );
   return (
     <div
       dir="auto"
@@ -639,93 +737,12 @@ export function MarkdownRenderer({
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         skipHtml
-        components={{
-          p: ({ children }) => <p className="leading-relaxed">{children}</p>,
-          h1: ({ children }) => (
-            <h1 className="mt-4 text-lg font-semibold">{children}</h1>
-          ),
-          h2: ({ children }) => (
-            <h2 className="mt-4 text-base font-semibold">{children}</h2>
-          ),
-          h3: ({ children }) => (
-            <h3 className="mt-3 text-[15px] font-semibold">{children}</h3>
-          ),
-          ul: ({ children }) => (
-            <ul className="list-disc space-y-1 ps-5">{children}</ul>
-          ),
-          ol: ({ children }) => (
-            <ol className="list-decimal space-y-1 ps-5">{children}</ol>
-          ),
-          blockquote: ({ children }) => (
-            <blockquote className="border-primary/50 text-muted-foreground border-s-2 ps-3.5 not-italic">
-              {children}
-            </blockquote>
-          ),
-          a: ({ href, children }) => {
-            const safeHref = sanitizeHref(href);
-            if (!safeHref) return <span>{children}</span>;
-            return (
-              <a
-                href={safeHref}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-accent-blue underline underline-offset-4 hover:opacity-80"
-              >
-                {children}
-              </a>
-            );
-          },
-          table: ({ children }) => (
-            <div className="border-border my-3 overflow-x-auto rounded-lg border">
-              <table className="w-full border-collapse text-[13px]">
-                {children}
-              </table>
-            </div>
-          ),
-          th: ({ children }) => (
-            <th className="bg-muted/60 border-border border-b px-3 py-2 text-start font-medium">
-              {children}
-            </th>
-          ),
-          td: ({ children }) => (
-            <td className="border-border border-t px-3 py-2 align-top">
-              {children}
-            </td>
-          ),
-          pre: ({ children }) => <>{children}</>,
-          code: ({
-            className: codeClassName,
-            children,
-            ...rest
-          }: ComponentPropsWithoutRef<"code">) => {
-            const raw = String(children ?? "").replace(/\n$/, "");
-            const langMatch = /language-([\w+-]+)/.exec(codeClassName ?? "");
-            const isBlock = Boolean(langMatch) || raw.includes("\n");
-
-            if (isBlock) {
-              return (
-                <CodeBlock
-                  language={langMatch?.[1] ?? ""}
-                  code={raw}
-                  onPreview={onPreviewCodeBlock}
-                />
-              );
-            }
-
-            return (
-              <code
-                {...rest}
-                dir="ltr"
-                className="bg-muted border-border rounded-md border px-1.5 py-0.5 font-mono text-[0.82em]"
-              >
-                {children}
-              </code>
-            );
-          },
-        }}
+        components={components}
       >
         {content}
       </ReactMarkdown>
     </div>
   );
 }
+
+export const MarkdownRenderer = memo(MarkdownRendererImpl);

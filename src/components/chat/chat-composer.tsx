@@ -175,7 +175,14 @@ export function ChatComposer({ layoutMode = "docked" }: ChatComposerProps) {
     [selectedModelId, accountUsage.plan],
   );
 
-  const conversationMessages = activeConversation?.messages;
+  const liveConversationMessages = activeConversation?.messages;
+  // Freeze the history snapshot while streaming so each token does not rescan the conversation;
+  // it resyncs (and the estimate recomputes) as soon as streaming ends.
+  const [frozenMessages, setFrozenMessages] = useState(liveConversationMessages);
+  if (!isStreaming && frozenMessages !== liveConversationMessages) {
+    setFrozenMessages(liveConversationMessages);
+  }
+  const conversationMessages = isStreaming ? frozenMessages : liveConversationMessages;
   const personaSystemPrompt = activePersona?.systemPrompt;
 
   // History/system estimate: independent of the draft so typing does not re-scan the conversation.

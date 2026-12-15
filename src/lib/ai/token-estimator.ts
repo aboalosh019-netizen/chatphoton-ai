@@ -21,8 +21,17 @@ export interface ContextBudgetEstimate {
 const FRAMING_OVERHEAD_PER_MESSAGE = 4;
 const SYSTEM_PROMPT_FRAMING = 4;
 
-const ARABIC_CHAR_PATTERN = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/;
 const EMOJI_CODE_POINT_MIN = 0x1f000;
+function isArabicCodePoint(cp: number): boolean {
+  return (
+    (cp >= 0x0600 && cp <= 0x06ff) ||
+    (cp >= 0x0750 && cp <= 0x077f) ||
+    (cp >= 0x08a0 && cp <= 0x08ff) ||
+    (cp >= 0xfb50 && cp <= 0xfdff) ||
+    (cp >= 0xfe70 && cp <= 0xfeff)
+  );
+}
+
 const ARABIC_CHARS_PER_TOKEN = 1.8;
 const STANDARD_CHARS_PER_TOKEN = 4;
 const TOKENS_PER_EMOJI = 2;
@@ -42,7 +51,7 @@ export function estimateTokens(text: string): TokenEstimate {
     const codePoint = char.codePointAt(0) ?? 0;
     if (codePoint >= EMOJI_CODE_POINT_MIN) {
       emojiCount++;
-    } else if (ARABIC_CHAR_PATTERN.test(char)) {
+    } else if (isArabicCodePoint(codePoint)) {
       arabicChars++;
     } else {
       standardChars++;
