@@ -25,6 +25,7 @@ import { Input } from "@/components/ui/input";
 import {
   formatUtcResetTime,
   type AccountUsageSnapshot,
+  type QuotaBucketSummary,
   type SubscriptionPlan,
 } from "@/config/plans";
 import { useNexaWorkspace } from "@/hooks/use-nexa-workspace";
@@ -106,6 +107,53 @@ function QuotaProgressBar({
           )}
         />
       </div>
+    </div>
+  );
+}
+
+function QuotaBucketMeter({
+  label,
+  bucket,
+  accent,
+  showCycle = false,
+}: {
+  readonly label: string;
+  readonly bucket: QuotaBucketSummary;
+  readonly accent: "primary" | "blue";
+  readonly showCycle?: boolean;
+}) {
+  const { t } = useLocale();
+  const reserved = bucket.reserved ?? 0;
+  const cycleLimit = bucket.cycleLimit ?? 0;
+
+  return (
+    <div className="space-y-1.5">
+      <QuotaProgressBar
+        label={label}
+        used={bucket.used + reserved}
+        limit={bucket.limit}
+        accent={accent}
+      />
+      {showCycle && cycleLimit > 0 && (
+        <QuotaProgressBar
+          label={t.billing.cycleUsageLabel}
+          used={(bucket.cycleUsed ?? 0) + (bucket.cycleReserved ?? 0)}
+          limit={cycleLimit}
+          accent={accent}
+        />
+      )}
+      <p className="text-muted-foreground flex flex-wrap items-center gap-x-2 text-[10px]">
+        <span>
+          <span className="font-mono text-foreground">{bucket.remaining}</span>{" "}
+          {t.billing.remainingLabel}
+        </span>
+        {reserved > 0 && (
+          <span className="text-warning">
+            · <span className="font-mono">{reserved}</span>{" "}
+            {t.billing.reservedInFlight}
+          </span>
+        )}
+      </p>
     </div>
   );
 }
@@ -272,18 +320,16 @@ export function SidebarUsageMeter({
         </Link>
       </div>
 
-      <QuotaProgressBar
+      <QuotaBucketMeter
         label={t.billing.dailyFastUsage}
-        used={accountUsage.fastModels.used}
-        limit={accountUsage.fastModels.limit}
+        bucket={accountUsage.fastModels}
         accent="blue"
       />
 
       {isPro && (
-        <QuotaProgressBar
+        <QuotaBucketMeter
           label={t.billing.dailyProUsage}
-          used={accountUsage.proModels.used}
-          limit={accountUsage.proModels.limit}
+          bucket={accountUsage.proModels}
           accent="primary"
         />
       )}
@@ -343,18 +389,18 @@ export function SettingsUsageSummaryCard({
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2">
-        <QuotaProgressBar
+        <QuotaBucketMeter
           label={t.billing.dailyFastUsage}
-          used={accountUsage.fastModels.used}
-          limit={accountUsage.fastModels.limit}
+          bucket={accountUsage.fastModels}
           accent="blue"
+          showCycle
         />
         {isPro && (
-          <QuotaProgressBar
+          <QuotaBucketMeter
             label={t.billing.dailyProUsage}
-            used={accountUsage.proModels.used}
-            limit={accountUsage.proModels.limit}
+            bucket={accountUsage.proModels}
             accent="primary"
+            showCycle
           />
         )}
       </div>

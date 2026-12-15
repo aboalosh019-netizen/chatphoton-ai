@@ -303,6 +303,9 @@ export interface Dictionary {
     readonly currentPlanLabel: string;
     readonly dailyFastUsage: string;
     readonly dailyProUsage: string;
+    readonly cycleUsageLabel: string;
+    readonly remainingLabel: string;
+    readonly reservedInFlight: string;
     readonly resetsAtLabel: string;
     readonly proActiveUntil: string;
     readonly proUnlimitedExpiry: string;
@@ -782,6 +785,9 @@ export const dictionaries: Record<Locale, Dictionary> = {
       currentPlanLabel: "Current plan",
       dailyFastUsage: "Fast models today",
       dailyProUsage: "Pro models today",
+      cycleUsageLabel: "30-day cycle",
+      remainingLabel: "left",
+      reservedInFlight: "in progress",
       resetsAtLabel: "Daily reset",
       proActiveUntil: "Active until",
       proUnlimitedExpiry: "Active Pro subscription",
@@ -1287,6 +1293,9 @@ export const dictionaries: Record<Locale, Dictionary> = {
       currentPlanLabel: "الباقة الحالية",
       dailyFastUsage: "النماذج السريعة اليوم",
       dailyProUsage: "نماذج Pro اليوم",
+      cycleUsageLabel: "دورة 30 يومًا",
+      remainingLabel: "متبقية",
+      reservedInFlight: "قيد التنفيذ",
       resetsAtLabel: "التجديد اليومي",
       proActiveUntil: "صالح حتى",
       proUnlimitedExpiry: "اشتراك Pro نشط",

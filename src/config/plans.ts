@@ -92,6 +92,34 @@ export interface QuotaBucketSummary {
   readonly used: number;
   readonly limit: number;
   readonly remaining: number;
+  /** Rolling 30-day messages used (from `daily_usage`). */
+  readonly cycleUsed: number;
+  /** Rolling 30-day cap for this bucket. */
+  readonly cycleLimit: number;
+  /** Active unexpired `quota_reservations` held for this bucket (in-flight). */
+  readonly reserved: number;
+  /** Alias of `reserved`, kept explicit for the 30-day cycle view. */
+  readonly cycleReserved: number;
+}
+
+/**
+ * Remaining capacity honoring BOTH the daily and rolling 30-day caps, minus active reservations.
+ */
+export function computeBucketRemaining(params: {
+  readonly used: number;
+  readonly limit: number;
+  readonly reserved: number;
+  readonly cycleUsed: number;
+  readonly cycleLimit: number;
+  readonly cycleReserved: number;
+}): number {
+  return Math.min(
+    Math.max(0, params.limit - params.used - params.reserved),
+    Math.max(
+      0,
+      params.cycleLimit - params.cycleUsed - params.cycleReserved,
+    ),
+  );
 }
 
 export interface TrialStatusSummary {
@@ -275,12 +303,20 @@ export function buildDefaultAccountUsage(
     fastModels: {
       used: 0,
       limit: limits.fastDailyLimit,
-      remaining: limits.fastDailyLimit,
+      remaining: Math.min(limits.fastDailyLimit, limits.fastCycleLimit),
+      cycleUsed: 0,
+      cycleLimit: limits.fastCycleLimit,
+      reserved: 0,
+      cycleReserved: 0,
     },
     proModels: {
       used: 0,
       limit: limits.proDailyLimit,
-      remaining: limits.proDailyLimit,
+      remaining: Math.min(limits.proDailyLimit, limits.proCycleLimit),
+      cycleUsed: 0,
+      cycleLimit: limits.proCycleLimit,
+      reserved: 0,
+      cycleReserved: 0,
     },
   };
 }

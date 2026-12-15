@@ -15,6 +15,7 @@ import {
   validateChatAttachmentInput,
   type ValidatedServerAttachment,
 } from "@/lib/security/attachment-validator";
+import { isConfigured } from "@/lib/security/env";
 import { moderateChatInput } from "@/lib/security/moderation";
 import {
   buildRateLimitHeaders,
@@ -264,7 +265,22 @@ export async function POST(request: NextRequest) {
       userId: user.id,
       plan: effectivePlan,
       isProModel: proModelBucket,
+      // Never fall back to per-instance memory counters when Supabase is the source of truth.
+      failClosed: isConfigured.supabase(),
     });
+
+    if (quotaDecision.rpc_failed) {
+      return NextResponse.json(
+        {
+          error: "QUOTA_UNAVAILABLE",
+          message:
+            locale === "ar"
+              ? "تعذّر التحقق من الحصة حاليًا. يرجى المحاولة بعد قليل."
+              : "Unable to verify your usage quota right now. Please try again shortly.",
+        },
+        { status: 503, headers: { ...rateHeaders, "Retry-After": "5" } },
+      );
+    }
 
     if (!quotaDecision.allowed) {
       return NextResponse.json(

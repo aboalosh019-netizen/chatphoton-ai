@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_MODEL_ID } from "@/config/models";
 import type { GenerateStreamOptions, StreamEvent } from "@/lib/ai/types";
 import { parseChatSseStream } from "@/lib/chat/sse";
+import { isConfigured } from "@/lib/security/env";
 import { resetRateLimitBucketsForTests } from "@/lib/security/rate-limit";
 import {
   acquireChatStreamLock,
@@ -597,6 +598,80 @@ describe("POST /api/chat — strict 1-stream-per-user concurrency lock", () => {
     expect(followUpEvents.some((e) => e.type === "done")).toBe(true);
     expect(providerCallCount).toBe(2);
     expect(mockConsumeUserDailyQuota).toHaveBeenCalledTimes(2);
+  });
+
+  it("passes failClosed: true to consumeUserDailyQuota when Supabase is configured and returns 503 QUOTA_UNAVAILABLE on rpc_failed (no provider call)", async () => {
+    // Env is cached after first parse, so force "configured" directly.
+    const configuredSpy = vi
+      .spyOn(isConfigured, "supabase")
+      .mockReturnValue(true);
+    const lockDb = createFakeDistributedLockDb();
+    const userId = "dddddddd-eeee-4fff-8000-000000000002";
+    mockRequireApiAuth.mockResolvedValue({
+      ok: true,
+      user: {
+        id: userId,
+        email: "failclosed@chatphoton.ai",
+        email_confirmed_at: "2026-01-01T00:00:00Z",
+      },
+      supabase: buildMockChatSupabase(lockDb),
+    });
+    mockLoadUserEffectivePlan.mockResolvedValue({
+      plan: "free",
+      proExpiresAt: null,
+      isExpiredPro: false,
+    });
+    mockVerifyUserAccess.mockResolvedValue({
+      allowed: true,
+      tier: "free",
+      maxTokens: 1024,
+      contextWindow: 10,
+      maxContextTokens: 4000,
+      maxContextChars: 16000,
+      maxInputChars: 1000,
+      maxImagesPerMessage: 2,
+    });
+    mockConsumeUserDailyQuota.mockResolvedValue({
+      allowed: false,
+      used: 0,
+      remaining: 0,
+      limit: 10,
+      usage_date: "2026-12-03",
+      reset_at: "2026-12-04T00:00:00.000Z",
+      cap_period: "daily",
+      rpc_failed: true,
+    });
+    mockResolveModelProvider.mockReturnValue({
+      ok: true,
+      model: {
+        id: DEFAULT_MODEL_ID,
+        label: "Gemini 2.5 Flash",
+        provider: "gemini",
+        tier: "fast",
+        minPlan: "free",
+      },
+      provider: {
+        id: "gemini",
+        isConfigured: () => true,
+        getMissingEnvKeys: () => [],
+        async *generateStream(): AsyncGenerator<StreamEvent, void, unknown> {
+          throw new Error("provider must not be called");
+        },
+      },
+    });
+
+    const { POST } = await import("@/app/api/chat/route");
+    const res = await POST(buildChatRequest("en"));
+
+    expect(res.status).toBe(503);
+    expect(((await res.json()) as { error: string }).error).toBe(
+      "QUOTA_UNAVAILABLE",
+    );
+    expect(mockConsumeUserDailyQuota).toHaveBeenCalledWith(
+      expect.objectContaining({ failClosed: true }),
+    );
+    expect(lockDb.rows.has(userId)).toBe(false);
+    configuredSpy.mockRestore();
   });
 
   it("releases the concurrency lock immediately on stream cancellation and on early quota/guard rejection", async () => {

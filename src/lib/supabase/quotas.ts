@@ -9,6 +9,7 @@ import {
   getDailyQuotaLimit,
   getNextUtcMidnightIso,
   getRollingCycleQuotaLimit,
+  computeBucketRemaining,
   getRollingCycleStartUtcDateKey,
   resolveEffectivePlan,
   type AccountUsageSnapshot,
@@ -16,6 +17,7 @@ import {
   type SubscriptionPlan,
 } from "@/config/plans";
 import { isAdminEmail } from "@/lib/security/env";
+import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import type {
   ConsumeDailyQuotaRpcResult,
   Database,
@@ -161,14 +163,17 @@ export async function loadAccountUsageSnapshot(params: {
   const usageDate = getCurrentUtcDateKey(now);
   const resetAt = getNextUtcMidnightIso(now);
 
-  const [planInfo, dailyRes] = await Promise.all([
+  const cycleStartDate = getRollingCycleStartUtcDateKey(now);
+
+  const [planInfo, cycleRes, reserved] = await Promise.all([
     loadUserEffectivePlan(params.supabase, params.userId, now),
     params.supabase
       .from("daily_usage")
-      .select("messages_used, pro_model_messages_used")
+      .select("usage_date, messages_used, pro_model_messages_used")
       .eq("user_id", params.userId)
-      .eq("usage_date", usageDate)
-      .maybeSingle(),
+      .gte("usage_date", cycleStartDate)
+      .lte("usage_date", usageDate),
+    loadActiveReservationCounts(params.userId, now),
   ]);
 
   const trial =
@@ -177,12 +182,53 @@ export async function loadAccountUsageSnapshot(params: {
       : await loadUserTrialSummary(params.userId, params.userEmail, now);
 
   const limits = PLAN_LIMITS[planInfo.plan];
-  const fastUsed = dailyRes.error
-    ? readFallbackMemoryCount(params.userId, usageDate, "fast")
-    : (dailyRes.data?.messages_used ?? 0);
-  const proUsed = dailyRes.error
-    ? readFallbackMemoryCount(params.userId, usageDate, "pro")
-    : (dailyRes.data?.pro_model_messages_used ?? 0);
+  const cycleRows =
+    !cycleRes.error && Array.isArray(cycleRes.data) ? cycleRes.data : null;
+
+  let fastUsed = 0;
+  let proUsed = 0;
+  let fastCycleUsed = 0;
+  let proCycleUsed = 0;
+  if (cycleRows) {
+    for (const row of cycleRows) {
+      const fast = row.messages_used ?? 0;
+      const pro = row.pro_model_messages_used ?? 0;
+      fastCycleUsed += fast;
+      proCycleUsed += pro;
+      if (row.usage_date === usageDate) {
+        fastUsed = fast;
+        proUsed = pro;
+      }
+    }
+  } else {
+    fastUsed = readFallbackMemoryCount(params.userId, usageDate, "fast");
+    proUsed = readFallbackMemoryCount(params.userId, usageDate, "pro");
+    fastCycleUsed = sumFallbackRollingCycleCount(params.userId, "fast", now);
+    proCycleUsed = sumFallbackRollingCycleCount(params.userId, "pro", now);
+  }
+
+  const buildBucket = (
+    used: number,
+    limit: number,
+    cycleUsed: number,
+    cycleLimit: number,
+    reservedCount: number,
+  ) => ({
+    used,
+    limit,
+    remaining: computeBucketRemaining({
+      used,
+      limit,
+      reserved: reservedCount,
+      cycleUsed,
+      cycleLimit,
+      cycleReserved: reservedCount,
+    }),
+    cycleUsed,
+    cycleLimit,
+    reserved: reservedCount,
+    cycleReserved: reservedCount,
+  });
 
   return {
     plan: planInfo.plan,
@@ -191,18 +237,52 @@ export async function loadAccountUsageSnapshot(params: {
     isAdmin: isAdminEmail(params.userEmail),
     usageDate,
     resetAt,
-    fastModels: {
-      used: fastUsed,
-      limit: limits.fastDailyLimit,
-      remaining: Math.max(0, limits.fastDailyLimit - fastUsed),
-    },
-    proModels: {
-      used: proUsed,
-      limit: limits.proDailyLimit,
-      remaining: Math.max(0, limits.proDailyLimit - proUsed),
-    },
+    fastModels: buildBucket(
+      fastUsed,
+      limits.fastDailyLimit,
+      fastCycleUsed,
+      limits.fastCycleLimit,
+      reserved.fast,
+    ),
+    proModels: buildBucket(
+      proUsed,
+      limits.proDailyLimit,
+      proCycleUsed,
+      limits.proCycleLimit,
+      reserved.pro,
+    ),
     trial,
   };
+}
+
+/**
+ * Counts active (`status = 'reserved'`, unexpired) quota reservations per bucket.
+ * `quota_reservations` is service_role-only, so this uses the admin client and
+ * degrades to zeros when it is unavailable or the query fails.
+ */
+async function loadActiveReservationCounts(
+  userId: string,
+  now: Date,
+): Promise<{ fast: number; pro: number }> {
+  const empty = { fast: 0, pro: 0 };
+  try {
+    const admin = createSupabaseAdminClient();
+    if (!admin) return empty;
+    const { data, error } = await admin
+      .from("quota_reservations")
+      .select("is_pro_model")
+      .eq("user_id", userId)
+      .eq("status", "reserved")
+      .gt("expires_at", now.toISOString());
+    if (error || !Array.isArray(data)) return empty;
+    let pro = 0;
+    for (const row of data) {
+      if (row.is_pro_model) pro += 1;
+    }
+    return { fast: data.length - pro, pro };
+  } catch {
+    return empty;
+  }
 }
 
 /**
