@@ -54,6 +54,11 @@ export interface Dictionary {
     readonly language: string;
   };
   readonly header: {
+    readonly trialEligible: string;
+    readonly trialActive: string;
+    readonly trialActiveWithTime: string;
+    readonly trialEnded: string;
+    readonly upgradeToPro: string;
     readonly selectModel: string;
     readonly modelCapabilities: string;
     readonly contextWindow: string;
@@ -105,6 +110,9 @@ export interface Dictionary {
     readonly artifactViewportDesktop: string;
     readonly artifactViewportMobile: string;
     readonly artifactReload: string;
+    readonly artifactCopyLog: string;
+    readonly artifactShowChanges: string;
+    readonly artifactHideChanges: string;
     readonly artifactDownload: string;
     readonly artifactClose: string;
     readonly artifactConsole: string;
@@ -465,6 +473,11 @@ export const dictionaries: Record<Locale, Dictionary> = {
       language: "Language",
     },
     header: {
+      trialEligible: "Pro Trial: {limit} free messages left",
+      trialActive: "Pro Trial: {remaining}/{limit} messages left",
+      trialActiveWithTime: "Pro Trial: {remaining}/{limit} messages left · {time}",
+      trialEnded: "Your Free Trial has ended",
+      upgradeToPro: "Upgrade to Pro",
       selectModel: "Select AI model",
       modelCapabilities: "Gemini & Cloud AI Models",
       contextWindow: "context",
@@ -546,6 +559,9 @@ export const dictionaries: Record<Locale, Dictionary> = {
       artifactViewportDesktop: "Desktop",
       artifactViewportMobile: "Mobile",
       artifactReload: "Reload",
+      artifactCopyLog: "Copy log",
+      artifactShowChanges: "Show changes ({count})",
+      artifactHideChanges: "Hide changes",
       artifactDownload: "Download",
       artifactClose: "Close",
       artifactConsole: "Console",
@@ -611,7 +627,7 @@ export const dictionaries: Record<Locale, Dictionary> = {
       stop: "Stop generation",
       attachFile: "Attach image, PDF, or code file",
       removeAttachment: "Remove attachment",
-      shortcutHint: "Enter to send · Shift+Enter for new line · Ctrl/⌘+K new chat",
+      shortcutHint: "Enter to send · Shift+Enter for new line · Ctrl/⌘+K command palette · Ctrl/⌘+Shift+K new chat",
       maxAttachmentsToast: "You can attach up to 5 files per message.",
       blockedFileToast: "Executable files are blocked for security.",
       unsupportedFileToast:
@@ -963,6 +979,11 @@ export const dictionaries: Record<Locale, Dictionary> = {
       language: "اللغة",
     },
     header: {
+      trialEligible: "تجربة Pro المجانية: متبقي {limit} رسائل",
+      trialActive: "تجربة Pro: متبقي {remaining}/{limit} رسائل",
+      trialActiveWithTime: "تجربة Pro: متبقي {remaining}/{limit} رسائل · {time}",
+      trialEnded: "انتهت فترة التجربة المجانية",
+      upgradeToPro: "ترقية إلى Pro",
       selectModel: "اختر نموذج الذكاء الاصطناعي",
       modelCapabilities: "نماذج Gemini والسحابة",
       contextWindow: "سياق",
@@ -1044,6 +1065,9 @@ export const dictionaries: Record<Locale, Dictionary> = {
       artifactViewportDesktop: "حاسوب",
       artifactViewportMobile: "هاتف",
       artifactReload: "إعادة تحميل",
+      artifactCopyLog: "نسخ السجل",
+      artifactShowChanges: "عرض التغييرات ({count})",
+      artifactHideChanges: "إخفاء التغييرات",
       artifactDownload: "تنزيل",
       artifactClose: "إغلاق",
       artifactConsole: "وحدة التحكم",
@@ -1109,7 +1133,7 @@ export const dictionaries: Record<Locale, Dictionary> = {
       stop: "إيقاف التوليد",
       attachFile: "إرفاق صورة أو PDF أو ملف برمجي",
       removeAttachment: "إزالة المرفق",
-      shortcutHint: "Enter للإرسال · Shift+Enter لسطر جديد · Ctrl/⌘+K لمحادثة جديدة",
+      shortcutHint: "Enter للإرسال · Shift+Enter لسطر جديد · Ctrl/⌘+K لوحة الأوامر · Ctrl/⌘+Shift+K لمحادثة جديدة",
       maxAttachmentsToast: "يمكنك إرفاق ما يصل إلى 5 ملفات في كل رسالة.",
       blockedFileToast: "الملفات التنفيذية محظورة لدواعي الأمان.",
       unsupportedFileToast:

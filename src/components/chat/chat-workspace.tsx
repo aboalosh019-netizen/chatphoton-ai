@@ -165,15 +165,16 @@ export function ChatWorkspace() {
       onDragOver={handleWorkspaceDragOver}
       onDragLeave={handleWorkspaceDragLeave}
       onDrop={handleWorkspaceDrop}
-      className="relative flex h-dvh min-w-0 flex-1 flex-col overflow-hidden"
+      className="relative flex h-dvh min-w-0 flex-1 flex-row overflow-hidden"
     >
+      <div className="relative flex min-w-0 flex-1 flex-col">
       <ChatHeader />
 
       <div className="relative flex min-h-0 flex-1 flex-col">
         <div
           ref={scrollContainerRef}
           onScroll={handleScroll}
-          className="flex flex-1 flex-col overflow-y-auto lg:max-w-[calc(100%-48%)]"
+          className="flex flex-1 flex-col overflow-y-auto"
         >
           {isLoadingConversation ? (
             <div className="flex flex-1 flex-col">
@@ -239,6 +240,7 @@ export function ChatWorkspace() {
       </div>
 
       {showDockedComposer && <ChatComposer layoutMode="docked" />}
+      </div>
 
       {workspaceDragActive && (
         <div className="bg-background/85 pointer-events-none absolute inset-0 z-30 flex items-center justify-center p-6">

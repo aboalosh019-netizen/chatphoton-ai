@@ -10,7 +10,6 @@ import {
   Sheet,
   SheetContent,
   SheetDescription,
-  SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
 import {
@@ -20,7 +19,7 @@ import {
   Copy,
   FileText,
   Loader2,
-  RotateCcw,
+  Undo2,
   Sparkles,
   Trash2,
   X,
@@ -172,6 +171,15 @@ export function ArtifactPreviewPanel({
   } = useNexaWorkspace();
   const [isPreviewMode, setIsPreviewMode] = useState(true);
   const [isMobileViewport, setIsMobileViewport] = useState(false);
+  const [showDiff, setShowDiff] = useState(false);
+  const [isDesktop, setIsDesktop] = useState(false);
+  useEffect(() => {
+    const mq = window.matchMedia("(min-width: 1024px)");
+    const update = () => setIsDesktop(mq.matches);
+    update();
+    mq.addEventListener("change", update);
+    return () => mq.removeEventListener("change", update);
+  }, []);
   const [reloadKey, setReloadKey] = useState(0);
   const [editedCode, setEditedCode] = useState("");
   const [previewCode, setPreviewCode] = useState("");
@@ -390,9 +398,9 @@ export function ArtifactPreviewPanel({
         width: "375px",
         maxWidth: "100%",
         margin: "0 auto",
-        border: "1px solid hsl(var(--border))",
+        border: "1px solid var(--border)",
         borderRadius: "0.75rem",
-        boxShadow: "0 10px 40px rgba(0,0,0,0.3)",
+        boxShadow: "var(--elevation-3)",
       } as React.CSSProperties;
     }
     return { width: "100%", height: "100%", border: 0 } as React.CSSProperties;
@@ -462,9 +470,9 @@ export function ArtifactPreviewPanel({
                   size="sm"
                   onClick={handleFixWithAI}
                   disabled={isStreaming}
-                  className="h-7 px-2.5 text-xs gap-1.5"
+                  className="h-9 px-2.5 text-xs gap-1.5 sm:h-7"
                 >
-                  <RotateCcw className="size-3" />
+                  <Undo2 className="size-3" />
                   {t.chat.artifactRepairRetry}
                 </Button>
               </div>
@@ -494,7 +502,7 @@ export function ArtifactPreviewPanel({
                   variant="outline"
                   size="sm"
                   onClick={handleDiscardProposal}
-                  className="h-7 px-2.5 text-xs gap-1"
+                  className="h-9 px-2.5 text-xs gap-1 sm:h-7"
                 >
                   <X className="size-3" />
                   {t.chat.artifactRepairDiscard}
@@ -503,13 +511,24 @@ export function ArtifactPreviewPanel({
                   type="button"
                   size="sm"
                   onClick={handleApplyProposal}
-                  className="h-7 px-2.5 text-xs gap-1"
+                  className="h-9 px-2.5 text-xs gap-1 sm:h-7"
                 >
                   <Check className="size-3" />
                   {t.chat.artifactRepairApply}
                 </Button>
               </div>
             </div>
+            <button
+              type="button"
+              onClick={() => setShowDiff((v) => !v)}
+              aria-expanded={showDiff}
+              className="text-xs text-accent-blue self-start underline-offset-2 hover:underline"
+            >
+              {showDiff
+                ? t.chat.artifactHideChanges
+                : t.chat.artifactShowChanges.replace("{count}", String(proposalDiff.lines.length))}
+            </button>
+            {showDiff && (
             <div
               dir="ltr"
               className="flex-1 min-h-0 max-h-44 overflow-y-auto overflow-x-auto rounded border border-border bg-background/80 font-mono text-[11px] leading-relaxed p-2 text-left"
@@ -534,6 +553,7 @@ export function ArtifactPreviewPanel({
                 </div>
               ))}
             </div>
+            )}
           </div>
         )}
       </div>
@@ -543,7 +563,7 @@ export function ArtifactPreviewPanel({
     <div
       dir={dir}
       className={cn(
-        "flex flex-col bg-card border-border border-s lg:w-[48%] min-w-0 transition-all duration-200 h-dvh overflow-hidden",
+        "hidden lg:flex shrink-0 flex-col bg-card border-border border-s lg:w-[48%] min-w-0 transition-all duration-200 h-dvh overflow-hidden",
         isMobileViewport && "lg:w-[375px] lg:max-w-[375px]",
       )}
       role="region"
@@ -642,7 +662,7 @@ export function ArtifactPreviewPanel({
                     <li
                       key={index}
                       className={cn(
-                        "flex items-start gap-2 p-1.5 rounded break-words",
+                        "group flex items-start gap-2 p-1.5 rounded break-words",
                         log.level === "error" && "bg-destructive/5",
                         log.level === "warn" && "bg-warning/5",
                       )}
@@ -666,8 +686,9 @@ export function ArtifactPreviewPanel({
                         variant="ghost"
                         size="icon-sm"
                         onClick={() => handleCopyLog(log.message)}
-                        aria-label="Copy log"
-                        className="size-6 rounded hover:bg-muted opacity-0 group-hover:opacity-100"
+                        aria-label={t.chat.artifactCopyLog}
+                        title={t.chat.artifactCopyLog}
+                        className="size-6 rounded hover:bg-muted opacity-100 md:opacity-0 md:group-hover:opacity-100 focus-visible:opacity-100"
                       >
                         <Copy className="size-3" />
                       </Button>
@@ -683,19 +704,18 @@ export function ArtifactPreviewPanel({
   );
 
   const mobilePanel = (
-    <Sheet open={isOpen} onOpenChange={(open) => !open && onClose()}>
-      <SheetContent side={dir === "rtl" ? "left" : "right"} className="w-full max-w-sm sm:max-w-[420px] p-0 h-dvh flex flex-col pb-[env(safe-area-inset-bottom)]">
-        <SheetHeader className="p-4 border-b border-border">
-          <SheetTitle className="text-sm font-medium truncate">{t.chat.artifactPreview}</SheetTitle>
-          <SheetDescription className="text-xs">
-            {artifact?.language.toUpperCase()} · {artifact?.messageId.slice(0, 8)}
-          </SheetDescription>
-        </SheetHeader>
+    <Sheet open={isOpen && !isDesktop} onOpenChange={(open) => !open && onClose()}>
+      <SheetContent side={dir === "rtl" ? "left" : "right"} showCloseButton={false} className="w-full max-w-sm sm:max-w-[420px] p-0 h-dvh flex flex-col pb-[env(safe-area-inset-bottom)]">
+        <SheetTitle className="sr-only">{t.chat.artifactPreview}</SheetTitle>
+        <SheetDescription className="sr-only">
+          {artifact?.language.toUpperCase()}
+        </SheetDescription>
         <ArtifactPreviewToolbar
           isPreviewMode={isPreviewMode}
           isMobileViewport={false}
           onToggleMode={handleToggleMode}
           onToggleViewport={() => {}}
+          showViewportToggle={false}
           onReload={handleReload}
           onDownload={handleDownload}
           onClose={onClose}
@@ -784,7 +804,7 @@ export function ArtifactPreviewPanel({
                       <li
                         key={index}
                         className={cn(
-                          "flex items-start gap-2 p-1.5 rounded break-words",
+                          "group flex items-start gap-2 p-1.5 rounded break-words",
                           log.level === "error" && "bg-destructive/5",
                           log.level === "warn" && "bg-warning/5",
                         )}
@@ -808,8 +828,9 @@ export function ArtifactPreviewPanel({
                           variant="ghost"
                           size="icon-sm"
                           onClick={() => handleCopyLog(log.message)}
-                          aria-label="Copy log"
-                          className="size-6 rounded hover:bg-muted opacity-0 group-hover:opacity-100"
+                          aria-label={t.chat.artifactCopyLog}
+                        title={t.chat.artifactCopyLog}
+                          className="size-6 rounded hover:bg-muted opacity-100 md:opacity-0 md:group-hover:opacity-100 focus-visible:opacity-100"
                         >
                           <Copy className="size-3" />
                         </Button>

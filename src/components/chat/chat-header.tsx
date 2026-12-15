@@ -96,11 +96,13 @@ export function ChatHeader() {
   let trialBannerText: string | null = null;
   let trialExpiredLocally = false;
   if (showTrialBar && trial) {
+    const fill = (tpl: string, time = "") =>
+      tpl
+        .replace("{limit}", String(trial.messagesLimit))
+        .replace("{remaining}", String(trial.messagesRemaining))
+        .replace("{time}", time);
     if (trial.status === "eligible") {
-      trialBannerText =
-        locale === "ar"
-          ? `تجربة Pro المجانية: متبقي ${trial.messagesLimit} رسائل`
-          : `Pro Trial: ${trial.messagesLimit} free messages left`;
+      trialBannerText = fill(t.header.trialEligible);
     } else if (trial.status === "active") {
       const expiresMs = trial.expiresAt ? Date.parse(trial.expiresAt) : NaN;
       const diffMs =
@@ -108,10 +110,7 @@ export function ChatHeader() {
 
       if (diffMs !== null && diffMs <= 0) {
         trialExpiredLocally = true;
-        trialBannerText =
-          locale === "ar"
-            ? "انتهت فترة التجربة المجانية"
-            : "Your Free Trial has ended";
+        trialBannerText = t.header.trialEnded;
       } else {
         let timeStr = "";
         if (diffMs !== null) {
@@ -124,10 +123,9 @@ export function ChatHeader() {
             timeStr = hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`;
           }
         }
-        trialBannerText =
-          locale === "ar"
-            ? `تجربة Pro: متبقي ${trial.messagesRemaining}/${trial.messagesLimit} رسائل`
-            : `Pro Trial: ${trial.messagesRemaining}/${trial.messagesLimit} messages left`;
+        trialBannerText = timeStr
+          ? fill(t.header.trialActiveWithTime, timeStr)
+          : fill(t.header.trialActive);
       }
     }
   }
@@ -149,6 +147,7 @@ export function ChatHeader() {
     : "";
 
   return (
+    <>
     <header className="bg-background/95 border-border pt-safe ps-safe pe-safe sticky top-0 z-20 shrink-0 border-b">
       <div className="flex h-14 items-center justify-between gap-1.5 px-2.5 sm:gap-2.5 sm:px-5">
         {/* Start cluster: mobile menu trigger + brand or active thread menu */}
@@ -260,7 +259,7 @@ export function ChatHeader() {
             onClick={openCommandPalette}
             aria-label={t.commandPalette.open}
             title={`${t.commandPalette.open} (⌘K)`}
-            className="size-8.5 shrink-0 sm:size-8"
+            className="hidden size-8.5 shrink-0 sm:inline-flex sm:size-8"
           >
             <Command className="size-4" />
           </Button>
@@ -418,8 +417,20 @@ export function ChatHeader() {
         </div>
       </div>
 
+      <RenameConversationDialog
+        conversation={renamingOpen ? activeConversation : null}
+        onClose={() => setRenamingOpen(false)}
+        onRename={renameConversation}
+      />
+
+      <DeleteConversationDialog
+        conversation={deletingOpen ? activeConversation : null}
+        onClose={() => setDeletingOpen(false)}
+        onConfirmDelete={deleteConversation}
+      />
+    </header>
       {trialBannerText && (
-        <div className="border-border/60 bg-primary/5 flex items-center justify-between gap-2 border-t px-3 py-1 text-[11px] sm:px-5">
+        <div className="border-border/60 bg-primary/5 flex shrink-0 items-center justify-between gap-2 border-b px-3 py-1 text-xs sm:px-5">
           <div className="flex min-w-0 items-center gap-1.5">
             <Clock
               className={
@@ -436,22 +447,10 @@ export function ChatHeader() {
             href="/pricing"
             className="text-primary hover:text-primary/80 shrink-0 font-semibold underline-offset-2 hover:underline"
           >
-            {locale === "ar" ? "ترقية إلى Pro" : "Upgrade to Pro"}
+            {t.header.upgradeToPro}
           </Link>
         </div>
       )}
-
-      <RenameConversationDialog
-        conversation={renamingOpen ? activeConversation : null}
-        onClose={() => setRenamingOpen(false)}
-        onRename={renameConversation}
-      />
-
-      <DeleteConversationDialog
-        conversation={deletingOpen ? activeConversation : null}
-        onClose={() => setDeletingOpen(false)}
-        onConfirmDelete={deleteConversation}
-      />
-    </header>
+    </>
   );
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { Code2, Download, Layout, Loader2, Monitor, RotateCw, Smartphone, X, Terminal, Wrench, RotateCcw } from "lucide-react";
+import { Code2, Download, Layout, Loader2, Monitor, RotateCw, Smartphone, X, Terminal, Wrench, Undo2 } from "lucide-react";
 import { useLocale } from "@/components/providers/locale-provider";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -22,6 +22,7 @@ interface ArtifactPreviewToolbarProps {
   readonly isCodeDirty: boolean;
   readonly isStreaming: boolean;
   readonly isRepairing?: boolean;
+  readonly showViewportToggle?: boolean;
   readonly className?: string;
 }
 
@@ -42,6 +43,7 @@ export function ArtifactPreviewToolbar({
   isCodeDirty,
   isStreaming,
   isRepairing = false,
+  showViewportToggle = true,
   className,
 }: ArtifactPreviewToolbarProps) {
   const { t, dir } = useLocale();
@@ -50,7 +52,7 @@ export function ArtifactPreviewToolbar({
     <div
       dir={dir}
       className={cn(
-        "flex flex-wrap items-center gap-1.5 bg-card border-border border-b px-3 py-2 min-w-0 overflow-x-hidden",
+        "flex flex-nowrap items-center gap-1 bg-card border-border border-b px-3 py-2 min-w-0 overflow-x-hidden",
         className,
       )}
       role="toolbar"
@@ -69,12 +71,13 @@ export function ArtifactPreviewToolbar({
         >
           {isPreviewMode ? <Code2 className="size-4" /> : <Layout className="size-4" />}
         </Button>
-        <span className="hidden sm:inline-flex px-1 text-xs text-muted-foreground font-mono truncate">
+        <span className="inline-flex px-1 text-xs text-muted-foreground font-mono truncate">
           {isPreviewMode ? t.chat.artifactPreview : t.chat.artifactCode}
         </span>
       </div>
 
-      <div className="flex w-full justify-center items-center gap-1 shrink-0 min-w-0">
+      {showViewportToggle && (
+      <div className="flex items-center gap-1 shrink-0 min-w-0">
         <Button
           type="button"
           variant="ghost"
@@ -91,6 +94,7 @@ export function ArtifactPreviewToolbar({
           {isMobileViewport ? t.chat.artifactViewportMobile : t.chat.artifactViewportDesktop}
         </span>
       </div>
+      )}
 
       <div className="flex items-center gap-1 ms-auto shrink-0 min-w-0">
         <Button
@@ -144,7 +148,7 @@ export function ArtifactPreviewToolbar({
             title={t.chat.artifactCodeResetTooltip}
             className="size-7 rounded shrink-0"
           >
-            <RotateCcw className="size-4" />
+            <Undo2 className="size-4" />
           </Button>
         )}
 
