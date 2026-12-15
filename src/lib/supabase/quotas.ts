@@ -208,6 +208,10 @@ export async function loadAccountUsageSnapshot(params: {
 /**
  * Atomically consumes 1 message from the user's strictly separated bucket (`fast` or `pro`),
  * enforcing both the daily Fair-Use cap and the rolling 30-day cycle cap.
+ *
+ * When `failClosed` is `true` (used by repair-only cost-protected endpoints), any
+ * database/RPC error or malformed response returns `{ allowed: false, rpc_failed: true }`
+ * instead of falling back to process-local memory counters.
  */
 export async function consumeUserDailyQuota(params: {
   readonly supabase: SupabaseClient<Database>;
@@ -215,6 +219,7 @@ export async function consumeUserDailyQuota(params: {
   readonly plan: SubscriptionPlan;
   readonly isProModel: boolean;
   readonly now?: Date;
+  readonly failClosed?: boolean;
 }): Promise<ConsumeDailyQuotaRpcResult> {
   const now = params.now ?? new Date();
   const limit = getDailyQuotaLimit(params.plan, params.isProModel);
@@ -222,50 +227,93 @@ export async function consumeUserDailyQuota(params: {
   const usageDate = getCurrentUtcDateKey(now);
   const resetAt = getNextUtcMidnightIso(now);
   const cycleStartDate = getRollingCycleStartUtcDateKey(now);
+  const failClosed = params.failClosed === true;
+
+  const buildFailClosedResult = (): ConsumeDailyQuotaRpcResult => ({
+    allowed: false,
+    used: 0,
+    remaining: 0,
+    limit,
+    usage_date: usageDate,
+    reset_at: resetAt,
+    cap_period: "daily",
+    cycle_limit: cycleLimit,
+    rpc_failed: true,
+  });
 
   // Pre-verify rolling 30-day cycle cap against `daily_usage` so even DBs awaiting SQL re-sync enforce it.
-  const { data: cycleRows, error: cycleErr } = await params.supabase
-    .from("daily_usage")
-    .select("usage_date, messages_used, pro_model_messages_used")
-    .eq("user_id", params.userId)
-    .gte("usage_date", cycleStartDate)
-    .lte("usage_date", usageDate);
+  try {
+    const { data: cycleRows, error: cycleErr } = await params.supabase
+      .from("daily_usage")
+      .select("usage_date, messages_used, pro_model_messages_used")
+      .eq("user_id", params.userId)
+      .gte("usage_date", cycleStartDate)
+      .lte("usage_date", usageDate);
 
-  if (!cycleErr && Array.isArray(cycleRows)) {
-    let rollingUsed = 0;
-    let todayUsed = 0;
-    for (const row of cycleRows) {
-      const count = params.isProModel
-        ? (row.pro_model_messages_used ?? 0)
-        : (row.messages_used ?? 0);
-      rollingUsed += count;
-      if (row.usage_date === usageDate) {
-        todayUsed = count;
-      }
+    if (cycleErr && failClosed) {
+      return buildFailClosedResult();
     }
 
-    if (cycleLimit <= 0 || rollingUsed >= cycleLimit) {
-      return {
-        allowed: false,
-        used: todayUsed,
-        remaining: 0,
-        limit,
-        usage_date: usageDate,
-        reset_at: resetAt,
-        cap_period: limit <= 0 || todayUsed >= limit ? "daily" : "cycle_30d",
-        cycle_used: rollingUsed,
-        cycle_limit: cycleLimit,
-      };
+    if (!cycleErr && Array.isArray(cycleRows)) {
+      let rollingUsed = 0;
+      let todayUsed = 0;
+      for (const row of cycleRows) {
+        const count = params.isProModel
+          ? (row.pro_model_messages_used ?? 0)
+          : (row.messages_used ?? 0);
+        rollingUsed += count;
+        if (row.usage_date === usageDate) {
+          todayUsed = count;
+        }
+      }
+
+      if (cycleLimit <= 0 || rollingUsed >= cycleLimit) {
+        return {
+          allowed: false,
+          used: todayUsed,
+          remaining: 0,
+          limit,
+          usage_date: usageDate,
+          reset_at: resetAt,
+          cap_period: limit <= 0 || todayUsed >= limit ? "daily" : "cycle_30d",
+          cycle_used: rollingUsed,
+          cycle_limit: cycleLimit,
+        };
+      }
+    }
+  } catch {
+    if (failClosed) {
+      return buildFailClosedResult();
     }
   }
 
-  const { data, error } = await params.supabase.rpc("consume_daily_quota", {
-    p_user_id: params.userId,
-    p_is_pro_model: params.isProModel,
-    p_limit: limit,
-  });
+  let data: unknown;
+  let error: unknown;
+  try {
+    const rpcRes = await params.supabase.rpc("consume_daily_quota", {
+      p_user_id: params.userId,
+      p_is_pro_model: params.isProModel,
+      p_limit: limit,
+    });
+    data = rpcRes.data;
+    error = rpcRes.error;
+  } catch {
+    if (failClosed) {
+      return buildFailClosedResult();
+    }
+    return consumeFallbackMemoryQuota(
+      params.userId,
+      params.isProModel,
+      limit,
+      cycleLimit,
+      now,
+    );
+  }
 
   if (error || !data || typeof data !== "object" || Array.isArray(data)) {
+    if (failClosed) {
+      return buildFailClosedResult();
+    }
     // Graceful non-crashing fallback if Migration 003 has not been run yet locally.
     return consumeFallbackMemoryQuota(
       params.userId,
@@ -277,6 +325,9 @@ export async function consumeUserDailyQuota(params: {
   }
 
   const rec = data as Record<string, unknown>;
+  if (failClosed && typeof rec.allowed !== "boolean") {
+    return buildFailClosedResult();
+  }
   const capPeriod =
     rec.cap_period === "cycle_30d" ? ("cycle_30d" as const) : ("daily" as const);
 

@@ -47,6 +47,8 @@ export interface ChatStreamLockHandle {
   release: () => Promise<void>;
 }
 
+export type StreamLockFailureReason = "busy" | "unavailable";
+
 export type AcquireChatStreamLockResult =
   | {
       readonly acquired: true;
@@ -55,6 +57,7 @@ export type AcquireChatStreamLockResult =
   | {
       readonly acquired: false;
       readonly retryAfterSeconds: number;
+      readonly reason?: StreamLockFailureReason;
     };
 
 export interface AcquireChatStreamLockOptions {
@@ -65,6 +68,7 @@ export interface AcquireChatStreamLockOptions {
   readonly heartbeatIntervalMs?: number;
   readonly maxLifetimeMs?: number;
   readonly enableHeartbeat?: boolean;
+  readonly requireDistributed?: boolean;
 }
 
 interface MemoryStreamLease {
@@ -379,6 +383,7 @@ export async function acquireChatStreamLock(
         return {
           acquired: false,
           retryAfterSeconds: rpcDecision.retryAfterSeconds,
+          ...(options.requireDistributed ? { reason: "busy" as const } : {}),
         };
       }
 
@@ -397,6 +402,14 @@ export async function acquireChatStreamLock(
         }),
       };
     }
+  }
+
+  if (options.requireDistributed) {
+    return {
+      acquired: false,
+      retryAfterSeconds: 5,
+      reason: "unavailable",
+    };
   }
 
   // Fallback when Migration 005 RPC has not yet been applied in a local environment.

@@ -337,6 +337,295 @@ describe("GeminiProvider streaming & cancellation", () => {
   });
 });
 
+describe("Trusted system instruction separation & beforeUpstreamRequest timing (Gemini & OpenAI-compatible)", () => {
+  function buildMockSseResponse(): Response {
+    const encoder = new TextEncoder();
+    return new Response(
+      new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(
+            encoder.encode(
+              'data: {"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}\n\n',
+            ),
+          );
+          controller.enqueue(encoder.encode("data: [DONE]\n\n"));
+          controller.close();
+        },
+      }),
+      { status: 200, headers: { "Content-Type": "text/event-stream" } },
+    );
+  }
+
+  it("composes trustedSystemInstruction separately from user workspace preference in GeminiProvider", async () => {
+    const capturedSystemInstructions: (string | undefined)[] = [];
+    const provider = new GeminiProvider({
+      apiKey: "test-gemini-key",
+      clientFactory: () => ({
+        models: {
+          async generateContentStream(params) {
+            capturedSystemInstructions.push(params.config?.systemInstruction);
+            async function* gen(): AsyncGenerator<GenerateContentResponse> {
+              yield {
+                text: "ok",
+                candidates: [
+                  { finishReason: "STOP", content: { parts: [{ text: "ok" }] } },
+                ],
+              } as unknown as GenerateContentResponse;
+            }
+            return gen();
+          },
+        },
+      }),
+    });
+
+    // 1. Existing custom systemInstruction still appears as User workspace preference
+    await collectEvents(
+      provider.generateStream({
+        model: DEFAULT_MODEL_ID,
+        messages: [{ role: "user", content: "hi" }],
+        systemInstruction: "Speak concisely.",
+      }),
+    );
+
+    // 2. trustedSystemInstruction appears in its own trusted section (not User workspace preference)
+    await collectEvents(
+      provider.generateStream({
+        model: DEFAULT_MODEL_ID,
+        messages: [{ role: "user", content: "repair" }],
+        trustedSystemInstruction: "Strict repair policy.",
+      }),
+    );
+
+    // 3. Both instructions coexist while preserving foundational ChatPhoton prompt
+    await collectEvents(
+      provider.generateStream({
+        model: DEFAULT_MODEL_ID,
+        messages: [{ role: "user", content: "both" }],
+        systemInstruction: "Prefer bullet lists.",
+        trustedSystemInstruction: "Enforce strict schema.",
+      }),
+    );
+
+    // 4. Default chat behavior unchanged when trustedSystemInstruction is omitted
+    await collectEvents(
+      provider.generateStream({
+        model: DEFAULT_MODEL_ID,
+        messages: [{ role: "user", content: "plain" }],
+      }),
+    );
+
+    expect(capturedSystemInstructions).toHaveLength(4);
+
+    const [customOnly, trustedOnly, both, defaultChat] = capturedSystemInstructions;
+    expect(customOnly).toContain("ChatPhoton AI");
+    expect(customOnly).toContain("User workspace preference:\nSpeak concisely.");
+    expect(customOnly).not.toContain("Trusted system instruction:");
+
+    expect(trustedOnly).toContain("ChatPhoton AI");
+    expect(trustedOnly).toContain("Trusted system instruction:\nStrict repair policy.");
+    expect(trustedOnly).not.toContain("User workspace preference:");
+
+    expect(both).toContain("ChatPhoton AI");
+    expect(both).toContain("Trusted system instruction:\nEnforce strict schema.");
+    expect(both).toContain("User workspace preference:\nPrefer bullet lists.");
+
+    expect(defaultChat).toContain("ChatPhoton AI");
+    expect(defaultChat).not.toContain("Trusted system instruction:");
+    expect(defaultChat).not.toContain("User workspace preference:");
+  });
+
+  it("composes trustedSystemInstruction separately from user workspace preference in OpenAICompatibleProvider", async () => {
+    const capturedSystemContents: string[] = [];
+    const fakeFetch: typeof fetch = async (_url, init) => {
+      const parsed = JSON.parse(String(init?.body ?? "{}")) as {
+        messages?: { role: string; content: string }[];
+      };
+      const sysMsg = parsed.messages?.find((m) => m.role === "system");
+      capturedSystemContents.push(sysMsg?.content ?? "");
+      return buildMockSseResponse();
+    };
+
+    const provider = new OpenAICompatibleProvider({
+      baseUrl: "http://127.0.0.1:8080/v1",
+      nodeEnv: "development",
+      fetchImpl: fakeFetch,
+    });
+
+    await collectEvents(
+      provider.generateStream({
+        model: "local-qwen",
+        messages: [{ role: "user", content: "hi" }],
+        systemInstruction: "Use formal tone.",
+      }),
+    );
+
+    await collectEvents(
+      provider.generateStream({
+        model: "local-qwen",
+        messages: [{ role: "user", content: "repair" }],
+        trustedSystemInstruction: "Strict repair policy.",
+      }),
+    );
+
+    await collectEvents(
+      provider.generateStream({
+        model: "local-qwen",
+        messages: [{ role: "user", content: "both" }],
+        systemInstruction: "Use formal tone.",
+        trustedSystemInstruction: "Strict repair policy.",
+      }),
+    );
+
+    await collectEvents(
+      provider.generateStream({
+        model: "local-qwen",
+        messages: [{ role: "user", content: "plain" }],
+      }),
+    );
+
+    expect(capturedSystemContents).toHaveLength(4);
+    const [customOnly, trustedOnly, both, defaultChat] = capturedSystemContents;
+
+    expect(customOnly).toContain("ChatPhoton AI");
+    expect(customOnly).toContain("User workspace preference:\nUse formal tone.");
+    expect(customOnly).not.toContain("Trusted system instruction:");
+
+    expect(trustedOnly).toContain("ChatPhoton AI");
+    expect(trustedOnly).toContain("Trusted system instruction:\nStrict repair policy.");
+    expect(trustedOnly).not.toContain("User workspace preference:");
+
+    expect(both).toContain("ChatPhoton AI");
+    expect(both).toContain("Trusted system instruction:\nStrict repair policy.");
+    expect(both).toContain("User workspace preference:\nUse formal tone.");
+
+    expect(defaultChat).toContain("ChatPhoton AI");
+    expect(defaultChat).not.toContain("Trusted system instruction:");
+    expect(defaultChat).not.toContain("User workspace preference:");
+  });
+
+  it("invokes beforeUpstreamRequest immediately before Gemini upstream call, skips on local config errors, and blocks upstream on callback error", async () => {
+    const timeline: string[] = [];
+    const geminiCallSpy = vi.fn(async () => {
+      timeline.push("upstream_call");
+      async function* gen(): AsyncGenerator<GenerateContentResponse> {
+        yield {
+          text: "ok",
+          candidates: [
+            { finishReason: "STOP", content: { parts: [{ text: "ok" }] } },
+          ],
+        } as unknown as GenerateContentResponse;
+      }
+      return gen();
+    });
+
+    const provider = new GeminiProvider({
+      apiKey: "test-gemini-key",
+      clientFactory: () => ({ models: { generateContentStream: geminiCallSpy } }),
+    });
+
+    await collectEvents(
+      provider.generateStream({
+        model: DEFAULT_MODEL_ID,
+        messages: [{ role: "user", content: "hi" }],
+        beforeUpstreamRequest: async () => {
+          timeline.push("before_upstream");
+        },
+      }),
+    );
+    expect(timeline).toEqual(["before_upstream", "upstream_call"]);
+    expect(geminiCallSpy).toHaveBeenCalledTimes(1);
+
+    // Callback error propagates without invoking upstream
+    geminiCallSpy.mockClear();
+    await expect(
+      collectEvents(
+        provider.generateStream({
+          model: DEFAULT_MODEL_ID,
+          messages: [{ role: "user", content: "hi" }],
+          beforeUpstreamRequest: async () => {
+            throw new Error("QUOTA_DENIED");
+          },
+        }),
+      ),
+    ).rejects.toThrow("QUOTA_DENIED");
+    expect(geminiCallSpy).not.toHaveBeenCalled();
+
+    // Local validation failure (missing API key) must NOT invoke beforeUpstreamRequest
+    vi.stubEnv("GEMINI_API_KEY", "");
+    const unconfiguredHook = vi.fn();
+    const unconfiguredProvider = new GeminiProvider();
+    const unconfiguredEvents = await collectEvents(
+      unconfiguredProvider.generateStream({
+        model: DEFAULT_MODEL_ID,
+        messages: [{ role: "user", content: "hi" }],
+        beforeUpstreamRequest: unconfiguredHook,
+      }),
+    );
+    vi.unstubAllEnvs();
+    expect(unconfiguredEvents[0]?.type).toBe("error");
+    expect(unconfiguredHook).not.toHaveBeenCalled();
+  });
+
+  it("invokes beforeUpstreamRequest immediately before OpenAI-compatible fetch, skips on local URL errors, and blocks fetch on callback error", async () => {
+    const timeline: string[] = [];
+    const fetchSpy = vi.fn<typeof fetch>(async () => {
+      timeline.push("upstream_fetch");
+      return buildMockSseResponse();
+    });
+
+    const provider = new OpenAICompatibleProvider({
+      baseUrl: "http://127.0.0.1:8080/v1",
+      nodeEnv: "development",
+      fetchImpl: fetchSpy,
+    });
+
+    await collectEvents(
+      provider.generateStream({
+        model: "local-qwen",
+        messages: [{ role: "user", content: "hi" }],
+        beforeUpstreamRequest: async () => {
+          timeline.push("before_upstream");
+        },
+      }),
+    );
+    expect(timeline).toEqual(["before_upstream", "upstream_fetch"]);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+
+    // Callback error propagates without invoking fetch
+    fetchSpy.mockClear();
+    await expect(
+      collectEvents(
+        provider.generateStream({
+          model: "local-qwen",
+          messages: [{ role: "user", content: "hi" }],
+          beforeUpstreamRequest: async () => {
+            throw new Error("QUOTA_DENIED");
+          },
+        }),
+      ),
+    ).rejects.toThrow("QUOTA_DENIED");
+    expect(fetchSpy).not.toHaveBeenCalled();
+
+    // Local URL validation failure (SSRF private IP) must NOT invoke beforeUpstreamRequest
+    const invalidUrlHook = vi.fn();
+    const invalidUrlProvider = new OpenAICompatibleProvider({
+      baseUrl: "http://169.254.169.254/latest/meta-data",
+      nodeEnv: "production",
+      fetchImpl: fetchSpy,
+    });
+    const invalidEvents = await collectEvents(
+      invalidUrlProvider.generateStream({
+        model: "local-qwen",
+        messages: [{ role: "user", content: "hi" }],
+        beforeUpstreamRequest: invalidUrlHook,
+      }),
+    );
+    expect(invalidEvents[0]?.type).toBe("error");
+    expect(invalidUrlHook).not.toHaveBeenCalled();
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+});
+
 describe("pre-flight server-side moderation (EN & AR)", () => {
   it("permits benign engineering, security-defensive, and Arabic prompts", () => {
     expect(

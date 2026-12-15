@@ -113,6 +113,19 @@ export interface Dictionary {
     readonly artifactConsoleErrorCount: string;
     readonly artifactFixWithAI: string;
     readonly artifactFixWithAITooltip: string;
+    readonly artifactRepairLoading: string;
+    readonly artifactRepairCancel: string;
+    readonly artifactRepairProposalTitle: string;
+    readonly artifactRepairPatchesApplied: string;
+    readonly artifactRepairApply: string;
+    readonly artifactRepairDiscard: string;
+    readonly artifactRepairErrorTitle: string;
+    readonly artifactRepairRetry: string;
+    readonly artifactRepairDismiss: string;
+    readonly artifactRepairAppliedToast: string;
+    readonly artifactRepairUnsupportedLang: string;
+    readonly artifactRepairSignInRequired: string;
+    readonly artifactRepairNetworkError: string;
     readonly artifactCodeEditable: string;
     readonly artifactCodeReset: string;
     readonly artifactCodeResetTooltip: string;
@@ -540,7 +553,23 @@ export const dictionaries: Record<Locale, Dictionary> = {
       artifactConsoleClear: "Clear",
       artifactConsoleErrorCount: "Errors",
       artifactFixWithAI: "Fix with AI",
-      artifactFixWithAITooltip: "Send errors and current code to AI for a fix",
+      artifactFixWithAITooltip: "Repair console errors with AI",
+      artifactRepairLoading: "Repairing artifact…",
+      artifactRepairCancel: "Cancel",
+      artifactRepairProposalTitle: "Proposed AI fix",
+      artifactRepairPatchesApplied: "{count} patch(es) ready to review",
+      artifactRepairApply: "Apply fix",
+      artifactRepairDiscard: "Discard",
+      artifactRepairErrorTitle: "Artifact repair failed",
+      artifactRepairRetry: "Retry",
+      artifactRepairDismiss: "Dismiss",
+      artifactRepairAppliedToast: "Artifact fix applied",
+      artifactRepairUnsupportedLang:
+        "AI repair is only available for HTML and SVG artifacts.",
+      artifactRepairSignInRequired:
+        "Sign in to use AI artifact repair.",
+      artifactRepairNetworkError:
+        "Could not reach the repair service. Your original code was kept unchanged.",
       artifactCodeEditable: "Code (editable)",
       artifactCodeReset: "Reset",
       artifactCodeResetTooltip: "Reset to original code",
@@ -1022,7 +1051,23 @@ export const dictionaries: Record<Locale, Dictionary> = {
       artifactConsoleClear: "مسح",
       artifactConsoleErrorCount: "الأخطاء",
       artifactFixWithAI: "إصلاح بالذكاء الاصطناعي",
-      artifactFixWithAITooltip: "إرسال الأخطاء والشيفرة الحالية للذكاء الاصطناعي للإصلاح",
+      artifactFixWithAITooltip: "إصلاح أخطاء وحدة التحكم بالذكاء الاصطناعي",
+      artifactRepairLoading: "جارٍ إصلاح الشيفرة…",
+      artifactRepairCancel: "إلغاء",
+      artifactRepairProposalTitle: "الإصلاح المقترح بالذكاء الاصطناعي",
+      artifactRepairPatchesApplied: "{count} تصحيح جاهز للمراجعة",
+      artifactRepairApply: "تطبيق الإصلاح",
+      artifactRepairDiscard: "تجاهل",
+      artifactRepairErrorTitle: "فشل إصلاح الشيفرة",
+      artifactRepairRetry: "إعادة المحاولة",
+      artifactRepairDismiss: "إغلاق",
+      artifactRepairAppliedToast: "تم تطبيق إصلاح الشيفرة",
+      artifactRepairUnsupportedLang:
+        "الإصلاح بالذكاء الاصطناعي متاح لشيفرات HTML و SVG فقط.",
+      artifactRepairSignInRequired:
+        "سجّل الدخول لاستخدام الإصلاح بالذكاء الاصطناعي.",
+      artifactRepairNetworkError:
+        "تعذّر الوصول إلى خدمة الإصلاح. تم الاحتفاظ بالشيفرة الأصلية دون تغيير.",
       artifactCodeEditable: "الشيفرة (قابلة للتحرير)",
       artifactCodeReset: "إعادة تعيين",
       artifactCodeResetTooltip: "إعادة تعيين إلى الشيفرة الأصلية",

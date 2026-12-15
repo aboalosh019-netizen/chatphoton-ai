@@ -150,6 +150,7 @@ export function resetRateLimitBucketsForTests(): void {
 }
 
 export const ROUTE_RATE_LIMITS = {
+  artifactRepairUser: { limit: 12, windowMs: 60_000 },
   conversationsRead: { limit: 60, windowMs: 60_000 },
   conversationsWrite: { limit: 30, windowMs: 60_000 },
   preferencesWrite: { limit: 20, windowMs: 60_000 },

@@ -320,11 +320,16 @@ interface OpenAIChatMessage {
 function buildOpenAIMessages(
   messages: readonly AIMessage[],
   systemInstruction?: string,
+  trustedSystemInstruction?: string,
 ): OpenAIChatMessage[] {
   const formatted: OpenAIChatMessage[] = [
     {
       role: "system",
-      content: buildNexaSystemInstruction(systemInstruction),
+      content: buildNexaSystemInstruction(
+        systemInstruction,
+        false,
+        trustedSystemInstruction,
+      ),
     },
   ];
 
@@ -462,6 +467,7 @@ export interface OpenAICompatibleProviderConfig {
 
 export class OpenAICompatibleProvider implements AIProvider {
   readonly id = "openai-compatible" as const;
+  readonly supportsBeforeUpstreamRequestHook = true as const;
   private readonly customConfig?: OpenAICompatibleProviderConfig;
 
   constructor(config?: OpenAICompatibleProviderConfig) {
@@ -633,6 +639,37 @@ export class OpenAICompatibleProvider implements AIProvider {
     );
 
     const fetchFn = this.customConfig?.fetchImpl ?? fetch;
+    const requestBody = JSON.stringify({
+      model: upstreamModelId,
+      stream: true,
+      messages: buildOpenAIMessages(
+        options.messages,
+        options.systemInstruction,
+        options.trustedSystemInstruction,
+      ),
+      max_tokens: options.maxOutputTokens ?? 2000,
+      ...(options.temperature !== undefined
+        ? { temperature: options.temperature }
+        : {}),
+      ...(isVeniceModel
+        ? {
+            venice_parameters: {
+              include_venice_system_prompt: false,
+            },
+          }
+        : {}),
+    });
+
+    if (options.signal?.aborted) {
+      return;
+    }
+
+    if (options.beforeUpstreamRequest) {
+      await options.beforeUpstreamRequest();
+      if (options.signal?.aborted) {
+        return;
+      }
+    }
 
     let response: Response;
     try {
@@ -640,25 +677,7 @@ export class OpenAICompatibleProvider implements AIProvider {
         method: "POST",
         headers,
         signal: options.signal,
-        body: JSON.stringify({
-          model: upstreamModelId,
-          stream: true,
-          messages: buildOpenAIMessages(
-            options.messages,
-            options.systemInstruction,
-          ),
-          max_tokens: options.maxOutputTokens ?? 2000,
-          ...(options.temperature !== undefined
-            ? { temperature: options.temperature }
-            : {}),
-          ...(isVeniceModel
-            ? {
-                venice_parameters: {
-                  include_venice_system_prompt: false,
-                },
-              }
-            : {}),
-        }),
+        body: requestBody,
       });
     } catch (err) {
       if (

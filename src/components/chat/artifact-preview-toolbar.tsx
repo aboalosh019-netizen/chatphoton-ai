@@ -1,6 +1,6 @@
 "use client";
 
-import { Code2, Download, Layout, Monitor, RotateCw, Smartphone, X, Terminal, Wrench, RotateCcw } from "lucide-react";
+import { Code2, Download, Layout, Loader2, Monitor, RotateCw, Smartphone, X, Terminal, Wrench, RotateCcw } from "lucide-react";
 import { useLocale } from "@/components/providers/locale-provider";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -21,6 +21,7 @@ interface ArtifactPreviewToolbarProps {
   readonly onResetCode: () => void;
   readonly isCodeDirty: boolean;
   readonly isStreaming: boolean;
+  readonly isRepairing?: boolean;
   readonly className?: string;
 }
 
@@ -40,6 +41,7 @@ export function ArtifactPreviewToolbar({
   onResetCode,
   isCodeDirty,
   isStreaming,
+  isRepairing = false,
   className,
 }: ArtifactPreviewToolbarProps) {
   const { t, dir } = useLocale();
@@ -118,12 +120,17 @@ export function ArtifactPreviewToolbar({
             variant="ghost"
             size="icon-sm"
             onClick={onFixWithAI}
-            disabled={isStreaming}
-            aria-label={t.chat.artifactFixWithAITooltip}
-            title={t.chat.artifactFixWithAITooltip}
+            disabled={isStreaming || isRepairing}
+            aria-busy={isRepairing}
+            aria-label={isRepairing ? t.chat.artifactRepairLoading : t.chat.artifactFixWithAITooltip}
+            title={isRepairing ? t.chat.artifactRepairLoading : t.chat.artifactFixWithAITooltip}
             className="size-7 rounded shrink-0 text-accent-blue hover:bg-accent-blue/10"
           >
-            <Wrench className="size-4" />
+            {isRepairing ? (
+              <Loader2 className="size-4 animate-spin" />
+            ) : (
+              <Wrench className="size-4" />
+            )}
           </Button>
         )}
 

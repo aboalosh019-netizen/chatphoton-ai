@@ -193,3 +193,80 @@ describe("supabase/migrations/005_chat_stream_concurrency_lock.sql", () => {
     expect(sql005.match(/revoke all on function/gi)?.length ?? 0).toBe(3);
   });
 });
+
+describe("supabase/migrations/006_quota_reservations.sql", () => {
+  const sql006Path = resolve(
+    process.cwd(),
+    "supabase/migrations/006_quota_reservations.sql",
+  );
+  const sql006 = readFileSync(sql006Path, "utf8");
+
+  it("creates public.quota_reservations with strict constraints, partial indexes, RLS, and zero client policies", () => {
+    expect(sql006).toContain("create table if not exists public.quota_reservations");
+    expect(sql006).toContain(
+      "constraint uq_quota_reservations_user_idempotency unique (user_id, idempotency_key)",
+    );
+    expect(sql006).toContain(
+      "constraint chk_quota_reservations_expires_after_reserved",
+    );
+    expect(sql006).toContain(
+      "constraint chk_quota_reservations_status_timestamps",
+    );
+    expect(sql006).toContain("idx_quota_reservations_active_user_bucket_date");
+    expect(sql006).toContain("idx_quota_reservations_active_user_expires");
+    expect(sql006).toContain("idx_quota_reservations_active_expires");
+    expect(sql006).toContain(
+      "alter table public.quota_reservations enable row level security;",
+    );
+    expect(sql006).toContain(
+      "revoke all on table public.quota_reservations from public, anon, authenticated;",
+    );
+    expect(sql006).not.toMatch(
+      /create policy[^;]*?on public\.quota_reservations/i,
+    );
+  });
+
+  it("enforces immutability and delete-protection triggers plus all four hardened SECURITY DEFINER quota RPCs", () => {
+    for (const errCode of [
+      "IMMUTABLE_USAGE_DATE",
+      "IMMUTABLE_RESERVATION_FIELDS",
+      "TERMINAL_RESERVATION_IMMUTABLE",
+      "INVALID_RESERVATION_STATUS_TRANSITION",
+      "ACTIVE_RESERVATION_DELETE_FORBIDDEN",
+      "FORBIDDEN_CLOCK_OVERRIDE",
+      "ATTEMPT_TOKEN_MISMATCH",
+      "BUCKET_MISMATCH",
+      "ALREADY_COMMITTED",
+      "RESERVATION_CLOSED",
+      "RESERVATION_EXPIRED",
+      "RESERVATION_RELEASED",
+    ]) {
+      expect(sql006).toContain(errCode);
+    }
+
+    expect(sql006).toContain(
+      "drop function if exists public.consume_daily_quota(uuid, boolean, integer) restrict;",
+    );
+
+    for (const fn of [
+      "public.consume_daily_quota(",
+      "public.reserve_daily_quota(",
+      "public.commit_quota_reservation(",
+      "public.release_quota_reservation(",
+    ]) {
+      expect(sql006).toContain(`create or replace function ${fn}`);
+    }
+
+    expect(sql006.match(/security definer/gi)?.length ?? 0).toBeGreaterThanOrEqual(
+      6,
+    );
+    expect(sql006.match(/set search_path = ''/gi)?.length ?? 0).toBeGreaterThanOrEqual(
+      6,
+    );
+    expect(
+      sql006.match(/perform pg_catalog\.pg_advisory_xact_lock\(/g)?.length ?? 0,
+    ).toBe(4);
+    expect(sql006).toContain("'chatphoton:quota:'");
+    expect(sql006).toContain("notify pgrst, 'reload schema';");
+  });
+});

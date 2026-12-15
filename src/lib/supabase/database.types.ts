@@ -40,13 +40,96 @@ export type StoredMessageMetadataJson = {
 export type ConsumeDailyQuotaRpcResult = {
   allowed: boolean;
   used: number;
+  reserved?: number;
   remaining: number;
   limit: number;
   usage_date: string;
   reset_at: string;
   cap_period?: "daily" | "cycle_30d";
   cycle_used?: number;
+  cycle_reserved?: number;
   cycle_limit?: number;
+  rpc_failed?: boolean;
+};
+
+export type QuotaReservationStatus =
+  | "reserved"
+  | "committed"
+  | "released"
+  | "expired";
+
+export type ReserveDailyQuotaErrorCode =
+  | "ATTEMPT_TOKEN_MISMATCH"
+  | "BUCKET_MISMATCH"
+  | "ALREADY_COMMITTED"
+  | "RESERVATION_CLOSED"
+  | "QUOTA_EXCEEDED";
+
+export type ReserveDailyQuotaRpcResult = {
+  allowed: boolean;
+  status: QuotaReservationStatus | "denied";
+  replayed: boolean;
+  error: ReserveDailyQuotaErrorCode | null;
+  reservation_id: string | null;
+  idempotency_key: string;
+  expires_at: string | null;
+  used: number;
+  reserved: number;
+  remaining: number;
+  limit: number;
+  cap_period: "daily" | "cycle_30d";
+  cycle_used: number;
+  cycle_reserved: number;
+  cycle_limit: number;
+  usage_date: string;
+  reset_at: string;
+  rpc_failed?: boolean;
+};
+
+export type CommitQuotaReservationErrorCode =
+  | "NOT_FOUND"
+  | "ATTEMPT_TOKEN_MISMATCH"
+  | "RESERVATION_RELEASED"
+  | "RESERVATION_EXPIRED";
+
+export type CommitQuotaReservationRpcResult = {
+  ok: boolean;
+  status:
+    | "committed"
+    | "not_found"
+    | "token_mismatch"
+    | "released"
+    | "expired";
+  already_committed: boolean;
+  error: CommitQuotaReservationErrorCode | null;
+  reservation_id: string | null;
+  idempotency_key: string;
+  usage_date: string | null;
+  used: number | null;
+  committed_at: string | null;
+  rpc_failed?: boolean;
+};
+
+export type ReleaseQuotaReservationErrorCode =
+  | "NOT_FOUND"
+  | "ATTEMPT_TOKEN_MISMATCH"
+  | "ALREADY_COMMITTED";
+
+export type ReleaseQuotaReservationRpcResult = {
+  ok: boolean;
+  status:
+    | "released"
+    | "expired"
+    | "not_found"
+    | "token_mismatch"
+    | "committed";
+  already_closed: boolean;
+  error: ReleaseQuotaReservationErrorCode | null;
+  reservation_id: string | null;
+  idempotency_key: string;
+  usage_date: string | null;
+  resolved_at: string | null;
+  rpc_failed?: boolean;
 };
 
 export type RedeemProCodeRpcResult =
@@ -312,6 +395,54 @@ export type Database = {
         };
         Relationships: [];
       };
+      quota_reservations: {
+        Row: {
+          id: string;
+          user_id: string;
+          idempotency_key: string;
+          attempt_token_hash: string;
+          is_pro_model: boolean;
+          usage_date: string;
+          status: QuotaReservationStatus;
+          reserved_at: string;
+          expires_at: string;
+          committed_at: string | null;
+          released_at: string | null;
+          expired_at: string | null;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          idempotency_key: string;
+          attempt_token_hash: string;
+          is_pro_model: boolean;
+          usage_date: string;
+          status?: QuotaReservationStatus;
+          reserved_at?: string;
+          expires_at: string;
+          committed_at?: string | null;
+          released_at?: string | null;
+          expired_at?: string | null;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          user_id?: string;
+          idempotency_key?: string;
+          attempt_token_hash?: string;
+          is_pro_model?: boolean;
+          usage_date?: string;
+          status?: QuotaReservationStatus;
+          reserved_at?: string;
+          expires_at?: string;
+          committed_at?: string | null;
+          released_at?: string | null;
+          expired_at?: string | null;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
     };
     Views: Record<string, never>;
     Functions: {
@@ -320,6 +451,37 @@ export type Database = {
           p_user_id: string;
           p_is_pro_model: boolean;
           p_limit: number;
+          p_now?: string | null;
+        };
+        Returns: Json;
+      };
+      reserve_daily_quota: {
+        Args: {
+          p_user_id: string;
+          p_is_pro_model: boolean;
+          p_limit: number;
+          p_idempotency_key: string;
+          p_attempt_token: string;
+          p_ttl_seconds?: number;
+          p_now?: string | null;
+        };
+        Returns: Json;
+      };
+      commit_quota_reservation: {
+        Args: {
+          p_user_id: string;
+          p_idempotency_key: string;
+          p_attempt_token: string;
+          p_now?: string | null;
+        };
+        Returns: Json;
+      };
+      release_quota_reservation: {
+        Args: {
+          p_user_id: string;
+          p_idempotency_key: string;
+          p_attempt_token: string;
+          p_now?: string | null;
         };
         Returns: Json;
       };
@@ -369,3 +531,5 @@ export type DailyUsageRow = Database["public"]["Tables"]["daily_usage"]["Row"];
 export type RedeemCodeRow = Database["public"]["Tables"]["redeem_codes"]["Row"];
 export type RedeemRedemptionRow =
   Database["public"]["Tables"]["redeem_redemptions"]["Row"];
+export type QuotaReservationRow =
+  Database["public"]["Tables"]["quota_reservations"]["Row"];

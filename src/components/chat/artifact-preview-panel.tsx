@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { toast } from "sonner";
 
 import { ArtifactPreviewToolbar } from "@/components/chat/artifact-preview-toolbar";
 import { useLocale } from "@/components/providers/locale-provider";
@@ -12,8 +13,24 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
-import { ChevronUp, Trash2, Copy, FileText } from "lucide-react";
+import {
+  AlertCircle,
+  Check,
+  ChevronUp,
+  Copy,
+  FileText,
+  Loader2,
+  RotateCcw,
+  Sparkles,
+  Trash2,
+  X,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
+import {
+  buildArtifactKey,
+  computeRepairDiffPreview,
+  isProposalApplicable,
+} from "@/lib/artifacts/repair-client";
 import { cn } from "@/lib/utils";
 
 interface ConsoleLogEntry {
@@ -146,7 +163,13 @@ export function ArtifactPreviewPanel({
   dir,
 }: ArtifactPreviewPanelProps) {
   const { t } = useLocale();
-  const { isStreaming, fixArtifactWithAI } = useNexaWorkspace();
+  const {
+    isStreaming,
+    artifactRepair,
+    fixArtifactWithAI,
+    cancelArtifactRepair,
+    discardArtifactRepair,
+  } = useNexaWorkspace();
   const [isPreviewMode, setIsPreviewMode] = useState(true);
   const [isMobileViewport, setIsMobileViewport] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
@@ -229,24 +252,76 @@ export function ArtifactPreviewPanel({
   const handleToggleConsole = useCallback(() => setIsConsoleOpen((prev) => !prev), []);
   const handleClearConsole = useCallback(() => setConsoleLogs([]), []);
 
-  const handleCodeChange = useCallback((next: string) => {
-    setEditedCode(next);
-    setIsCodeDirty(next !== originalCodeRef.current);
-    if (debounceTimerRef.current) {
-      clearTimeout(debounceTimerRef.current);
+  const currentArtifactKey = useMemo(
+    () => (artifact ? buildArtifactKey(artifact) : null),
+    [artifact],
+  );
+
+  const isRepairForCurrentArtifact =
+    currentArtifactKey !== null &&
+    artifactRepair.artifactKey === currentArtifactKey;
+
+  const isRepairing =
+    isRepairForCurrentArtifact && artifactRepair.status === "loading";
+
+  const activeProposal = useMemo(() => {
+    if (
+      !isRepairForCurrentArtifact ||
+      artifactRepair.status !== "success" ||
+      !artifactRepair.proposal
+    ) {
+      return null;
     }
-    debounceTimerRef.current = setTimeout(() => {
-      if (isMountedRef.current) {
-        setPreviewCode(next);
-        setReloadKey((k) => k + 1);
+    return isProposalApplicable(
+      artifactRepair.proposal,
+      currentArtifactKey,
+      editedCode,
+    )
+      ? artifactRepair.proposal
+      : null;
+  }, [
+    artifactRepair.proposal,
+    artifactRepair.status,
+    currentArtifactKey,
+    editedCode,
+    isRepairForCurrentArtifact,
+  ]);
+
+  const proposalDiff = useMemo(() => {
+    if (!activeProposal) return null;
+    return computeRepairDiffPreview(
+      activeProposal.baseCode,
+      activeProposal.repairedCode,
+    );
+  }, [activeProposal]);
+
+  const handleCodeChange = useCallback(
+    (next: string) => {
+      setEditedCode(next);
+      setIsCodeDirty(next !== originalCodeRef.current);
+      if (artifactRepair.status !== "idle") {
+        discardArtifactRepair();
       }
-    }, 400);
-  }, []);
+      if (debounceTimerRef.current) {
+        clearTimeout(debounceTimerRef.current);
+      }
+      debounceTimerRef.current = setTimeout(() => {
+        if (isMountedRef.current) {
+          setPreviewCode(next);
+          setReloadKey((k) => k + 1);
+        }
+      }, 400);
+    },
+    [artifactRepair.status, discardArtifactRepair],
+  );
 
   const handleResetCode = useCallback(() => {
     setEditedCode(originalCodeRef.current);
     setPreviewCode(originalCodeRef.current);
     setIsCodeDirty(false);
+    if (artifactRepair.status !== "idle") {
+      discardArtifactRepair();
+    }
     if (debounceTimerRef.current) {
       clearTimeout(debounceTimerRef.current);
     }
@@ -255,19 +330,35 @@ export function ArtifactPreviewPanel({
         setReloadKey((k) => k + 1);
       }
     }, 400);
-  }, []);
+  }, [artifactRepair.status, discardArtifactRepair]);
 
   const handleFixWithAI = useCallback(() => {
-    if (!artifact) return;
+    if (!artifact || isRepairing) return;
     const errorMessages = consoleLogs
       .filter((log) => log.level === "error")
       .map((log) => log.message);
     if (errorMessages.length === 0) return;
     fixArtifactWithAI(artifact, errorMessages, editedCode);
-    if (isMobileViewport) {
-      onClose();
+  }, [artifact, consoleLogs, editedCode, fixArtifactWithAI, isRepairing]);
+
+  const handleApplyProposal = useCallback(() => {
+    if (!activeProposal) return;
+    if (debounceTimerRef.current) {
+      clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
     }
-  }, [artifact, consoleLogs, editedCode, fixArtifactWithAI, isMobileViewport, onClose]);
+    setEditedCode(activeProposal.repairedCode);
+    setPreviewCode(activeProposal.repairedCode);
+    setIsCodeDirty(activeProposal.repairedCode !== originalCodeRef.current);
+    setConsoleLogs([]);
+    setReloadKey((k) => k + 1);
+    discardArtifactRepair();
+    toast.success(t.chat.artifactRepairAppliedToast);
+  }, [activeProposal, discardArtifactRepair, t.chat.artifactRepairAppliedToast]);
+
+  const handleDiscardProposal = useCallback(() => {
+    discardArtifactRepair();
+  }, [discardArtifactRepair]);
 
   const handleCopyLog = useCallback((message: string) => {
     navigator.clipboard.writeText(message).catch(() => {});
@@ -309,6 +400,145 @@ export function ArtifactPreviewPanel({
 
   const errorCount = consoleLogs.filter((log) => log.level === "error").length;
 
+  const repairPanel =
+    isRepairForCurrentArtifact && artifactRepair.status !== "idle" ? (
+      <div
+        className="border-b border-border bg-muted/40 px-3 py-2 shrink-0 min-w-0 overflow-hidden"
+        role="status"
+        aria-live="polite"
+      >
+        {artifactRepair.status === "loading" && (
+          <div className="flex items-center justify-between gap-2 min-w-0">
+            <div className="flex items-center gap-2 min-w-0">
+              <Loader2 className="size-4 animate-spin text-accent-blue shrink-0" />
+              <span className="text-xs font-medium text-foreground truncate">
+                {t.chat.artifactRepairLoading}
+              </span>
+            </div>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={cancelArtifactRepair}
+              className="h-7 px-2 text-xs shrink-0"
+            >
+              {t.chat.artifactRepairCancel}
+            </Button>
+          </div>
+        )}
+
+        {artifactRepair.status === "error" && (
+          <div className="flex flex-col gap-2 min-w-0">
+            <div className="flex items-start justify-between gap-2 min-w-0">
+              <div className="flex items-start gap-2 min-w-0">
+                <AlertCircle className="size-4 text-destructive shrink-0 mt-0.5" />
+                <div className="min-w-0">
+                  <p className="text-xs font-medium text-destructive">
+                    {t.chat.artifactRepairErrorTitle}
+                  </p>
+                  {artifactRepair.error && (
+                    <p className="text-xs text-muted-foreground break-words mt-0.5">
+                      {artifactRepair.error}
+                    </p>
+                  )}
+                </div>
+              </div>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                onClick={handleDiscardProposal}
+                aria-label={t.chat.artifactRepairDismiss}
+                className="size-6 rounded shrink-0"
+              >
+                <X className="size-3.5" />
+              </Button>
+            </div>
+            {artifactRepair.canRetry && errorCount > 0 && (
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={handleFixWithAI}
+                  disabled={isStreaming}
+                  className="h-7 px-2.5 text-xs gap-1.5"
+                >
+                  <RotateCcw className="size-3" />
+                  {t.chat.artifactRepairRetry}
+                </Button>
+              </div>
+            )}
+          </div>
+        )}
+
+        {activeProposal && proposalDiff && (
+          <div className="flex flex-col gap-2 min-w-0 max-h-[38dvh] overflow-hidden">
+            <div className="flex flex-wrap items-center justify-between gap-2 min-w-0 shrink-0">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <Sparkles className="size-3.5 text-accent-blue shrink-0" />
+                <span className="text-xs font-medium text-foreground truncate">
+                  {t.chat.artifactRepairProposalTitle}
+                </span>
+                <span className="text-[11px] text-muted-foreground truncate">
+                  ·{" "}
+                  {t.chat.artifactRepairPatchesApplied.replace(
+                    "{count}",
+                    String(activeProposal.appliedCount),
+                  )}
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={handleDiscardProposal}
+                  className="h-7 px-2.5 text-xs gap-1"
+                >
+                  <X className="size-3" />
+                  {t.chat.artifactRepairDiscard}
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={handleApplyProposal}
+                  className="h-7 px-2.5 text-xs gap-1"
+                >
+                  <Check className="size-3" />
+                  {t.chat.artifactRepairApply}
+                </Button>
+              </div>
+            </div>
+            <div
+              dir="ltr"
+              className="flex-1 min-h-0 max-h-44 overflow-y-auto overflow-x-auto rounded border border-border bg-background/80 font-mono text-[11px] leading-relaxed p-2 text-left"
+            >
+              {proposalDiff.lines.map((line, idx) => (
+                <div
+                  key={idx}
+                  className={cn(
+                    "whitespace-pre px-1 rounded-sm",
+                    line.kind === "removed" &&
+                      "bg-destructive/15 text-destructive",
+                    line.kind === "added" &&
+                      "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400",
+                    line.kind === "context" && "text-muted-foreground",
+                  )}
+                >
+                  {line.kind === "removed"
+                    ? `- ${line.text}`
+                    : line.kind === "added"
+                      ? `+ ${line.text}`
+                      : `  ${line.text}`}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+    ) : null;
+
   const desktopPanel = (
     <div
       dir={dir}
@@ -335,7 +565,9 @@ export function ArtifactPreviewPanel({
         onResetCode={handleResetCode}
         isCodeDirty={isCodeDirty}
         isStreaming={isStreaming}
+        isRepairing={isRepairing}
       />
+      {repairPanel}
       <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
         {isPreviewMode && artifact && (
           <div className="flex-1 min-h-0 relative overflow-hidden" style={{ background: isSvg ? "transparent" : "white" }}>
@@ -475,7 +707,9 @@ export function ArtifactPreviewPanel({
           onResetCode={handleResetCode}
           isCodeDirty={isCodeDirty}
           isStreaming={isStreaming}
+          isRepairing={isRepairing}
         />
+        {repairPanel}
         <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
           {isPreviewMode && artifact && (
             <div className="flex-1 min-h-0 relative overflow-hidden" style={{ background: isSvg ? "transparent" : "white" }}>

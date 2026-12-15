@@ -43,6 +43,14 @@ import {
 } from "@/lib/chat/conversation-utils";
 import { parseChatSseStream } from "@/lib/chat/sse";
 import {
+  INITIAL_ARTIFACT_REPAIR_STATE,
+  buildArtifactKey,
+  createArtifactRepairAttemptIdentity,
+  normalizeRepairLanguage,
+  requestArtifactRepair,
+  type ArtifactRepairState,
+} from "@/lib/artifacts/repair-client";
+import {
   createPersona,
   deletePersona,
   duplicatePersona,
@@ -212,7 +220,10 @@ export interface NexaWorkspaceContextValue {
   readonly artifactPreviewOpen: boolean;
   readonly openArtifactPreview: (artifact: Artifact) => void;
   readonly closeArtifactPreview: () => void;
+  readonly artifactRepair: ArtifactRepairState;
   readonly fixArtifactWithAI: (artifact: Artifact, errorLogs: readonly string[], currentCode: string) => void;
+  readonly cancelArtifactRepair: () => void;
+  readonly discardArtifactRepair: () => void;
   readonly personas: readonly Persona[];
   readonly activePersonaId: string | null;
   readonly activePersona: Persona | null;
@@ -294,6 +305,13 @@ export function NexaWorkspaceProvider({
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [activeArtifact, setActiveArtifact] = useState<Artifact | null>(null);
   const [artifactPreviewOpen, setArtifactPreviewOpen] = useState(false);
+  const [artifactRepair, setArtifactRepair] = useState<ArtifactRepairState>(
+    INITIAL_ARTIFACT_REPAIR_STATE,
+  );
+  const repairAbortControllerRef = useRef<AbortController | null>(null);
+  const repairInFlightRef = useRef(false);
+  const repairRequestSeqRef = useRef(0);
+  const activeArtifactKeyRef = useRef<string | null>(null);
   const [personas, setPersonas] = useState<readonly Persona[]>(() => {
     if (typeof window === "undefined") return [];
     return loadPersonas();
@@ -307,12 +325,43 @@ export function NexaWorkspaceProvider({
   const openCommandPalette = useCallback(() => setCommandPaletteOpen(true), []);
   const closeCommandPalette = useCallback(() => setCommandPaletteOpen(false), []);
 
+  const cancelArtifactRepair = useCallback(() => {
+    repairRequestSeqRef.current += 1;
+    repairAbortControllerRef.current?.abort();
+    repairAbortControllerRef.current = null;
+    repairInFlightRef.current = false;
+    setArtifactRepair(INITIAL_ARTIFACT_REPAIR_STATE);
+  }, []);
+
+  const discardArtifactRepair = useCallback(() => {
+    repairRequestSeqRef.current += 1;
+    repairAbortControllerRef.current?.abort();
+    repairAbortControllerRef.current = null;
+    repairInFlightRef.current = false;
+    setArtifactRepair(INITIAL_ARTIFACT_REPAIR_STATE);
+  }, []);
+
   const openArtifactPreview = useCallback((artifact: Artifact) => {
+    const nextKey = buildArtifactKey(artifact);
+    if (activeArtifactKeyRef.current !== nextKey) {
+      repairRequestSeqRef.current += 1;
+      repairAbortControllerRef.current?.abort();
+      repairAbortControllerRef.current = null;
+      repairInFlightRef.current = false;
+      setArtifactRepair(INITIAL_ARTIFACT_REPAIR_STATE);
+    }
+    activeArtifactKeyRef.current = nextKey;
     setActiveArtifact(artifact);
     setArtifactPreviewOpen(true);
   }, []);
 
   const closeArtifactPreview = useCallback(() => {
+    repairRequestSeqRef.current += 1;
+    repairAbortControllerRef.current?.abort();
+    repairAbortControllerRef.current = null;
+    repairInFlightRef.current = false;
+    activeArtifactKeyRef.current = null;
+    setArtifactRepair(INITIAL_ARTIFACT_REPAIR_STATE);
     setArtifactPreviewOpen(false);
     setActiveArtifact(null);
   }, []);
@@ -404,6 +453,8 @@ export function NexaWorkspaceProvider({
     return () => {
       abortControllerRef.current?.abort();
       loadControllerRef.current?.abort();
+      repairAbortControllerRef.current?.abort();
+      repairInFlightRef.current = false;
       for (const url of trackedUrls) {
         URL.revokeObjectURL(url);
       }
@@ -1976,11 +2027,116 @@ export function NexaWorkspaceProvider({
 
   const fixArtifactWithAI = useCallback(
     (artifact: Artifact, errorLogs: readonly string[], currentCode: string) => {
-      const errorSection = errorLogs.map((err) => `- ${err}`).join("\n");
-      const prompt = `The following code has errors. Please fix it and return the corrected code only.\n\nErrors:\n${errorSection}\n\nCurrent code:\n\`\`\`${artifact.language}\n${currentCode}\n\`\`\``;
-      sendMessage(prompt);
+      if (repairInFlightRef.current) return;
+      if (errorLogs.length === 0 || currentCode.trim().length === 0) return;
+
+      const artifactKey = buildArtifactKey(artifact);
+      activeArtifactKeyRef.current = artifactKey;
+
+      if (!supabaseConfigured || !isAuthenticated) {
+        setArtifactRepair({
+          status: "error",
+          artifactKey,
+          proposal: null,
+          error: t.chat.artifactRepairSignInRequired,
+          errorCode: "UNAUTHORIZED",
+          canRetry: false,
+        });
+        return;
+      }
+
+      const repairLanguage = normalizeRepairLanguage(artifact.language);
+      if (!repairLanguage) {
+        setArtifactRepair({
+          status: "error",
+          artifactKey,
+          proposal: null,
+          error: t.chat.artifactRepairUnsupportedLang,
+          errorCode: "UNSUPPORTED_LANGUAGE",
+          canRetry: false,
+        });
+        return;
+      }
+
+      const seq = repairRequestSeqRef.current + 1;
+      repairRequestSeqRef.current = seq;
+      repairAbortControllerRef.current?.abort();
+      const controller = new AbortController();
+      repairAbortControllerRef.current = controller;
+      repairInFlightRef.current = true;
+
+      setArtifactRepair({
+        status: "loading",
+        artifactKey,
+        proposal: null,
+        error: null,
+        errorCode: null,
+        canRetry: false,
+      });
+
+      // Generate a fresh attempt identity on every explicit user repair/Retry click.
+      // Transport retries inside `requestArtifactRepair` reuse this exact pair.
+      const attemptIdentity = createArtifactRepairAttemptIdentity();
+
+      void requestArtifactRepair({
+        artifactKey,
+        model: selectedModelId,
+        language: repairLanguage,
+        code: currentCode,
+        errors: errorLogs,
+        locale,
+        attemptIdentity,
+        signal: controller.signal,
+        networkErrorFallback: t.chat.artifactRepairNetworkError,
+      }).then((result) => {
+        if (repairAbortControllerRef.current === controller) {
+          repairAbortControllerRef.current = null;
+        }
+        if (repairRequestSeqRef.current !== seq) {
+          return;
+        }
+        repairInFlightRef.current = false;
+
+        if (activeArtifactKeyRef.current !== artifactKey) {
+          setArtifactRepair(INITIAL_ARTIFACT_REPAIR_STATE);
+          return;
+        }
+
+        if (result.ok) {
+          setArtifactRepair({
+            status: "success",
+            artifactKey,
+            proposal: result.proposal,
+            error: null,
+            errorCode: null,
+            canRetry: false,
+          });
+        } else if (result.aborted) {
+          setArtifactRepair(INITIAL_ARTIFACT_REPAIR_STATE);
+        } else {
+          setArtifactRepair({
+            status: "error",
+            artifactKey,
+            proposal: null,
+            error: result.message,
+            errorCode: result.errorCode,
+            canRetry: result.canRetry,
+          });
+        }
+
+        void refreshAccountUsage();
+      });
     },
-    [sendMessage],
+    [
+      isAuthenticated,
+      locale,
+      refreshAccountUsage,
+      selectedModelId,
+      supabaseConfigured,
+      t.chat.artifactRepairNetworkError,
+      t.chat.artifactRepairSignInRequired,
+      t.chat.artifactRepairUnsupportedLang,
+    ],
   );
 
   const regenerateLastResponse = useCallback(() => {
@@ -2328,7 +2484,10 @@ export function NexaWorkspaceProvider({
       artifactPreviewOpen,
       openArtifactPreview,
       closeArtifactPreview,
+      artifactRepair,
       fixArtifactWithAI,
+      cancelArtifactRepair,
+      discardArtifactRepair,
       personas,
       activePersonaId,
       activePersona,
@@ -2394,7 +2553,10 @@ export function NexaWorkspaceProvider({
       artifactPreviewOpen,
       openArtifactPreview,
       closeArtifactPreview,
+      artifactRepair,
       fixArtifactWithAI,
+      cancelArtifactRepair,
+      discardArtifactRepair,
       openCommandPalette,
       personas,
       activePersonaId,

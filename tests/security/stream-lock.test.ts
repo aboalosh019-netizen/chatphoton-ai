@@ -242,6 +242,81 @@ describe("Distributed per-user stream concurrency lock (unit)", () => {
         .acquired,
     ).toBe(true);
   });
+
+  it("supports requireDistributed fail-closed semantics without memory fallback while preserving default fallback", async () => {
+    const fakeDb = createFakeDistributedLockDb();
+    const userId = "55555555-5555-4555-8555-555555555555";
+
+    // 1. RPC success with requireDistributed: true acquires a DB lock
+    const acquired = await acquireChatStreamLock({
+      userId,
+      adminClient: fakeDb.client,
+      ttlSeconds: 60,
+      enableHeartbeat: false,
+      requireDistributed: true,
+    });
+    expect(acquired.acquired).toBe(true);
+    if (acquired.acquired) {
+      expect(acquired.handle.backend).toBe("db");
+    }
+
+    // 2. Existing DB lock returns busy with retryAfterSeconds
+    const busy = await acquireChatStreamLock({
+      userId,
+      adminClient: fakeDb.client,
+      ttlSeconds: 60,
+      enableHeartbeat: false,
+      requireDistributed: true,
+    });
+    expect(busy).toEqual({
+      acquired: false,
+      retryAfterSeconds: 60,
+      reason: "busy",
+    });
+
+    // 3. Release frees the DB lock cleanly
+    if (acquired.acquired) {
+      await acquired.handle.release();
+    }
+    expect(fakeDb.rows.has(userId)).toBe(false);
+
+    // 4. RPC unavailable + requireDistributed: true fails closed with reason: "unavailable" and NO memory lock
+    const failingRpcClient: StreamLockRpcClient = {
+      async rpc() {
+        return { data: null, error: { message: "rpc unavailable" } };
+      },
+    };
+    const unavailable = await acquireChatStreamLock({
+      userId,
+      adminClient: failingRpcClient,
+      supabase: null,
+      enableHeartbeat: false,
+      requireDistributed: true,
+    });
+    expect(unavailable).toEqual({
+      acquired: false,
+      retryAfterSeconds: 5,
+      reason: "unavailable",
+    });
+
+    // Confirm no in-memory lock was created for this user
+    const memProbe = acquireMemoryStreamLock(userId, "probe-token", 60);
+    expect(memProbe.acquired).toBe(true);
+    expect(releaseMemoryStreamLock(userId, "probe-token")).toBe(true);
+
+    // 5. RPC unavailable + default option (requireDistributed omitted) still preserves memory fallback
+    const fallbackLock = await acquireChatStreamLock({
+      userId,
+      adminClient: failingRpcClient,
+      supabase: null,
+      enableHeartbeat: false,
+    });
+    expect(fallbackLock.acquired).toBe(true);
+    if (fallbackLock.acquired) {
+      expect(fallbackLock.handle.backend).toBe("memory");
+      await fallbackLock.handle.release();
+    }
+  });
 });
 
 // ---------------------------------------------------------------------------

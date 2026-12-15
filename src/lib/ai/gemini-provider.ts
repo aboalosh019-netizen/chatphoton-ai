@@ -40,6 +40,16 @@ const BLOCKED_FINISH_REASONS = new Set([
 
 const MAX_TOOL_ROUNDS = 4;
 
+class BeforeUpstreamRequestError extends Error {
+  readonly originalError: unknown;
+
+  constructor(originalError: unknown) {
+    super("beforeUpstreamRequest hook failed");
+    this.name = "BeforeUpstreamRequestError";
+    this.originalError = originalError;
+  }
+}
+
 function mapMessagesToGeminiContents(messages: readonly AIMessage[]): Content[] {
   return messages.map((msg) => {
     const parts: Part[] = [];
@@ -200,6 +210,7 @@ export interface GeminiProviderConfig {
 
 export class GeminiProvider implements AIProvider {
   readonly id = "gemini" as const;
+  readonly supportsBeforeUpstreamRequestHook = true as const;
   private readonly customConfig?: GeminiProviderConfig;
 
   constructor(config?: GeminiProviderConfig) {
@@ -273,6 +284,7 @@ export class GeminiProvider implements AIProvider {
     let finishReason: string | undefined;
     let latestUsage: AIUsage | undefined;
     let allowMixedTools = true;
+    let upstreamAuthorized = false;
 
     try {
       for (let round = 0; round < MAX_TOOL_ROUNDS; round += 1) {
@@ -283,6 +295,7 @@ export class GeminiProvider implements AIProvider {
           systemInstruction: buildNexaSystemInstruction(
             options.systemInstruction,
             hasAnyTools && hasFunctionTools,
+            options.trustedSystemInstruction,
           ),
           abortSignal: options.signal,
           ...(options.temperature !== undefined
@@ -293,6 +306,19 @@ export class GeminiProvider implements AIProvider {
             : {}),
           ...(activeTools ? { tools: activeTools } : {}),
         };
+
+        if (!upstreamAuthorized) {
+          upstreamAuthorized = true;
+          if (options.beforeUpstreamRequest) {
+            try {
+              await options.beforeUpstreamRequest();
+            } catch (hookErr) {
+              throw new BeforeUpstreamRequestError(hookErr);
+            }
+          }
+        }
+
+        if (options.signal?.aborted) return;
 
         let responseStream: AsyncIterable<GenerateContentResponse>;
         try {
@@ -511,6 +537,10 @@ export class GeminiProvider implements AIProvider {
         usage: latestUsage,
       };
     } catch (err) {
+      if (err instanceof BeforeUpstreamRequestError) {
+        throw err.originalError;
+      }
+
       if (
         options.signal?.aborted ||
         (err instanceof Error && err.name === "AbortError")
