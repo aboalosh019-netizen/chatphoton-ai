@@ -186,6 +186,7 @@ export interface Dictionary {
     readonly estimateDisclaimer: string;
     readonly warningThreshold: string;
     readonly criticalThreshold: string;
+    readonly newChatAction: string;
     readonly tokensUsed: string;
     readonly breakdownDraft: string;
     readonly breakdownHistory: string;
@@ -647,8 +648,9 @@ export const dictionaries: Record<Locale, Dictionary> = {
     contextMeter: {
       label: "Context",
       estimateDisclaimer: "Estimated — actual tokens may vary",
-      warningThreshold: "Approaching context limit",
+      warningThreshold: "Long chat: start a new chat for better replies",
       criticalThreshold: "Context limit exceeded",
+      newChatAction: "New chat",
       tokensUsed: "{used} / {budget} tokens",
       breakdownDraft: "Draft",
       breakdownHistory: "History",
@@ -1156,8 +1158,9 @@ export const dictionaries: Record<Locale, Dictionary> = {
     contextMeter: {
       label: "السياق",
       estimateDisclaimer: "مقدر — قد تختلف الرموز الفعلية",
-      warningThreshold: "اقتراب من حد السياق",
+      warningThreshold: "المحادثة طويلة: ابدأ محادثة جديدة لردود أفضل",
       criticalThreshold: "تم تجاوز حد السياق",
+      newChatAction: "محادثة جديدة",
       tokensUsed: "{used} / {budget} رمز",
       breakdownDraft: "المسودة",
       breakdownHistory: "السجل",

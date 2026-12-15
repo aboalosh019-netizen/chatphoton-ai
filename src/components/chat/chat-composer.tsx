@@ -1,6 +1,14 @@
 "use client";
 
-import { ArrowUp, Paperclip, Square, Info, ChevronDown } from "lucide-react";
+import {
+  ArrowUp,
+  ChevronDown,
+  Info,
+  Paperclip,
+  Plus,
+  SlidersHorizontal,
+  Square,
+} from "lucide-react";
 import {
   useCallback,
   useEffect,
@@ -39,8 +47,17 @@ import {
 } from "@/components/ui/sheet";
 import { useNexaWorkspace } from "@/hooks/use-nexa-workspace";
 import { cn } from "@/lib/utils";
-import { estimateContextBudget, parseContextWindowLabel } from "@/lib/ai/token-estimator";
+import {
+  addDraftTokens,
+  estimateContextBudget,
+  estimateTokens,
+  resolveEffectiveContextBudget,
+} from "@/lib/ai/token-estimator";
 import { getModelById } from "@/config/models";
+import { PLAN_LIMITS } from "@/config/plans";
+
+/** Mirrors `estimateMessageChars` in the context trimmer: ~1,200 chars (~300 tokens) per non-text attachment. */
+const BINARY_ATTACHMENT_TOKENS = 300;
 
 const ACCEPTED_FILE_TYPES =
   "image/png,image/jpeg,image/webp,image/gif,application/pdf,.txt,.md,.csv,.json,.ts,.tsx,.js,.jsx,.py,.sql,.yaml,.yml,.toml,.html,.css,.xml";
@@ -68,6 +85,8 @@ export function ChatComposer({ layoutMode = "docked" }: ChatComposerProps) {
     stopGeneration,
     activeConversation,
     activePersona,
+    accountUsage,
+    startNewChat,
   } = useNexaWorkspace();
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -147,24 +166,45 @@ export function ChatComposer({ layoutMode = "docked" }: ChatComposerProps) {
     }
   }
 
+  const effectiveBudget = useMemo(
+    () =>
+      resolveEffectiveContextBudget(
+        getModelById(selectedModelId).contextWindowLabel,
+        PLAN_LIMITS[accountUsage.plan].maxEstimatedContextTokens,
+      ),
+    [selectedModelId, accountUsage.plan],
+  );
+
+  const conversationMessages = activeConversation?.messages;
+  const personaSystemPrompt = activePersona?.systemPrompt;
+
+  // History/system estimate: independent of the draft so typing does not re-scan the conversation.
+  const historyEstimate = useMemo(
+    () =>
+      estimateContextBudget({
+        draft: "",
+        messages: (conversationMessages ?? []).map((m) => ({
+          role: m.role,
+          content: m.content,
+          versions: m.versions,
+          activeVersionIndex: m.activeVersionIndex,
+        })),
+        systemInstruction: preferences.systemInstruction,
+        activePersonaSystemPrompt: personaSystemPrompt,
+        modelContextWindow: effectiveBudget,
+      }),
+    [conversationMessages, preferences.systemInstruction, personaSystemPrompt, effectiveBudget],
+  );
+
   const contextBudget = useMemo(() => {
-    const model = getModelById(selectedModelId);
-    const contextWindow = parseContextWindowLabel(model.contextWindowLabel);
-    const messages = activeConversation?.messages ?? [];
-    const personaSystemPrompt = activePersona?.systemPrompt;
-    return estimateContextBudget({
-      draft: composerDraft,
-      messages: messages.map((m) => ({
-        role: m.role,
-        content: m.content,
-        versions: m.versions,
-        activeVersionIndex: m.activeVersionIndex,
-      })),
-      systemInstruction: preferences.systemInstruction,
-      activePersonaSystemPrompt: personaSystemPrompt,
-      modelContextWindow: contextWindow,
-    });
-  }, [composerDraft, activeConversation?.messages, selectedModelId, preferences.systemInstruction, activePersona?.systemPrompt]);
+    let extra = estimateTokens(composerDraft).tokens;
+    for (const att of attachments) {
+      extra += att.textExcerpt
+        ? estimateTokens(att.textExcerpt).tokens
+        : BINARY_ATTACHMENT_TOKENS;
+    }
+    return addDraftTokens(historyEstimate, extra);
+  }, [historyEstimate, composerDraft, attachments]);
 
   const contextPercent = contextBudget.percent;
   const isWarning = contextPercent >= 75;
@@ -172,15 +212,23 @@ export function ChatComposer({ layoutMode = "docked" }: ChatComposerProps) {
   const contextColorClass = isCritical
     ? "text-destructive"
     : isWarning
-    ? "text-amber-500 dark:text-amber-400"
+    ? "text-warning"
     : "text-muted-foreground";
+  const contextBarClass = isCritical
+    ? "bg-destructive"
+    : isWarning
+    ? "bg-warning"
+    : "bg-muted-foreground/40";
+  const contextUsedLabel = t.contextMeter.tokensUsed
+    .replace("{used}", contextBudget.used.toLocaleString())
+    .replace("{budget}", contextBudget.budget.toLocaleString());
 
   return (
     <div
       className={cn(
         "w-full",
         layoutMode === "docked" &&
-          "bg-background/95 pb-safe ps-safe pe-safe px-3 pt-2 pb-3 sm:px-6",
+          "bg-background/95 ps-safe pe-safe px-3 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6",
       )}
     >
       <form
@@ -224,88 +272,6 @@ export function ChatComposer({ layoutMode = "docked" }: ChatComposerProps) {
             </div>
           )}
 
-          {/* Context Meter */}
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <button
-                type="button"
-                aria-label={t.contextMeter.label}
-                className={cn(
-                  "flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium transition-[color,background-color,transform] duration-150 hover:bg-muted/80 active:scale-[0.98]",
-                  contextColorClass,
-                )}
-                dir="ltr"
-              >
-                <Info className="size-3 shrink-0" aria-hidden="true" />
-                <span className="tabular-nums font-mono">
-                  {t.contextMeter.tokensUsed
-                    .replace("{used}", contextBudget.used.toLocaleString())
-                    .replace("{budget}", contextBudget.budget.toLocaleString())}
-                </span>
-                <ChevronDown className="size-3 shrink-0" />
-              </button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent
-              align="end"
-              className="w-64 p-2"
-            >
-              <DropdownMenuLabel className="px-2 py-1.5 flex items-center justify-between">
-                <span className="text-xs font-semibold">{t.contextMeter.label}</span>
-                <span className={cn("text-xs font-mono tabular-nums", contextColorClass)}>
-                  {contextBudget.percent}%
-                </span>
-              </DropdownMenuLabel>
-              <DropdownMenuSeparator />
-              <div className="px-2 py-1 space-y-1 text-[11px]">
-                <div className="flex justify-between text-muted-foreground">
-                  <span>{t.contextMeter.breakdownDraft}</span>
-                  <span className="font-mono tabular-nums">{contextBudget.breakdown.draft.toLocaleString()}</span>
-                </div>
-                <div className="flex justify-between text-muted-foreground">
-                  <span>{t.contextMeter.breakdownHistory}</span>
-                  <span className="font-mono tabular-nums">{contextBudget.breakdown.history.toLocaleString()}</span>
-                </div>
-                <div className="flex justify-between text-muted-foreground">
-                  <span>{t.contextMeter.breakdownSystemPrompt}</span>
-                  <span className="font-mono tabular-nums">{contextBudget.breakdown.systemPrompt.toLocaleString()}</span>
-                </div>
-                {contextBudget.breakdown.personaPrompt > 0 && (
-                  <div className="flex justify-between text-muted-foreground">
-                    <span>{t.contextMeter.breakdownPersonaPrompt}</span>
-                    <span className="font-mono tabular-nums">{contextBudget.breakdown.personaPrompt.toLocaleString()}</span>
-                  </div>
-                )}
-                <div className="flex justify-between text-muted-foreground">
-                  <span>{t.contextMeter.breakdownFraming}</span>
-                  <span className="font-mono tabular-nums">{contextBudget.breakdown.framingOverhead.toLocaleString()}</span>
-                </div>
-              </div>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem className="px-2 py-1.5 text-[11px] text-muted-foreground" disabled>
-                <p className="flex items-center gap-1">
-                  <Info className="size-3" />
-                  {t.contextMeter.estimateDisclaimer}
-                </p>
-              </DropdownMenuItem>
-              {isWarning && (
-                <DropdownMenuItem className="px-2 py-1.5 text-[11px] text-amber-500 dark:text-amber-400" disabled>
-                  <p className="flex items-center gap-1">
-                    <Info className="size-3" />
-                    {t.contextMeter.warningThreshold}
-                  </p>
-                </DropdownMenuItem>
-              )}
-              {isCritical && (
-                <DropdownMenuItem className="px-2 py-1.5 text-[11px] text-destructive" disabled>
-                  <p className="flex items-center gap-1">
-                    <Info className="size-3" />
-                    {t.contextMeter.criticalThreshold}
-                  </p>
-                </DropdownMenuItem>
-              )}
-            </DropdownMenuContent>
-          </DropdownMenu>
-
           {/* Auto-resizing multiline textarea */}
           <textarea
             ref={composerTextareaRef}
@@ -317,7 +283,7 @@ export function ChatComposer({ layoutMode = "docked" }: ChatComposerProps) {
             rows={1}
             dir="auto"
             aria-label={t.composer.placeholder}
-            className="placeholder:text-muted-foreground max-h-50 min-h-11 w-full resize-none bg-transparent px-2 py-1.5 text-sm leading-relaxed text-foreground outline-none focus-visible:outline-none"
+            className="placeholder:text-muted-foreground max-h-50 min-h-11 w-full resize-none bg-transparent px-2 py-1.5 text-base md:text-sm leading-relaxed text-foreground outline-none focus-visible:outline-none"
           />
 
           {/* Bottom composer toolbar */}
@@ -344,7 +310,7 @@ export function ChatComposer({ layoutMode = "docked" }: ChatComposerProps) {
                 onClick={() => fileInputRef.current?.click()}
                 aria-label={t.composer.attachFile}
                 title={t.composer.attachFile}
-                className="text-muted-foreground hover:bg-muted/80 hover:text-foreground size-8 shrink-0 rounded-full transition-[color,background-color,transform] duration-150 active:scale-[0.95]"
+                className="text-muted-foreground hover:bg-muted/80 hover:text-foreground size-9 shrink-0 sm:size-8 rounded-full transition-[color,background-color,transform] duration-150 active:scale-[0.95]"
               >
                 <Paperclip className="size-4" />
               </Button>
@@ -371,10 +337,10 @@ export function ChatComposer({ layoutMode = "docked" }: ChatComposerProps) {
                     type="button"
                     variant="ghost"
                     size="icon"
-                    className="sm:hidden text-muted-foreground hover:bg-muted/80 hover:text-foreground size-8 shrink-0 rounded-full transition-[color,background-color,transform] duration-150 active:scale-[0.95]"
+                    className="sm:hidden text-muted-foreground hover:bg-muted/80 hover:text-foreground size-9 shrink-0 sm:size-8 rounded-full transition-[color,background-color,transform] duration-150 active:scale-[0.95]"
                     aria-label={`${t.tools.toolsMenuLabel} / ${t.header.selectModel}`}
                   >
-                    <Paperclip className="size-4" />
+                    <SlidersHorizontal className="size-4" />
                   </Button>
                 </SheetTrigger>
                 <SheetContent
@@ -406,6 +372,101 @@ export function ChatComposer({ layoutMode = "docked" }: ChatComposerProps) {
               </Sheet>
             </div>
 
+            <div className="flex shrink-0 items-center gap-1.5">
+            {/* Context Meter */}
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <button
+                  type="button"
+                  aria-label={`${t.contextMeter.label}: ${contextBudget.percent}% (${contextUsedLabel})`}
+                  className={cn(
+                    "flex h-9 shrink-0 items-center gap-1.5 rounded-full px-2 text-xs font-medium transition-[color,background-color,transform] duration-150 hover:bg-muted/80 active:scale-[0.98] sm:h-8",
+                    contextColorClass,
+                  )}
+                  dir="ltr"
+                >
+                  <span>{t.contextMeter.label}</span>
+                  <span className="tabular-nums font-mono">
+                    ≈{contextBudget.percent}%
+                  </span>
+                  <span
+                    role="progressbar"
+                    aria-label={t.contextMeter.label}
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-valuenow={contextBudget.percent}
+                    aria-valuetext={contextUsedLabel}
+                    className="bg-muted relative hidden h-0.5 w-8 overflow-hidden rounded-full min-[400px]:block"
+                  >
+                    <span
+                      className={cn("absolute inset-y-0 start-0 block rounded-full transition-[width] duration-150", contextBarClass)}
+                      style={{ width: `${contextBudget.percent}%` }}
+                    />
+                  </span>
+                  <ChevronDown className="size-3 shrink-0" aria-hidden="true" />
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-64 p-2">
+                <DropdownMenuLabel className="flex items-center justify-between px-2 py-1.5">
+                  <span className="text-xs font-semibold">{t.contextMeter.label}</span>
+                  <span className={cn("font-mono text-xs tabular-nums", contextColorClass)}>
+                    ≈{contextBudget.percent}% · {contextUsedLabel}
+                  </span>
+                </DropdownMenuLabel>
+                <DropdownMenuSeparator />
+                <div className="space-y-1 px-2 py-1 text-[11px]">
+                  <div className="text-muted-foreground flex justify-between">
+                    <span>{t.contextMeter.breakdownDraft}</span>
+                    <span className="font-mono tabular-nums">{contextBudget.breakdown.draft.toLocaleString()}</span>
+                  </div>
+                  <div className="text-muted-foreground flex justify-between">
+                    <span>{t.contextMeter.breakdownHistory}</span>
+                    <span className="font-mono tabular-nums">{contextBudget.breakdown.history.toLocaleString()}</span>
+                  </div>
+                  <div className="text-muted-foreground flex justify-between">
+                    <span>{t.contextMeter.breakdownSystemPrompt}</span>
+                    <span className="font-mono tabular-nums">{contextBudget.breakdown.systemPrompt.toLocaleString()}</span>
+                  </div>
+                  {contextBudget.breakdown.personaPrompt > 0 && (
+                    <div className="text-muted-foreground flex justify-between">
+                      <span>{t.contextMeter.breakdownPersonaPrompt}</span>
+                      <span className="font-mono tabular-nums">{contextBudget.breakdown.personaPrompt.toLocaleString()}</span>
+                    </div>
+                  )}
+                  <div className="text-muted-foreground flex justify-between">
+                    <span>{t.contextMeter.breakdownFraming}</span>
+                    <span className="font-mono tabular-nums">{contextBudget.breakdown.framingOverhead.toLocaleString()}</span>
+                  </div>
+                </div>
+                <DropdownMenuSeparator />
+                <div className="text-muted-foreground flex items-start gap-1 px-2 py-1.5 text-[11px]">
+                  <Info className="mt-0.5 size-3 shrink-0" aria-hidden="true" />
+                  <p>{t.contextMeter.estimateDisclaimer}</p>
+                </div>
+                {isWarning && (
+                  <div className="text-warning flex items-start gap-1 px-2 py-1.5 text-[11px]">
+                    <Info className="mt-0.5 size-3 shrink-0" aria-hidden="true" />
+                    <p>{t.contextMeter.warningThreshold}</p>
+                  </div>
+                )}
+                {isCritical && (
+                  <div className="text-destructive flex items-start gap-1 px-2 py-1.5 text-[11px]">
+                    <Info className="mt-0.5 size-3 shrink-0" aria-hidden="true" />
+                    <p>{t.contextMeter.criticalThreshold}</p>
+                  </div>
+                )}
+                {isWarning && (
+                  <DropdownMenuItem
+                    onSelect={() => startNewChat()}
+                    className="mt-1 gap-1.5 px-2 py-1.5 text-xs font-medium"
+                  >
+                    <Plus className="size-3.5" aria-hidden="true" />
+                    {t.contextMeter.newChatAction}
+                  </DropdownMenuItem>
+                )}
+              </DropdownMenuContent>
+            </DropdownMenu>
+
             {isStreaming ? (
               <Button
                 type="button"
@@ -414,7 +475,7 @@ export function ChatComposer({ layoutMode = "docked" }: ChatComposerProps) {
                 onClick={stopGeneration}
                 aria-label={t.composer.stop}
                 title={t.composer.stop}
-                className="border-border hover:bg-secondary/80 hover:border-foreground/20 size-8 shrink-0 rounded-full border transition-[color,background-color,border-color,transform] duration-150 active:scale-[0.94]"
+                className="border-border hover:bg-secondary/80 hover:border-foreground/20 size-9 shrink-0 sm:size-8 rounded-full border transition-[color,background-color,border-color,transform] duration-150 active:scale-[0.94]"
               >
                 <Square className="size-3.5 fill-current" />
               </Button>
@@ -425,11 +486,12 @@ export function ChatComposer({ layoutMode = "docked" }: ChatComposerProps) {
                 disabled={!canSend}
                 aria-label={t.composer.send}
                 title={t.composer.send}
-                className="size-8 shrink-0 rounded-full shadow-subtle transition-[color,background-color,box-shadow,transform,opacity] duration-150 hover:brightness-110 active:scale-[0.94] disabled:hover:brightness-100 disabled:active:scale-100"
+                className="size-9 shrink-0 sm:size-8 rounded-full shadow-subtle transition-[color,background-color,box-shadow,transform,opacity] duration-150 hover:brightness-110 active:scale-[0.94] disabled:hover:brightness-100 disabled:active:scale-100"
               >
                 <ArrowUp className="size-4" />
               </Button>
             )}
+            </div>
           </div>
         </div>
 

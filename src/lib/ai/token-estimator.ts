@@ -21,30 +21,39 @@ export interface ContextBudgetEstimate {
 const FRAMING_OVERHEAD_PER_MESSAGE = 4;
 const SYSTEM_PROMPT_FRAMING = 4;
 
-function isArabicOrNonAscii(char: string): boolean {
-  const code = char.charCodeAt(0);
-  return code > 127 || /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/.test(char);
-}
+const ARABIC_CHAR_PATTERN = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/;
+const EMOJI_CODE_POINT_MIN = 0x1f000;
+const ARABIC_CHARS_PER_TOKEN = 1.8;
+const STANDARD_CHARS_PER_TOKEN = 4;
+const TOKENS_PER_EMOJI = 2;
+
+/** Fallback only when a label is truly unparseable (callers can detect via `parseContextWindow`). */
+export const FALLBACK_CONTEXT_WINDOW = 8192;
 
 export function estimateTokens(text: string): TokenEstimate {
   if (!text) return { tokens: 0, chars: 0 };
 
-  let arabicNonAsciiChars = 0;
-  let asciiChars = 0;
+  let arabicChars = 0;
+  let standardChars = 0;
+  let emojiCount = 0;
 
+  // Smart punctuation (—, …, curly quotes, NBSP) and other non-Arabic text count as standard text.
   for (const char of text) {
-    if (isArabicOrNonAscii(char)) {
-      arabicNonAsciiChars++;
+    const codePoint = char.codePointAt(0) ?? 0;
+    if (codePoint >= EMOJI_CODE_POINT_MIN) {
+      emojiCount++;
+    } else if (ARABIC_CHAR_PATTERN.test(char)) {
+      arabicChars++;
     } else {
-      asciiChars++;
+      standardChars++;
     }
   }
 
-  const arabicTokens = Math.ceil(arabicNonAsciiChars / 1.8);
-  const asciiTokens = Math.ceil(asciiChars / 4);
-
   return {
-    tokens: arabicTokens + asciiTokens,
+    tokens:
+      Math.ceil(arabicChars / ARABIC_CHARS_PER_TOKEN) +
+      Math.ceil(standardChars / STANDARD_CHARS_PER_TOKEN) +
+      emojiCount * TOKENS_PER_EMOJI,
     chars: text.length,
   };
 }
@@ -103,12 +112,50 @@ export function estimateContextBudget(params: {
   };
 }
 
-export function parseContextWindowLabel(label: string): number {
-  const match = label.match(/^(\d+(?:\.\d+)?)\s*([KM])?$/i);
-  if (!match || !match[1]) return 8192;
+/**
+ * Parses labels like "128K", "1M", "1.5M", "1,000K", "128k tokens" or "131072".
+ * Returns `null` when the label cannot be parsed so callers never silently use a wrong window.
+ */
+/** Adds extra draft/attachment tokens to a history-only estimate without recomputing history. */
+export function addDraftTokens(
+  base: ContextBudgetEstimate,
+  extraDraftTokens: number,
+): ContextBudgetEstimate {
+  const used = base.used + extraDraftTokens;
+  return {
+    used,
+    budget: base.budget,
+    percent: base.budget > 0 ? Math.min(100, Math.round((used / base.budget) * 100)) : 0,
+    breakdown: { ...base.breakdown, draft: base.breakdown.draft + extraDraftTokens },
+  };
+}
+
+export function parseContextWindow(label: string): number | null {
+  const match = label
+    .trim()
+    .replace(/,/g, "")
+    .match(/^(\d+(?:\.\d+)?)\s*([KM])?\s*(?:tokens?)?\+?$/i);
+  if (!match || !match[1]) return null;
   const value = parseFloat(match[1]);
   const unit = match[2]?.toUpperCase();
-  if (unit === "M") return Math.round(value * 1_000_000);
-  if (unit === "K") return Math.round(value * 1_000);
-  return Math.round(value);
+  const parsed =
+    unit === "M" ? value * 1_000_000 : unit === "K" ? value * 1_000 : value;
+  const rounded = Math.round(parsed);
+  return rounded > 0 ? rounded : null;
+}
+
+export function parseContextWindowLabel(label: string): number {
+  return parseContextWindow(label) ?? FALLBACK_CONTEXT_WINDOW;
+}
+
+/**
+ * The server trims history to a per-plan token ceiling (see `trimConversationContext`),
+ * so the usable budget is the smaller of the model window and that ceiling.
+ */
+export function resolveEffectiveContextBudget(
+  modelWindowLabel: string,
+  planTokenLimit: number,
+): number {
+  const modelWindow = parseContextWindowLabel(modelWindowLabel);
+  return planTokenLimit > 0 ? Math.min(modelWindow, planTokenLimit) : modelWindow;
 }
