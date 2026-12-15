@@ -174,6 +174,7 @@ import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
   DialogDescription,
@@ -749,6 +750,7 @@ export function PersonaStudio() {
   const DialogDescriptionComponent = isMobile ? SheetDescription : DialogDescription;
 
   return (
+    <>
     <Dialog open={personaStudioOpen} onOpenChange={(open) => !open && closePersonaStudio()}>
       <DialogContentComponent
         className={cn(
@@ -876,6 +878,27 @@ export function PersonaStudio() {
         </div>
       </DialogContentComponent>
     </Dialog>
+
+    <Dialog
+      open={deleteConfirmId !== null}
+      onOpenChange={(open) => !open && setDeleteConfirmId(null)}
+    >
+      <DialogContent className="w-[95vw] max-w-sm" showCloseButton={false}>
+        <DialogHeader>
+          <DialogTitle>{t.persona.deleteConfirmTitle}</DialogTitle>
+          <DialogDescription>{t.persona.deleteConfirmDescription}</DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <Button type="button" variant="outline" onClick={() => setDeleteConfirmId(null)}>
+            {t.persona.cancel}
+          </Button>
+          <Button type="button" variant="destructive" onClick={confirmDelete}>
+            {t.persona.deletePersona}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+    </>
   );
 }
 
