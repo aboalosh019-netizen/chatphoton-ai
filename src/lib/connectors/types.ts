@@ -152,6 +152,7 @@ export interface ListTreeResult {
   readonly treeSha: string;
   readonly entries: readonly ConnectorTreeEntry[];
   readonly truncated: boolean;
+  readonly truncationNotice: string | null;
 }
 
 export interface ReadFileInput {
@@ -159,6 +160,8 @@ export interface ReadFileInput {
   readonly repo: string;
   readonly path: string;
   readonly ref?: string;
+  readonly startLine?: number;
+  readonly endLine?: number;
   readonly maxBytes?: number;
 }
 
@@ -171,13 +174,16 @@ export interface ReadFileResult {
   readonly sizeBytes: number;
   readonly encoding: "utf-8";
   readonly content: string;
+  readonly startLine: number;
+  readonly endLine: number;
+  readonly totalLines: number;
   readonly htmlUrl?: string;
 }
 
 export interface SearchCodeInput {
   readonly query: string;
-  readonly owner?: string;
-  readonly repo?: string;
+  readonly owner: string;
+  readonly repo: string;
   readonly pathPrefix?: string;
   readonly language?: string;
   readonly limit?: number;
@@ -205,17 +211,32 @@ export interface ConnectorProposalFileChange {
   readonly diffPreview: string;
 }
 
+export interface ExplicitProposalApproval {
+  /** Server-verified authenticated user ID who explicitly approved the proposal. */
+  readonly approvedByUserId: string;
+  /** Enforces that the proposal transitioned to `'applying'` in the server approval workflow. */
+  readonly proposalStatus: "applying";
+  /** Optional ISO-8601 timestamp recorded by the approval endpoint. */
+  readonly approvedAt?: string;
+}
+
 export interface ApplyProposalInput {
   readonly proposalId: string;
   readonly owner: string;
   readonly repo: string;
   readonly baseBranch: string;
   readonly baseSha: string;
-  readonly targetBranch: string;
+  /**
+   * Optional pre-computed deterministic branch (`photon-ai/<slug>-<shortid>`).
+   * When omitted, `applyEditProposal` derives it deterministically; when provided,
+   * it is strictly revalidated and never allowed to target `main`, `master`, or `baseBranch`.
+   */
+  readonly targetBranch?: string;
   readonly title: string;
   readonly description: string;
   readonly files: readonly ConnectorProposalFileChange[];
   readonly idempotencyKey: string;
+  readonly approval: ExplicitProposalApproval;
 }
 
 export interface ApplyProposalResult {
@@ -275,7 +296,7 @@ export interface ConnectorProvider<
     input: SearchCodeInput,
   ): Promise<SearchCodeResult>;
 
-  applyProposal(
+  applyEditProposal(
     ctx: ConnectorExecutionContext,
     input: ApplyProposalInput,
   ): Promise<ApplyProposalResult>;

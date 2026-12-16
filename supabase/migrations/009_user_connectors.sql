@@ -25,7 +25,7 @@ begin;
 
 -- Validates each element of `connector_edit_proposals.files_json`:
 --   { path: string, action: 'create'|'update'|'delete', content?: string, diffPreview: string }
--- Enforces per-file and total byte-size caps at the database layer.
+-- Enforces path security, max 10 files, 100 KiB per-file content, and 250 KiB total content at the database layer.
 create or replace function public.is_valid_connector_proposal_files(p_files jsonb)
 returns boolean
 language plpgsql
@@ -35,15 +35,19 @@ as $$
 declare
   v_elem jsonb;
   v_path text;
+  v_seg text;
   v_action text;
   v_has_content boolean;
+  v_file_bytes integer;
+  v_total_content_bytes integer := 0;
 begin
   if p_files is null or pg_catalog.jsonb_typeof(p_files) <> 'array' then
     return false;
   end if;
 
+  -- Server & DB cap: 1..10 files per proposal
   if pg_catalog.jsonb_array_length(p_files) < 1
-     or pg_catalog.jsonb_array_length(p_files) > 100 then
+     or pg_catalog.jsonb_array_length(p_files) > 10 then
     return false;
   end if;
 
@@ -61,11 +65,31 @@ begin
     if pg_catalog.jsonb_typeof(v_elem->'path') <> 'string' then
       return false;
     end if;
-    v_path := pg_catalog.btrim(v_elem->>'path');
-    if pg_catalog.char_length(v_path) < 1
+    v_path := v_elem->>'path';
+    if pg_catalog.char_length(pg_catalog.btrim(v_path)) < 1
+       or v_path <> pg_catalog.btrim(v_path)
        or pg_catalog.octet_length(v_path) > 1024 then
       return false;
     end if;
+
+    -- Reject leading/trailing '/', backslashes, empty segments, control chars, or Windows drive paths
+    if pg_catalog.left(v_path, 1) = '/'
+       or pg_catalog.right(v_path, 1) = '/'
+       or pg_catalog.strpos(v_path, '\') > 0
+       or pg_catalog.strpos(v_path, '//') > 0
+       or v_path ~ '[\x00-\x1f\x7f]'
+       or v_path ~ '^[A-Za-z]:' then
+      return false;
+    end if;
+
+    foreach v_seg in array pg_catalog.string_to_array(v_path, '/')
+    loop
+      if v_seg in ('', '.', '..')
+         or pg_catalog.lower(v_seg) = '.git'
+         or pg_catalog.lower(v_seg) like '.git.%' then
+        return false;
+      end if;
+    end loop;
 
     v_action := v_elem->>'action';
     if v_action is null or v_action not in ('create', 'update', 'delete') then
@@ -78,17 +102,20 @@ begin
       if not v_has_content or pg_catalog.jsonb_typeof(v_elem->'content') <> 'string' then
         return false;
       end if;
-      -- Per-file content cap: 1 MiB
-      if pg_catalog.octet_length(v_elem->>'content') > 1048576 then
+      -- Per-file content cap: 100 KiB (102,400 bytes)
+      v_file_bytes := pg_catalog.octet_length(v_elem->>'content');
+      if v_file_bytes > 102400 then
+        return false;
+      end if;
+      v_total_content_bytes := v_total_content_bytes + v_file_bytes;
+      -- Total proposal content cap: 250 KiB (256,000 bytes)
+      if v_total_content_bytes > 256000 then
         return false;
       end if;
     else
-      -- 'delete': content is omitted/null, or if provided as string must still respect cap
+      -- 'delete': content must be omitted or null
       if v_has_content then
-        if pg_catalog.jsonb_typeof(v_elem->'content') <> 'string'
-           or pg_catalog.octet_length(v_elem->>'content') > 1048576 then
-          return false;
-        end if;
+        return false;
       end if;
     end if;
 
@@ -152,7 +179,12 @@ create table if not exists public.connector_edit_proposals (
   commit_sha text check (commit_sha is null or char_length(btrim(commit_sha)) between 7 and 128),
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
-  constraint connector_edit_proposals_user_idempotency_key unique (user_id, idempotency_key)
+  constraint connector_edit_proposals_user_idempotency_key unique (user_id, idempotency_key),
+  constraint connector_edit_proposals_safe_target_branch check (
+    lower(btrim(target_branch)) not in ('main', 'master')
+    and lower(btrim(target_branch)) <> lower(btrim(base_branch))
+    and target_branch like 'photon-ai/%'
+  )
 );
 
 -- ----------------------------------------------------------------------------
