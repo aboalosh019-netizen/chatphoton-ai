@@ -33,7 +33,9 @@ function isPublicMetadataOrLegalPath(pathname: string): boolean {
     pathname.startsWith("/opengraph-image") ||
     pathname.startsWith("/apple-icon") ||
     pathname.startsWith("/icon") ||
-    pathname.startsWith("/pwa-icon/")
+    pathname.startsWith("/pwa-icon/") ||
+    // Static Studio preview libs: requested by a cookie-less sandboxed iframe.
+    pathname.startsWith("/studio-libs/")
   );
 }
 

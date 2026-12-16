@@ -30,11 +30,12 @@ import {
 import {
   buildFixPrompt,
   buildStandaloneViewerDocument,
-  injectPreviewErrorCatcher,
+  buildPreviewDocument,
   parsePreviewError,
   previewErrorKey,
   type StudioPreviewError,
 } from "@/components/studio/studio-preview-bridge";
+import { injectStudioDownloadLibs } from "@/components/studio/studio-libs";
 import type { StudioVersion } from "@/components/studio/studio-versions";
 import type { Dictionary } from "@/config/i18n";
 import { cn } from "@/lib/utils";
@@ -112,7 +113,8 @@ async function copyText(text: string): Promise<boolean> {
 }
 
 function downloadHtml(html: string, filename: string) {
-  const blob = new Blob([html], { type: "text/html;charset=utf-8" });
+  // Public CDN tags only in the downloaded file; stored/displayed code is unchanged.
+  const blob = new Blob([injectStudioDownloadLibs(html)], { type: "text/html;charset=utf-8" });
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement("a");
   anchor.href = url;
@@ -128,7 +130,7 @@ function downloadHtml(html: string, filename: string) {
 
 /** Opens `html` in a new tab via a Blob URL (revoked after a delay). */
 function openInNewTab(html: string, title: string) {
-  const viewer = buildStandaloneViewerDocument(html, title);
+  const viewer = buildStandaloneViewerDocument(html, title, window.location.origin);
   const blob = new Blob([viewer], { type: "text/html;charset=utf-8" });
   const url = URL.createObjectURL(blob);
   window.open(url, "_blank", "noopener,noreferrer");
@@ -285,9 +287,15 @@ export function StudioArtifactStage({
     STREAMING_PREVIEW_INTERVAL_MS,
   );
   const hasProject = Boolean(html && html.trim());
-  // The catcher lives ONLY in the preview document; Code/Copy/Download use `html`.
+  // Catcher and local libs live ONLY in the preview document; Code/Copy use `html`.
   const previewSrcDoc = useMemo(
-    () => (previewHtml ? injectPreviewErrorCatcher(previewHtml) : ""),
+    () =>
+      previewHtml
+        ? buildPreviewDocument(
+            previewHtml,
+            typeof window === "undefined" ? "" : window.location.origin,
+          )
+        : "",
     [previewHtml],
   );
   const latestVersionId = versions[versions.length - 1]?.id ?? null;
