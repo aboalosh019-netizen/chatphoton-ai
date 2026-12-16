@@ -209,18 +209,27 @@ export function prependBrief(history: readonly ApiMessage[], brief: string | nul
   return [...preamble, ...core];
 }
 
+/** Context window / payload size overflow wording (providers + this API's own 400). */
 const CONTEXT_LIMIT_PATTERN =
-  /context|token|too (?:long|large)|payload|request size|exceeds?|maximum length/i;
+  /context[\s_-]*(?:length|window)|maximum[\s_-]*context|prompt[\s_-]*is[\s_-]*too[\s_-]*long|too[\s_-]*many[\s_-]*tokens|payload[\s_-]*too[\s_-]*large|request[\s_-]*size[\s_-]*limit/i;
+/** Rate limits are never retried as a handoff (a new conversation would not help). */
+const RATE_LIMIT_PATTERN = /rate[\s_-]*limit|per[\s_-]*minute|requests[\s_-]*per|too[\s_-]*many[\s_-]*requests/i;
 
-/** A `413`, or a `400` / stream error that reads as a context or size limit. */
+/**
+ * A `413`, or a `400` / pre-output stream error whose text names a context or
+ * payload-size overflow. `429` and rate-limit wording are always excluded.
+ */
 export function isContextLimitError(params: {
   readonly status?: number;
   readonly code?: string;
   readonly message?: string;
 }): boolean {
+  if (params.status === 429) return false;
+  const text = `${params.code ?? ""} ${params.message ?? ""}`;
+  if (RATE_LIMIT_PATTERN.test(text)) return false;
   if (params.status === 413) return true;
   if (params.status !== undefined && params.status !== 400) return false;
-  return CONTEXT_LIMIT_PATTERN.test(`${params.code ?? ""} ${params.message ?? ""}`);
+  return CONTEXT_LIMIT_PATTERN.test(text);
 }
 
 export function formatSessionLabel(template: string, sessionNumber: number, versionNumber?: number): string {

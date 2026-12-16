@@ -125,12 +125,29 @@ describe("planHandoff", () => {
     expect(versions).toHaveLength(6);
   });
 
-  it("reactive handoff after a context-limit error advances to sessionNumber + 1", () => {
+  it("detects context/payload-too-large errors for the reactive handoff", () => {
     expect(isContextLimitError({ status: 413 })).toBe(true);
     expect(isContextLimitError({ status: 400, code: "VALIDATION_ERROR", message: "Total conversation text exceeds the request size limit." })).toBe(true);
     expect(isContextLimitError({ code: "UPSTREAM_ERROR", message: "Prompt is too long: maximum context length exceeded" })).toBe(true);
     expect(isContextLimitError({ status: 400, code: "UNKNOWN_MODEL", message: "Unsupported model." })).toBe(false);
-    expect(isContextLimitError({ status: 500, message: "context" })).toBe(false);
+    expect(isContextLimitError({ status: 500, message: "context length exceeded" })).toBe(false);
+    expect(isContextLimitError({ code: "CONTEXT_LENGTH_EXCEEDED", message: "" })).toBe(true);
+    expect(isContextLimitError({ message: "This model's maximum context is 128k" })).toBe(true);
+    expect(isContextLimitError({ message: "Request has too many tokens" })).toBe(true);
+    expect(isContextLimitError({ status: 400, message: "Payload too large" })).toBe(true);
+  });
+
+  it("never treats rate limits or generic errors as context limits", () => {
+    expect(isContextLimitError({ status: 429, message: "maximum context length exceeded" })).toBe(false);
+    expect(isContextLimitError({ code: "RATE_LIMITED", message: "Rate limit reached: too many tokens per minute" })).toBe(false);
+    expect(isContextLimitError({ message: "Exceeded requests per day" })).toBe(false);
+    expect(isContextLimitError({ status: 413, message: "rate limit exceeded" })).toBe(false);
+    expect(isContextLimitError({ message: "Token quota exhausted" })).toBe(false);
+    expect(isContextLimitError({ status: 400, message: "Field exceeds allowed value" })).toBe(false);
+    expect(isContextLimitError({ code: "UPSTREAM_ERROR", message: "An unexpected error occurred while generating the response." })).toBe(false);
+  });
+
+  it("advances to sessionNumber + 1 on each handoff", () => {
 
     const second = planHandoff({ state: INITIAL_SESSION_STATE, timeline, baseVersion: active, nextPrompt: "a", segmentStartIndex: 4 }).state;
     const third = planHandoff({ state: second, timeline, baseVersion: active, nextPrompt: "b", segmentStartIndex: 9 });
