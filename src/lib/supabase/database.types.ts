@@ -37,6 +37,13 @@ export type StoredMessageMetadataJson = {
   searchQueries?: string[];
 };
 
+export type StoredConnectorProposalFileJson = {
+  path: string;
+  action: "create" | "update" | "delete";
+  content?: string;
+  diffPreview: string;
+};
+
 export type ConsumeDailyQuotaRpcResult = {
   allowed: boolean;
   used: number;
@@ -510,6 +517,104 @@ export type Database = {
         Update: Record<string, never>;
         Relationships: [];
       };
+      user_connectors: {
+        Row: {
+          id: string;
+          user_id: string;
+          provider: "github";
+          auth_type: "pat" | "oauth";
+          account_login: string;
+          account_avatar_url: string | null;
+          encrypted_token: string;
+          token_iv: string;
+          token_auth_tag: string;
+          key_version: number;
+          scopes: string[];
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          provider: "github";
+          auth_type?: "pat" | "oauth";
+          account_login: string;
+          account_avatar_url?: string | null;
+          encrypted_token: string;
+          token_iv: string;
+          token_auth_tag: string;
+          key_version?: number;
+          scopes?: string[];
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          auth_type?: "pat" | "oauth";
+          account_login?: string;
+          account_avatar_url?: string | null;
+          encrypted_token?: string;
+          token_iv?: string;
+          token_auth_tag?: string;
+          key_version?: number;
+          scopes?: string[];
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      connector_edit_proposals: {
+        Row: {
+          id: string;
+          user_id: string;
+          provider: "github";
+          owner: string;
+          repo: string;
+          base_branch: string;
+          base_sha: string;
+          target_branch: string;
+          title: string;
+          description: string;
+          files_json: Json;
+          status: "pending" | "applying" | "applied" | "rejected" | "failed";
+          idempotency_key: string;
+          pr_number: number | null;
+          pr_url: string | null;
+          commit_sha: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          provider: "github";
+          owner: string;
+          repo: string;
+          base_branch: string;
+          base_sha: string;
+          target_branch: string;
+          title: string;
+          description?: string;
+          files_json: Json;
+          status?: "pending" | "applying" | "applied" | "rejected" | "failed";
+          idempotency_key: string;
+          pr_number?: number | null;
+          pr_url?: string | null;
+          commit_sha?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          target_branch?: string;
+          title?: string;
+          description?: string;
+          files_json?: Json;
+          status?: "pending" | "applying" | "applied" | "rejected" | "failed";
+          pr_number?: number | null;
+          pr_url?: string | null;
+          commit_sha?: string | null;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
     };
     Views: Record<string, never>;
     Functions: {
@@ -629,3 +734,7 @@ export type StudioProjectRow =
   Database["public"]["Tables"]["studio_projects"]["Row"];
 export type StudioProjectVersionRow =
   Database["public"]["Tables"]["studio_project_versions"]["Row"];
+export type UserConnectorRow =
+  Database["public"]["Tables"]["user_connectors"]["Row"];
+export type ConnectorEditProposalRow =
+  Database["public"]["Tables"]["connector_edit_proposals"]["Row"];
