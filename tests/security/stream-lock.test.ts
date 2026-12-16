@@ -867,12 +867,16 @@ describe("POST /api/chat — Project Builder mode", () => {
     const projectRes = await POST(request({ projectMode: true }));
     expect(projectRes.status).toBe(200);
     const raw = await projectRes.text();
-    expect(raw).not.toContain("10240");
-    expect([...projectRes.headers.values()].join(" ")).not.toContain("10240");
+    expect(raw).not.toContain("16384");
+    expect([...projectRes.headers.values()].join(" ")).not.toContain("16384");
     const deltas = raw.match(/"type":"delta"/g) ?? [];
     expect(deltas).toHaveLength(1); // empty heartbeat delta is dropped
-    expect(captured[0]?.maxOutputTokens).toBe(10_240);
+    expect(captured[0]?.maxOutputTokens).toBe(16_384);
     expect(captured[0]?.trustedSystemInstruction).toContain("Project Builder");
+    expect(captured[0]?.trustedSystemInstruction).toContain("</html>");
+    expect(captured[0]?.trustedSystemInstruction).toContain("Core v1");
+    expect(raw).not.toContain("16_384");
+    expect(raw).not.toContain("maxOutputTokens");
 
     const normalRes = await POST(request({}));
     expect(normalRes.status).toBe(200);

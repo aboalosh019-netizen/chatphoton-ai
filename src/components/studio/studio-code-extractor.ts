@@ -253,3 +253,114 @@ export function toSafeHtmlFilename(source: string | null | undefined): string {
     .toLowerCase();
   return `${base || "project"}.html`;
 }
+
+/**
+ * `true` when a finished reply looks cut off: an HTML document that never
+ * reached `</html>`, or an unterminated code fence around a fragment.
+ * A document that is complete but merely lacks the closing fence is NOT
+ * truncated (nothing is missing from the runnable code).
+ */
+export function isCodeTruncated(
+  rawText: string,
+  extractedCode: string | null | undefined,
+): boolean {
+  if (!extractedCode || !extractedCode.trim()) return false;
+
+  const blocks = parseStudioCodeBlocks(rawText);
+  const last = blocks[blocks.length - 1];
+  const openFence = Boolean(last && !last.complete && last.code.trim().length > 0);
+
+  const docStart = rawText.search(/<!doctype html|<html[\s>]/i);
+  if (docStart >= 0) {
+    return !/<\/html\s*>/i.test(rawText.slice(docStart));
+  }
+  return openFence;
+}
+
+const FENCE_LINE = /^ {0,3}(`{3,}|~{3,})[ \t]*[^`\s]*[^`]*$/;
+const CLOSE_FENCE_LINE = /^ {0,3}(`{3,}|~{3,})[ \t]*$/;
+/** Seam lines shorter than this are too generic (`}`, `</div>`) to dedupe on. */
+const MIN_OVERLAP_CHARS = 12;
+const MAX_OVERLAP_LINES = 40;
+
+/** Strips fences / prose around a continuation reply, leaving only code lines. */
+function cleanContinuation(raw: string): string[] {
+  const lines = raw.replace(/\r\n?/g, "\n").split("\n");
+  const open = lines.findIndex((line) => FENCE_LINE.test(line));
+  let body = lines;
+  if (open >= 0) {
+    const rest = lines.slice(open + 1);
+    const close = rest.findIndex((line) => CLOSE_FENCE_LINE.test(line));
+    body = close >= 0 ? rest.slice(0, close) : rest;
+  }
+  while (body.length > 0 && body[0]?.trim() === "") body = body.slice(1);
+  while (body.length > 0 && body[body.length - 1]?.trim() === "") body = body.slice(0, -1);
+  return body;
+}
+
+/**
+ * Merges a continuation reply onto `previousCode`: removes markdown fences,
+ * drops lines the model repeated at the seam, and cuts after `</html>`.
+ */
+export function stitchContinuedCode(
+  previousCode: string,
+  continuationRaw: string,
+): string {
+  const prev = previousCode.replace(/\r\n?/g, "\n").replace(/\s+$/, "");
+  const prevLines = prev.split("\n");
+  let cont = cleanContinuation(continuationRaw);
+  if (cont.length === 0) return prev;
+
+  // The cut-off last line was re-emitted in full: replace instead of append.
+  const prevLast = (prevLines[prevLines.length - 1] ?? "").trim();
+  const contFirst = (cont[0] ?? "").trim();
+  if (
+    prevLast.length >= MIN_OVERLAP_CHARS &&
+    contFirst.length > prevLast.length &&
+    contFirst.startsWith(prevLast)
+  ) {
+    prevLines.pop();
+  } else {
+    const max = Math.min(MAX_OVERLAP_LINES, prevLines.length, cont.length);
+    for (let k = max; k >= 1; k -= 1) {
+      const tail = prevLines.slice(prevLines.length - k).map((l) => l.trim());
+      const head = cont.slice(0, k).map((l) => l.trim());
+      if (tail.every((line, i) => line === head[i])) {
+        if (tail.join("").length >= MIN_OVERLAP_CHARS) cont = cont.slice(k);
+        break;
+      }
+    }
+  }
+
+  let merged = [...prevLines, ...cont].join("\n");
+  const close = /<\/html\s*>/i.exec(merged);
+  if (close) merged = merged.slice(0, close.index + close[0].length);
+  return merged;
+}
+
+/** Re-composes a reply from its prose and (possibly still streaming) code. */
+export function composeStudioReply(
+  prose: string,
+  code: string,
+  closed: boolean,
+  trailingProse = "",
+): string {
+  const head = prose.trim() ? `${prose.trim()}\n\n` : "";
+  const tail = closed && trailingProse.trim() ? `\n\n${trailingProse.trim()}` : "";
+  return `${head}\`\`\`html\n${code}${closed ? "\n```" : ""}${tail}`;
+}
+
+/** Last `count` lines of `code`, used as the seam context for a continuation. */
+export function tailLines(code: string, count: number): string {
+  return code.replace(/\r\n?/g, "\n").split("\n").slice(-count).join("\n");
+}
+
+/** Prose a continuation reply placed after its closing fence (e.g. next modules). */
+export function continuationTrailingProse(continuationRaw: string): string {
+  const lines = continuationRaw.replace(/\r\n?/g, "\n").split("\n");
+  const open = lines.findIndex((line) => FENCE_LINE.test(line));
+  if (open < 0) return "";
+  const rest = lines.slice(open + 1);
+  const close = rest.findIndex((line) => CLOSE_FENCE_LINE.test(line));
+  return close >= 0 ? rest.slice(close + 1).join("\n").trim() : "";
+}

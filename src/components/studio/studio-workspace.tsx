@@ -27,9 +27,13 @@ import {
 import { useLocale } from "@/components/providers/locale-provider";
 import { StudioArtifactStage } from "@/components/studio/studio-artifact-stage";
 import {
+  composeStudioReply,
+  continuationTrailingProse,
   detectStudioPhase,
   extractStudioProject,
+  isCodeTruncated,
   readStudioTitle,
+  stitchContinuedCode,
   stripStudioCode,
   toSafeHtmlFilename,
   type StudioPhase,
@@ -43,18 +47,23 @@ import { findVerifiedModelById, type VerifiedModelId } from "@/config/models";
 import { parseChatSseStream } from "@/lib/chat/sse";
 import { cn } from "@/lib/utils";
 import {
-  MAX_CHAT_HISTORY_MESSAGES,
-  MAX_CHAT_MESSAGE_CHARS,
-  MAX_CHAT_TOTAL_CHARS,
-} from "@/lib/validation/chat";
+  MESSAGE_CHAR_BUDGET,
+  buildApiHistory,
+  buildContinuationPrompt,
+  clampText,
+  createVersion,
+  resolveViewedVersion,
+  type ApiMessage,
+  type StudioVersion,
+} from "@/components/studio/studio-versions";
 
 const STUDIO_DEFAULT_MODEL_ID: VerifiedModelId =
   findVerifiedModelById("nemotron-3-ultra-550b")?.id ?? "gemini-3.5-flash-lite";
 
 /** UI flush cadence for streamed text (keeps re-renders off the per-token path). */
 const STREAM_FLUSH_MS = 80;
-const MESSAGE_CHAR_BUDGET = MAX_CHAT_MESSAGE_CHARS - 512;
-const EARLIER_VERSION_NOTE = "(Earlier project version.)";
+/** Silent continuation requests fired automatically for a truncated build. */
+const MAX_AUTO_CONTINUES = 2;
 
 type MessageStatus = "streaming" | "done" | "stopped" | "error";
 
@@ -66,9 +75,14 @@ interface StudioMessage {
   readonly errorMessage?: string;
 }
 
-interface ApiMessage {
-  readonly role: "user" | "assistant";
-  readonly content: string;
+type StreamOutcome =
+  | { readonly kind: "ok" }
+  | { readonly kind: "aborted" }
+  | { readonly kind: "error"; readonly message: string };
+
+interface PendingContinue {
+  readonly assistantId: string;
+  readonly prompt: string;
 }
 
 interface ApiErrorPayload {
@@ -96,61 +110,6 @@ function waitWithAbort(ms: number, signal: AbortSignal): Promise<void> {
       { once: true },
     );
   });
-}
-
-function clampText(text: string, max: number): string {
-  return text.length <= max ? text : `${text.slice(0, max - 1)}…`;
-}
-
-/**
- * Builds a request history that satisfies `chatRequestSchema`: only the latest
- * project keeps its full code (so iterations edit the current version), older
- * assistant turns are reduced to their prose, and the oldest turns are dropped
- * to stay within the per-request size limits.
- */
-function buildApiHistory(messages: readonly StudioMessage[]): ApiMessage[] {
-  const usable = messages.filter(
-    (m) => m.content.trim().length > 0 && (m.role === "user" || m.status !== "error"),
-  );
-
-  let latestProjectIndex = -1;
-  for (let i = usable.length - 1; i >= 0; i -= 1) {
-    const candidate = usable[i];
-    if (candidate?.role === "assistant" && extractStudioProject(candidate.content)) {
-      latestProjectIndex = i;
-      break;
-    }
-  }
-
-  const mapped: ApiMessage[] = usable.map((m, index) => {
-    if (m.role === "user") {
-      return { role: "user", content: clampText(m.content, MESSAGE_CHAR_BUDGET) };
-    }
-    const prose = clampText(stripStudioCode(m.content), 2000);
-    if (index !== latestProjectIndex) {
-      return { role: "assistant", content: prose || EARLIER_VERSION_NOTE };
-    }
-    if (m.content.length <= MESSAGE_CHAR_BUDGET) {
-      return { role: "assistant", content: m.content };
-    }
-    const project = extractStudioProject(m.content);
-    const code = project?.html ?? "";
-    const composed = `${prose}\n\n\`\`\`html\n${code}\n\`\`\``;
-    return {
-      role: "assistant",
-      content: clampText(composed, MESSAGE_CHAR_BUDGET),
-    };
-  });
-
-  let trimmed = mapped.slice(-MAX_CHAT_HISTORY_MESSAGES);
-  const total = () => trimmed.reduce((sum, m) => sum + m.content.length, 0);
-  while (trimmed.length > 1 && total() > MAX_CHAT_TOTAL_CHARS - 1024) {
-    trimmed = trimmed.slice(1);
-  }
-  while (trimmed.length > 1 && trimmed[0]?.role !== "user") {
-    trimmed = trimmed.slice(1);
-  }
-  return trimmed;
 }
 
 /** Light cleanup of markdown markers for the compact agent transcript. */
@@ -232,11 +191,21 @@ function PhaseTracker({
 function AssistantTurn({
   message,
   labels,
+  version,
+  selected,
+  completing,
+  canContinue,
   onOpenPreview,
+  onContinue,
 }: {
   readonly message: StudioMessage;
   readonly labels: Dictionary["studio"];
+  readonly version: StudioVersion | undefined;
+  readonly selected: boolean;
+  readonly completing: boolean;
+  readonly canContinue: boolean;
   readonly onOpenPreview: () => void;
+  readonly onContinue: () => void;
 }) {
   const streaming = message.status === "streaming";
   const phase = detectStudioPhase(message.content, streaming);
@@ -265,7 +234,11 @@ function AssistantTurn({
           <button
             type="button"
             onClick={onOpenPreview}
-            className="flex w-full items-center gap-3 rounded-xl border border-white/[0.07] bg-white/[0.03] px-3 py-2.5 text-start transition-colors hover:border-white/15 hover:bg-white/[0.05] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400/60"
+            aria-pressed={selected}
+            className={cn(
+              "flex w-full items-center gap-3 rounded-xl border bg-white/[0.03] px-3 py-2.5 text-start transition-colors hover:border-white/15 hover:bg-white/[0.05] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400/60",
+              selected ? "border-violet-400/35" : "border-white/[0.07]",
+            )}
           >
             <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-violet-500/15 text-violet-200">
               <FileCode2 className="size-4" aria-hidden="true" />
@@ -273,7 +246,8 @@ function AssistantTurn({
             <span className="min-w-0 flex-1">
               <span className="block text-xs font-medium text-white/85">{labels.projectFile}</span>
               <span className="block text-[11px] text-white/40">
-                HTML · {lineCount.toLocaleString()} {labels.lines}
+                {version ? `v${version.versionNumber} · ` : ""}HTML · {lineCount.toLocaleString()}{" "}
+                {lineCount === 1 ? labels.line : labels.lines}
               </span>
             </span>
             {streaming ? (
@@ -281,6 +255,24 @@ function AssistantTurn({
             ) : (
               <Eye className="size-3.5 text-white/40" aria-hidden="true" />
             )}
+          </button>
+        ) : null}
+
+        {streaming && completing ? (
+          <p className="inline-flex items-center gap-1.5 text-[11px] font-medium text-violet-200/80" aria-live="polite">
+            <Loader2 className="size-3 animate-spin" aria-hidden="true" />
+            {labels.completingBuild}
+          </p>
+        ) : null}
+
+        {canContinue ? (
+          <button
+            type="button"
+            onClick={onContinue}
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-violet-400/30 bg-violet-500/15 px-3 text-xs font-medium text-violet-100 transition-colors hover:bg-violet-500/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400/60"
+          >
+            <Hammer className="size-3.5" aria-hidden="true" />
+            {labels.continueBuilding}
           </button>
         ) : null}
 
@@ -307,6 +299,10 @@ export function StudioWorkspace() {
   const [modelId, setModelId] = useState<VerifiedModelId>(STUDIO_DEFAULT_MODEL_ID);
   const [mobileTab, setMobileTab] = useState<"chat" | "preview">("chat");
   const [draft, setDraft] = useState("");
+  const [versions, setVersions] = useState<StudioVersion[]>([]);
+  const [activeVersionId, setActiveVersionId] = useState<string | null>(null);
+  const [pendingContinue, setPendingContinue] = useState<PendingContinue | null>(null);
+  const [completing, setCompleting] = useState(false);
 
   const conversationIdRef = useRef<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
@@ -360,32 +356,12 @@ export function StudioWorkspace() {
     activeAssistantIdRef.current = null;
   };
 
-  const sendPrompt = async (rawPrompt: string) => {
-    const prompt = rawPrompt.trim();
-    if (!prompt || isStreaming) return;
-
-    const userMessage: StudioMessage = {
-      id: createId(),
-      role: "user",
-      content: clampText(prompt, MESSAGE_CHAR_BUDGET),
-      status: "done",
-    };
-    const assistantId = createId();
-    const history = buildApiHistory([...messages, userMessage]);
-
-    setMessages((prev) => [
-      ...prev,
-      userMessage,
-      { id: assistantId, role: "assistant", content: "", status: "streaming" },
-    ]);
-    setDraft("");
-    setIsStreaming(true);
-    bufferRef.current = "";
-
-    const controller = new AbortController();
-    abortRef.current = controller;
-    activeAssistantIdRef.current = assistantId;
-
+  /** One `/api/chat` round-trip (with the transient-quota retry), streaming text via `onDelta`. */
+  const streamReply = async (
+    apiMessages: readonly ApiMessage[],
+    controller: AbortController,
+    onDelta: (text: string) => void,
+  ): Promise<StreamOutcome> => {
     const send = () =>
       fetch("/api/chat", {
         method: "POST",
@@ -394,7 +370,7 @@ export function StudioWorkspace() {
         body: JSON.stringify({
           ...(conversationIdRef.current ? { conversationId: conversationIdRef.current } : {}),
           model: modelId,
-          messages: history,
+          messages: apiMessages,
           locale,
           projectMode: true,
         }),
@@ -414,7 +390,7 @@ export function StudioWorkspace() {
           const retryAfter = Number(res.headers.get("Retry-After"));
           const waitMs = Math.min(Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : 1, 3) * 1000;
           await waitWithAbort(waitMs, controller.signal);
-          if (controller.signal.aborted) return;
+          if (controller.signal.aborted) return { kind: "aborted" };
           res = await send();
         }
       }
@@ -426,15 +402,16 @@ export function StudioWorkspace() {
         } catch {
           // Non-JSON error body.
         }
-        if (controller.signal.aborted) return;
-        const errorMessage =
-          res.status === 401 || payload.error === "UNAUTHORIZED"
-            ? labels.errorSignIn
-            : res.status === 429 && payload.error === "QUOTA_EXCEEDED"
-              ? payload.message ?? labels.errorQuota
-              : payload.message ?? labels.errorGeneric;
-        finish(assistantId, { status: "error", errorMessage });
-        return;
+        if (controller.signal.aborted) return { kind: "aborted" };
+        return {
+          kind: "error",
+          message:
+            res.status === 401 || payload.error === "UNAUTHORIZED"
+              ? labels.errorSignIn
+              : res.status === 429 && payload.error === "QUOTA_EXCEEDED"
+                ? payload.message ?? labels.errorQuota
+                : payload.message ?? labels.errorGeneric,
+        };
       }
 
       let sawError: string | null = null;
@@ -443,8 +420,7 @@ export function StudioWorkspace() {
         if (event.type === "meta") {
           conversationIdRef.current = event.conversationId;
         } else if (event.type === "delta") {
-          bufferRef.current += event.text;
-          scheduleFlush(assistantId);
+          onDelta(event.text);
         } else if (event.type === "error") {
           sawError = event.message || labels.errorGeneric;
         } else if (event.type === "done") {
@@ -452,27 +428,158 @@ export function StudioWorkspace() {
         }
       }
 
-      if (controller.signal.aborted) return;
-
-      if (sawError) {
-        finish(assistantId, { status: "error", errorMessage: sawError });
-        return;
-      }
-
-      finish(assistantId, { status: "done" });
-      if (extractStudioProject(bufferRef.current)) setMobileTab("preview");
+      if (controller.signal.aborted) return { kind: "aborted" };
+      return sawError ? { kind: "error", message: sawError } : { kind: "ok" };
     } catch (error) {
       if (controller.signal.aborted || (error instanceof DOMException && error.name === "AbortError")) {
-        return;
+        return { kind: "aborted" };
       }
-      finish(assistantId, { status: "error", errorMessage: labels.errorGeneric });
+      return { kind: "error", message: labels.errorGeneric };
     }
+  };
+
+  /**
+   * Silently continues a truncated build (up to `MAX_AUTO_CONTINUES` requests),
+   * stitching each continuation into the message. Returns `false` if aborted.
+   */
+  const autoContinue = async (
+    assistantId: string,
+    prompt: string,
+    controller: AbortController,
+  ): Promise<boolean> => {
+    for (let attempt = 0; attempt < MAX_AUTO_CONTINUES; attempt += 1) {
+      const raw = bufferRef.current;
+      const project = extractStudioProject(raw);
+      if (!project || !isCodeTruncated(raw, project.html)) return true;
+
+      setCompleting(true);
+      const prose = stripStudioCode(raw);
+      const previousCode = project.html;
+      let continuation = "";
+      const outcome = await streamReply(
+        [{ role: "user", content: buildContinuationPrompt(prompt, previousCode) }],
+        controller,
+        (text) => {
+          continuation += text;
+          bufferRef.current = composeStudioReply(
+            prose,
+            stitchContinuedCode(previousCode, continuation),
+            false,
+          );
+          scheduleFlush(assistantId);
+        },
+      );
+      if (outcome.kind === "aborted") return false;
+
+      const stitched = stitchContinuedCode(previousCode, continuation);
+      const closed = !isCodeTruncated(composeStudioReply("", stitched, false), stitched);
+      bufferRef.current = composeStudioReply(
+        prose,
+        stitched,
+        closed,
+        continuationTrailingProse(continuation),
+      );
+      cancelFlush();
+      patchMessage(assistantId, { content: bufferRef.current });
+      // Transport error or no progress: stop retrying; the user gets the button.
+      if (outcome.kind === "error" || stitched === previousCode) break;
+    }
+    return true;
+  };
+
+  /** Finishes a build: completes it if truncated, then snapshots the final version. */
+  const settleBuild = async (
+    assistantId: string,
+    prompt: string,
+    controller: AbortController,
+  ) => {
+    try {
+      const alive = await autoContinue(assistantId, prompt, controller);
+      if (!alive) return;
+    } finally {
+      setCompleting(false);
+    }
+
+    const raw = bufferRef.current;
+    const project = extractStudioProject(raw);
+    const truncated = Boolean(project && isCodeTruncated(raw, project.html));
+    if (project && !truncated) {
+      const code = project.html;
+      setVersions((prev) => [...prev, createVersion(prev, { id: assistantId, prompt, code })]);
+      setActiveVersionId(null);
+      setPendingContinue(null);
+    } else {
+      setPendingContinue(truncated ? { assistantId, prompt } : null);
+    }
+
+    finish(assistantId, { status: "done" });
+    if (project) setMobileTab("preview");
+  };
+
+  const sendPrompt = async (rawPrompt: string) => {
+    const prompt = rawPrompt.trim();
+    if (!prompt || isStreaming) return;
+
+    const userMessage: StudioMessage = {
+      id: createId(),
+      role: "user",
+      content: clampText(prompt, MESSAGE_CHAR_BUDGET),
+      status: "done",
+    };
+    const assistantId = createId();
+    // Follow-ups branch from the version being viewed (single full-code payload).
+    const baseVersion = resolveViewedVersion(versions, activeVersionId);
+    const history = buildApiHistory([...messages, userMessage], baseVersion?.id ?? null);
+
+    setMessages((prev) => [
+      ...prev,
+      userMessage,
+      { id: assistantId, role: "assistant", content: "", status: "streaming" },
+    ]);
+    setDraft("");
+    setIsStreaming(true);
+    setPendingContinue(null);
+    bufferRef.current = "";
+
+    const controller = new AbortController();
+    abortRef.current = controller;
+    activeAssistantIdRef.current = assistantId;
+
+    const outcome = await streamReply(history, controller, (text) => {
+      bufferRef.current += text;
+      scheduleFlush(assistantId);
+    });
+    if (outcome.kind === "aborted") return;
+    if (outcome.kind === "error") {
+      finish(assistantId, { status: "error", errorMessage: outcome.message });
+      return;
+    }
+    await settleBuild(assistantId, prompt, controller);
+  };
+
+  /** 1-click "Continue Building" for a build still truncated after auto-continues. */
+  const continueBuild = async () => {
+    const pending = pendingContinue;
+    if (!pending || isStreaming) return;
+    const target = messages.find((m) => m.id === pending.assistantId);
+    if (!target) return;
+
+    setPendingContinue(null);
+    setIsStreaming(true);
+    bufferRef.current = target.content;
+    patchMessage(pending.assistantId, { status: "streaming" });
+
+    const controller = new AbortController();
+    abortRef.current = controller;
+    activeAssistantIdRef.current = pending.assistantId;
+    await settleBuild(pending.assistantId, pending.prompt, controller);
   };
 
   const stop = () => {
     const controller = abortRef.current;
     if (!controller) return;
     controller.abort();
+    setCompleting(false);
     const assistantId = activeAssistantIdRef.current;
     if (assistantId) finish(assistantId, { status: "stopped" });
     else setIsStreaming(false);
@@ -488,6 +595,10 @@ export function StudioWorkspace() {
     setMessages([]);
     setIsStreaming(false);
     setDraft("");
+    setVersions([]);
+    setActiveVersionId(null);
+    setPendingContinue(null);
+    setCompleting(false);
     setMobileTab("chat");
   };
 
@@ -501,11 +612,22 @@ export function StudioWorkspace() {
     return null;
   }, [messages]);
 
+  const viewedVersion = resolveViewedVersion(versions, activeVersionId);
+  // Live (streaming / unfinished) code wins; otherwise show the viewed snapshot.
+  const showLive =
+    isStreaming || !viewedVersion || (pendingContinue !== null && activeVersionId === null);
+  const stageHtml = showLive ? latestProject?.html ?? null : viewedVersion.code;
+
   const filename = useMemo(() => {
     const firstPrompt = messages.find((m) => m.role === "user")?.content;
-    const title = latestProject ? readStudioTitle(latestProject.html) : null;
+    const title = stageHtml ? readStudioTitle(stageHtml) : null;
     return toSafeHtmlFilename(title ?? firstPrompt?.slice(0, 48));
-  }, [latestProject, messages]);
+  }, [stageHtml, messages]);
+
+  const selectVersion = (id: string) => {
+    if (isStreaming) return;
+    setActiveVersionId(id === versions[versions.length - 1]?.id ? null : id);
+  };
 
   const onFollowUpKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
@@ -631,7 +753,17 @@ export function StudioWorkspace() {
                       key={message.id}
                       message={message}
                       labels={labels}
-                      onOpenPreview={() => setMobileTab("preview")}
+                      version={versions.find((v) => v.id === message.id)}
+                      selected={!showLive && viewedVersion?.id === message.id}
+                      completing={completing}
+                      canContinue={!isStreaming && pendingContinue?.assistantId === message.id}
+                      onOpenPreview={() => {
+                        if (!isStreaming && versions.some((v) => v.id === message.id)) {
+                          selectVersion(message.id);
+                        }
+                        setMobileTab("preview");
+                      }}
+                      onContinue={() => void continueBuild()}
                     />
                   ),
                 )}
@@ -645,6 +777,24 @@ export function StudioWorkspace() {
                   void sendPrompt(draft);
                 }}
               >
+                {versions.length > 0 && !isStreaming ? (
+                  <div
+                    role="group"
+                    aria-label={labels.quickRefineLabel}
+                    className="-mx-1 mb-2 flex gap-1.5 overflow-x-auto px-1 pb-1"
+                  >
+                    {labels.quickRefine.map((chip) => (
+                      <button
+                        key={chip.id}
+                        type="button"
+                        onClick={() => void sendPrompt(chip.prompt)}
+                        className="inline-flex h-7 shrink-0 items-center rounded-full border border-white/[0.09] bg-white/[0.04] px-3 text-[11px] font-medium text-white/65 transition-colors hover:border-violet-400/40 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400/60"
+                      >
+                        {chip.label}
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
                 <div className="rounded-2xl border border-white/[0.08] bg-white/[0.03] p-2 transition-colors focus-within:border-violet-400/40 focus-within:shadow-[0_0_24px_-8px_rgba(139,92,246,0.6)]">
                   <textarea
                     value={draft}
@@ -699,9 +849,13 @@ export function StudioWorkspace() {
             >
               <StudioArtifactStage
                 labels={labels}
-                html={latestProject?.html ?? null}
+                html={stageHtml}
                 isStreaming={isStreaming}
                 filename={filename}
+                versions={versions}
+                viewedVersionId={viewedVersion?.id ?? null}
+                onSelectVersion={selectVersion}
+                onFixWithAI={(prompt) => void sendPrompt(prompt)}
               />
             </section>
           </div>

@@ -5,6 +5,7 @@ import {
   Code2,
   Copy,
   Download,
+  ExternalLink,
   Eye,
   Lock,
   Maximize2,
@@ -14,6 +15,8 @@ import {
   Smartphone,
   Sparkles,
   Tablet,
+  TriangleAlert,
+  Wrench,
 } from "lucide-react";
 import {
   useCallback,
@@ -24,6 +27,15 @@ import {
   type ReactNode,
 } from "react";
 
+import {
+  buildFixPrompt,
+  buildStandaloneViewerDocument,
+  injectPreviewErrorCatcher,
+  parsePreviewError,
+  previewErrorKey,
+  type StudioPreviewError,
+} from "@/components/studio/studio-preview-bridge";
+import type { StudioVersion } from "@/components/studio/studio-versions";
 import type { Dictionary } from "@/config/i18n";
 import { cn } from "@/lib/utils";
 
@@ -36,6 +48,8 @@ const DEVICE_WIDTHS: Record<StageDevice, string> = {
   mobile: "390px",
 };
 
+const NO_ERRORS: readonly StudioPreviewError[] = [];
+
 /** Preview refresh cadence while code is still streaming (avoids iframe thrash). */
 const STREAMING_PREVIEW_INTERVAL_MS = 1400;
 
@@ -45,6 +59,12 @@ interface StudioArtifactStageProps {
   readonly html: string | null;
   readonly isStreaming: boolean;
   readonly filename: string;
+  readonly versions: readonly StudioVersion[];
+  /** Version currently displayed (`null` when no version exists yet). */
+  readonly viewedVersionId: string | null;
+  readonly onSelectVersion: (id: string) => void;
+  /** Sends the exact runtime error(s) to the agent. */
+  readonly onFixWithAI: (prompt: string) => void;
 }
 
 /** Returns `value`, refreshed at most every `intervalMs` while `throttle` is on. */
@@ -104,6 +124,16 @@ function downloadHtml(html: string, filename: string) {
   anchor.remove();
   // Deferred revoke: some browsers start the download asynchronously.
   window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+
+/** Opens `html` in a new tab via a Blob URL (revoked after a delay). */
+function openInNewTab(html: string, title: string) {
+  const viewer = buildStandaloneViewerDocument(html, title);
+  const blob = new Blob([viewer], { type: "text/html;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  window.open(url, "_blank", "noopener,noreferrer");
+  // Deferred revoke: the new tab needs time to load the blob.
+  window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
 function ToolbarButton({
@@ -227,6 +257,10 @@ export function StudioArtifactStage({
   html,
   isStreaming,
   filename,
+  versions,
+  viewedVersionId,
+  onSelectVersion,
+  onFixWithAI,
 }: StudioArtifactStageProps) {
   const [view, setView] = useState<StageView>("preview");
   const [device, setDevice] = useState<StageDevice>("desktop");
@@ -236,6 +270,14 @@ export function StudioArtifactStage({
   const [overlayFullscreen, setOverlayFullscreen] = useState(false);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const copyTimerRef = useRef<number | null>(null);
+  const iframeRef = useRef<HTMLIFrameElement | null>(null);
+  // Errors are scoped to the exact preview document + reload; any change drops them.
+  const [errorState, setErrorState] = useState<{
+    doc: string;
+    reload: number;
+    list: StudioPreviewError[];
+  }>({ doc: "", reload: 0, list: [] });
+  const scopeRef = useRef({ doc: "", reload: 0, streaming: false });
 
   const previewHtml = useThrottledValue(
     html,
@@ -243,6 +285,12 @@ export function StudioArtifactStage({
     STREAMING_PREVIEW_INTERVAL_MS,
   );
   const hasProject = Boolean(html && html.trim());
+  // The catcher lives ONLY in the preview document; Code/Copy/Download use `html`.
+  const previewSrcDoc = useMemo(
+    () => (previewHtml ? injectPreviewErrorCatcher(previewHtml) : ""),
+    [previewHtml],
+  );
+  const latestVersionId = versions[versions.length - 1]?.id ?? null;
   const expanded = isFullscreen || overlayFullscreen;
 
   useEffect(() => {
@@ -259,6 +307,36 @@ export function StudioArtifactStage({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [overlayFullscreen]);
+
+  useEffect(() => {
+    scopeRef.current = { doc: previewSrcDoc, reload: reloadKey, streaming: isStreaming };
+  }, [previewSrcDoc, reloadKey, isStreaming]);
+
+  // Reset on new build, version switch or reload (srcDoc/reloadKey change).
+  const runtimeErrors =
+    !isStreaming && errorState.doc === previewSrcDoc && errorState.reload === reloadKey
+      ? errorState.list
+      : NO_ERRORS;
+
+  useEffect(() => {
+    const onMessage = (event: MessageEvent) => {
+      const frame = iframeRef.current?.contentWindow;
+      if (!frame || event.source !== frame) return;
+      const error = parsePreviewError(event.data);
+      if (!error) return;
+      const scope = scopeRef.current;
+      if (scope.streaming) return;
+      setErrorState((prev) => {
+        const same = prev.doc === scope.doc && prev.reload === scope.reload;
+        const list = same ? prev.list : [];
+        const key = previewErrorKey(error);
+        if (list.length >= 20 || list.some((e) => previewErrorKey(e) === key)) return prev;
+        return { doc: scope.doc, reload: scope.reload, list: [...list, error] };
+      });
+    };
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, []);
 
   useEffect(
     () => () => {
@@ -298,6 +376,20 @@ export function StudioArtifactStage({
     if (html) downloadHtml(html, filename);
   }, [html, filename]);
 
+  const handleOpenInNewTab = useCallback(() => {
+    if (html) openInNewTab(html, filename);
+  }, [html, filename]);
+
+  const handleFix = useCallback(() => {
+    if (runtimeErrors.length === 0) return;
+    const prompt = buildFixPrompt(labels.fixPromptIntro, runtimeErrors);
+    setErrorState({ doc: "", reload: 0, list: [] });
+    onFixWithAI(prompt);
+  }, [labels.fixPromptIntro, onFixWithAI, runtimeErrors]);
+
+  const viewingOlder =
+    viewedVersionId !== null && latestVersionId !== null && viewedVersionId !== latestVersionId;
+  const viewedNumber = versions.find((v) => v.id === viewedVersionId)?.versionNumber;
   const deviceWidth = DEVICE_WIDTHS[device];
   const framed = device !== "desktop";
 
@@ -384,6 +476,13 @@ export function StudioArtifactStage({
             <Download className="size-3.5" />
           </ToolbarButton>
           <ToolbarButton
+            label={labels.openInNewTab}
+            onClick={handleOpenInNewTab}
+            disabled={!hasProject || isStreaming}
+          >
+            <ExternalLink className="size-3.5" />
+          </ToolbarButton>
+          <ToolbarButton
             label={expanded ? labels.exitFullscreen : labels.fullscreen}
             onClick={toggleFullscreen}
             active={expanded}
@@ -396,6 +495,46 @@ export function StudioArtifactStage({
           </ToolbarButton>
         </div>
       </div>
+
+      {/* Version selector */}
+      {versions.length > 0 ? (
+        <div
+          role="radiogroup"
+          aria-label={labels.versions}
+          className="flex h-9 shrink-0 items-center gap-1 overflow-x-auto border-b border-white/[0.05] bg-[#0b0c10] px-3"
+        >
+          {versions.map((version) => {
+            const selected = version.id === viewedVersionId;
+            return (
+              <button
+                key={version.id}
+                type="button"
+                role="radio"
+                aria-checked={selected}
+                disabled={isStreaming}
+                title={version.promptSummary}
+                onClick={() => onSelectVersion(version.id)}
+                className={cn(
+                  "inline-flex h-6 shrink-0 items-center gap-1 rounded-md px-2 text-[11px] font-medium transition-colors disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400/60",
+                  selected ? "bg-violet-500/20 text-violet-100" : "text-white/45 hover:bg-white/[0.06] hover:text-white/80",
+                )}
+              >
+                v{version.versionNumber}
+                {version.id === latestVersionId ? (
+                  <span className="rounded bg-emerald-500/15 px-1 text-[9px] font-semibold uppercase text-emerald-300">
+                    {labels.latest}
+                  </span>
+                ) : null}
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
+      {viewingOlder && viewedNumber ? (
+        <div className="shrink-0 border-b border-amber-400/15 bg-amber-500/[0.07] px-3 py-1 text-[11px] text-amber-200/80">
+          {labels.viewingVersion.replace("{version}", `v${viewedNumber}`)}
+        </div>
+      ) : null}
 
       {/* Stage body */}
       <div className="relative min-h-0 flex-1">
@@ -435,8 +574,9 @@ export function StudioArtifactStage({
             >
               <iframe
                 key={reloadKey}
+                ref={iframeRef}
                 title={labels.previewFrameTitle}
-                srcDoc={previewHtml ?? ""}
+                srcDoc={previewSrcDoc}
                 sandbox="allow-scripts allow-forms allow-modals allow-pointer-lock"
                 referrerPolicy="no-referrer"
                 className="block size-full border-0 bg-white"
@@ -445,6 +585,29 @@ export function StudioArtifactStage({
           </div>
         )}
 
+        {!isStreaming && view === "preview" && runtimeErrors.length > 0 ? (
+          <div className="absolute inset-x-0 bottom-0 flex justify-center p-3">
+            <div
+              role="alert"
+              className="flex max-w-full items-center gap-2 rounded-xl border border-rose-400/25 bg-[#1a0d12]/90 py-1.5 ps-3 pe-1.5 text-xs text-rose-100 shadow-lg backdrop-blur-md"
+            >
+              <TriangleAlert className="size-3.5 shrink-0 text-rose-300" aria-hidden="true" />
+              <span className="min-w-0 truncate" dir="auto" title={runtimeErrors.map((e) => e.message).join("\n")}>
+                {runtimeErrors.length > 1
+                  ? `${runtimeErrors.length} ${labels.runtimeErrors}`
+                  : `${labels.runtimeError}: ${runtimeErrors[0]?.message ?? ""}`}
+              </span>
+              <button
+                type="button"
+                onClick={handleFix}
+                className="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg bg-rose-500/25 px-2.5 font-medium text-white transition-colors hover:bg-rose-500/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-300/60"
+              >
+                <Wrench className="size-3" aria-hidden="true" />
+                {labels.fixWithAI}
+              </button>
+            </div>
+          </div>
+        ) : null}
         {isStreaming && hasProject ? (
           <div className="pointer-events-none absolute inset-x-0 top-0 flex justify-center p-3">
             <div className="flex items-center gap-2 rounded-full border border-violet-400/25 bg-[#120f1f]/85 px-3.5 py-1.5 text-xs font-medium text-violet-100 shadow-[0_0_30px_-5px_rgba(139,92,246,0.55)] backdrop-blur-md">

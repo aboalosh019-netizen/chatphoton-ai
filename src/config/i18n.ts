@@ -19,6 +19,12 @@ export interface StudioStarterItem {
   readonly prompt: string;
 }
 
+export interface StudioQuickRefineItem {
+  readonly id: "mobile" | "visuals" | "theme" | "interactive";
+  readonly label: string;
+  readonly prompt: string;
+}
+
 export interface Dictionary {
   readonly localeLabel: string;
   readonly switchLanguageLabel: string;
@@ -458,6 +464,19 @@ export interface Dictionary {
     readonly errorGeneric: string;
     readonly errorSignIn: string;
     readonly errorQuota: string;
+    readonly line: string;
+    readonly completingBuild: string;
+    readonly continueBuilding: string;
+    readonly versions: string;
+    readonly latest: string;
+    readonly viewingVersion: string;
+    readonly runtimeError: string;
+    readonly runtimeErrors: string;
+    readonly fixWithAI: string;
+    readonly fixPromptIntro: string;
+    readonly openInNewTab: string;
+    readonly quickRefineLabel: string;
+    readonly quickRefine: readonly StudioQuickRefineItem[];
   };
   readonly auth: {
     readonly signInTitle: string;
@@ -1041,6 +1060,24 @@ export const dictionaries: Record<Locale, Dictionary> = {
       errorGeneric: "The build could not be completed. Please try again.",
       errorSignIn: "Please sign in to use Project Studio.",
       errorQuota: "You have reached your usage limit for now.",
+      line: "line",
+      completingBuild: "Completing build…",
+      continueBuilding: "Continue Building",
+      versions: "Versions",
+      latest: "Latest",
+      viewingVersion: "Viewing {version} — follow-ups will branch from here",
+      runtimeError: "Runtime error",
+      runtimeErrors: "Runtime errors",
+      fixWithAI: "Fix with AI",
+      fixPromptIntro: "The preview throws these runtime errors. Fix them and return the complete corrected project:",
+      openInNewTab: "Open in New Tab",
+      quickRefineLabel: "Quick refine",
+      quickRefine: [
+        { id: "mobile", label: "Mobile polish", prompt: "Polish the layout for mobile screens: touch-friendly sizes, no horizontal overflow, readable text." },
+        { id: "visuals", label: "Upgrade visuals & animations", prompt: "Upgrade the visual design and add smooth, tasteful animations and transitions." },
+        { id: "theme", label: "Dark/light toggle", prompt: "Add a dark/light theme toggle that remembers the choice and respects the system preference." },
+        { id: "interactive", label: "Enhance interactivity", prompt: "Enhance interactivity with richer hover, click, keyboard and feedback behaviors." },
+      ],
     },
     auth: {
       signInTitle: "Sign in to ChatPhoton AI",
@@ -1628,6 +1665,24 @@ export const dictionaries: Record<Locale, Dictionary> = {
       errorGeneric: "تعذّر إكمال البناء. يرجى المحاولة مرة أخرى.",
       errorSignIn: "يرجى تسجيل الدخول لاستخدام استوديو المشاريع.",
       errorQuota: "لقد وصلت إلى حد الاستخدام المتاح حالياً.",
+      line: "سطر",
+      completingBuild: "جاري إكمال البناء…",
+      continueBuilding: "إكمال البناء",
+      versions: "الإصدارات",
+      latest: "الأحدث",
+      viewingVersion: "تعرض {version} — التعديلات التالية ستتفرع من هنا",
+      runtimeError: "خطأ في التشغيل",
+      runtimeErrors: "أخطاء في التشغيل",
+      fixWithAI: "إصلاح بالذكاء",
+      fixPromptIntro: "المعاينة تُظهر أخطاء التشغيل التالية. أصلحها وأعد المشروع كاملاً بعد التصحيح:",
+      openInNewTab: "فتح في تبويب جديد",
+      quickRefineLabel: "تحسين سريع",
+      quickRefine: [
+        { id: "mobile", label: "تحسين الجوال", prompt: "حسّن التصميم لشاشات الجوال: أحجام مناسبة للمس، دون تمرير أفقي، ونصوص مقروءة." },
+        { id: "visuals", label: "تطوير المظهر والحركة", prompt: "طوّر التصميم المرئي وأضف حركات وانتقالات سلسة وأنيقة." },
+        { id: "theme", label: "تبديل داكن/فاتح", prompt: "أضف زر تبديل بين الوضع الداكن والفاتح يحفظ الاختيار ويراعي إعداد النظام." },
+        { id: "interactive", label: "تعزيز التفاعل", prompt: "عزّز التفاعل بسلوكيات أغنى عند التمرير والنقر ولوحة المفاتيح مع ملاحظات مرئية." },
+      ],
     },
     auth: {
       signInTitle: "تسجيل الدخول إلى ChatPhoton AI",

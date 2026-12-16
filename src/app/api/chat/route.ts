@@ -62,9 +62,9 @@ const SSE_KEEPALIVE_FRAME = ": ping\n\n";
  * Server-only output budget for Project Builder requests. Never echoed to clients;
  * normal chat caps in `plans.ts` stay unchanged.
  */
-const PROJECT_MODE_MAX_OUTPUT_TOKENS = 10_240;
+const PROJECT_MODE_MAX_OUTPUT_TOKENS = 16_384;
 const PROJECT_MODE_SYSTEM_INSTRUCTION =
-  "Project Builder mode: briefly outline the plan in a few short bullets, then output ONE complete, runnable, self-contained project as a single ```html code block (inline all CSS in <style> and all JavaScript in <script>, no external build steps, no placeholders or omitted sections) so it renders directly in the Live Artifact preview. Reply in the same language as the user's message.";
+  "Project Builder mode: briefly outline the plan in a few short bullets, then output ONE complete, runnable, self-contained project as a single ```html code block (inline all CSS in <style> and all JavaScript in <script>, no external build steps, no placeholders or omitted sections) so it renders directly in the Live Artifact preview. ALWAYS finish the document through the closing </html> tag and the closing code fence; keep the code concise and non-repetitive (use JS loops/data generators and CSS variables instead of bloated hardcoded markup). For very large or complex requests, deliver a complete, polished, fully working Core v1 first (no stubbed or broken sections) and, in the explanation text outside the code block, briefly list 2-3 logical next modules the user can request in follow-ups. If asked to continue a cut-off build, output only the remaining code, starting strictly from the next line, without repeating earlier code, through </html>. Reply in the same language as the user's message.";
 
 class UpstreamIdleTimeoutError extends Error {
   constructor() {
