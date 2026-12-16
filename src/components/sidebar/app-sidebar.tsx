@@ -2,11 +2,14 @@
 
 import {
   Command,
+  Hammer,
   Languages,
   MessageSquarePlus,
   PanelLeftOpen,
   Settings,
 } from "lucide-react";
+
+import Link from "next/link";
 
 import { useLocale } from "@/components/providers/locale-provider";
 import { NexaLogo } from "@/components/sidebar/nexa-logo";
@@ -102,6 +105,21 @@ export function AppSidebar() {
               </TooltipTrigger>
               <TooltipContent side={tooltipSide}>
                 {t.nav.newChat} (⇧⌘K)
+              </TooltipContent>
+            </Tooltip>
+
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Link
+                  href="/studio"
+                  aria-label={t.nav.projectStudio}
+                  className="flex size-9 items-center justify-center rounded-lg bg-gradient-to-br from-violet-500 to-fuchsia-600 text-white shadow-[0_0_14px_-3px_rgba(139,92,246,0.75)] transition-transform duration-150 hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring/70"
+                >
+                  <Hammer className="size-4" aria-hidden="true" />
+                </Link>
+              </TooltipTrigger>
+              <TooltipContent side={tooltipSide}>
+                {t.nav.projectStudio}
               </TooltipContent>
             </Tooltip>
 

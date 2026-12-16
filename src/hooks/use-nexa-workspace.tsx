@@ -214,8 +214,6 @@ export interface NexaWorkspaceContextValue {
   readonly clearAttachments: () => void;
   readonly enabledTools: readonly AIToolId[];
   readonly toggleTool: (toolId: AIToolId) => void;
-  readonly projectMode: boolean;
-  readonly toggleProjectMode: () => void;
   readonly isStreaming: boolean;
   readonly isLoadingConversation: boolean;
   readonly banner: WorkspaceBanner | null;
@@ -335,7 +333,6 @@ export function NexaWorkspaceProvider({
   const [enabledTools, setEnabledTools] = useState<readonly AIToolId[]>(
     () => [...DEFAULT_ENABLED_TOOLS],
   );
-  const [projectMode, setProjectMode] = useState(false);
   const [isStreaming, setIsStreaming] = useState(false);
   const [isLoadingConversation, setIsLoadingConversation] = useState(false);
   const [banner, setBanner] = useState<WorkspaceBanner | null>(null);
@@ -645,10 +642,6 @@ export function NexaWorkspaceProvider({
         ? prev.filter((id) => id !== toolId)
         : [...prev, toolId],
     );
-  }, []);
-
-  const toggleProjectMode = useCallback(() => {
-    setProjectMode((prev) => !prev);
   }, []);
 
   const stopGeneration = useCallback(() => {
@@ -1128,7 +1121,6 @@ export function NexaWorkspaceProvider({
             systemInstruction: effectiveSystemInstruction || undefined,
             locale,
             regenerate: params.regenerate,
-            ...(projectMode ? { projectMode: true } : {}),
           }),
         });
 
@@ -1842,7 +1834,6 @@ export function NexaWorkspaceProvider({
     },
     [
       enabledTools,
-      projectMode,
       finalizeAbortedStreamMessage,
       locale,
       personas,
@@ -2535,8 +2526,6 @@ export function NexaWorkspaceProvider({
       clearAttachments,
       enabledTools,
       toggleTool,
-      projectMode,
-      toggleProjectMode,
       isStreaming,
       isLoadingConversation,
       banner,
@@ -2610,8 +2599,6 @@ export function NexaWorkspaceProvider({
       clearAttachments,
       enabledTools,
       toggleTool,
-      projectMode,
-      toggleProjectMode,
       isStreaming,
       isLoadingConversation,
       banner,

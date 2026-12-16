@@ -12,6 +12,13 @@ export interface SuggestedPromptItem {
   readonly prompt: string;
 }
 
+export interface StudioStarterItem {
+  readonly id: "landing" | "game" | "dashboard" | "portfolio";
+  readonly title: string;
+  readonly description: string;
+  readonly prompt: string;
+}
+
 export interface Dictionary {
   readonly localeLabel: string;
   readonly switchLanguageLabel: string;
@@ -39,6 +46,8 @@ export interface Dictionary {
     readonly unpin: string;
     readonly conversationActions: string;
     readonly untitledChat: string;
+    readonly projectStudio: string;
+    readonly projectStudioHint: string;
   };
   readonly profile: {
     readonly guestName: string;
@@ -171,8 +180,6 @@ export interface Dictionary {
     readonly send: string;
     readonly stop: string;
     readonly attachFile: string;
-    readonly projectMode: string;
-    readonly projectModeHint: string;
     readonly removeAttachment: string;
     readonly shortcutHint: string;
     readonly maxAttachmentsToast: string;
@@ -406,6 +413,52 @@ export interface Dictionary {
       readonly languageAr: string;
     };
   };
+  readonly studio: {
+    readonly title: string;
+    readonly backToChat: string;
+    readonly newProject: string;
+    readonly heroEyebrow: string;
+    readonly heroTitle: string;
+    readonly heroSubtitle: string;
+    readonly promptPlaceholder: string;
+    readonly followUpPlaceholder: string;
+    readonly build: string;
+    readonly send: string;
+    readonly stop: string;
+    readonly modelLabel: string;
+    readonly startersLabel: string;
+    readonly starters: readonly StudioStarterItem[];
+    readonly you: string;
+    readonly agent: string;
+    readonly phasePlanning: string;
+    readonly phaseBuilding: string;
+    readonly phaseReady: string;
+    readonly phaseStopped: string;
+    readonly phaseError: string;
+    readonly noCodeNotice: string;
+    readonly projectFile: string;
+    readonly lines: string;
+    readonly tabChat: string;
+    readonly tabPreview: string;
+    readonly preview: string;
+    readonly code: string;
+    readonly desktop: string;
+    readonly tablet: string;
+    readonly mobile: string;
+    readonly reload: string;
+    readonly fullscreen: string;
+    readonly exitFullscreen: string;
+    readonly copy: string;
+    readonly copied: string;
+    readonly download: string;
+    readonly buildingOverlay: string;
+    readonly emptyStageTitle: string;
+    readonly emptyStageHint: string;
+    readonly previewFrameTitle: string;
+    readonly errorGeneric: string;
+    readonly errorSignIn: string;
+    readonly errorQuota: string;
+  };
   readonly auth: {
     readonly signInTitle: string;
     readonly signInSubtitle: string;
@@ -467,6 +520,8 @@ export const dictionaries: Record<Locale, Dictionary> = {
       unpin: "Unpin",
       conversationActions: "Conversation options",
       untitledChat: "New conversation",
+      projectStudio: "Project Studio",
+      projectStudioHint: "Build complete web projects with a live preview",
     },
     profile: {
       guestName: "Guest Session",
@@ -640,8 +695,6 @@ export const dictionaries: Record<Locale, Dictionary> = {
       send: "Send message",
       stop: "Stop generation",
       attachFile: "Attach image, PDF, or code file",
-      projectMode: "Project",
-      projectModeHint: "Project Builder: generate a complete, runnable project for Live Preview",
       removeAttachment: "Remove attachment",
       shortcutHint: "Enter to send · Shift+Enter for new line · Ctrl/⌘+K command palette · Ctrl/⌘+Shift+K new chat",
       maxAttachmentsToast: "You can attach up to 5 files per message.",
@@ -918,6 +971,77 @@ export const dictionaries: Record<Locale, Dictionary> = {
         languageAr: "Language: العربية (RTL)",
       },
     },
+    studio: {
+      title: "Project Studio",
+      backToChat: "Back to Chat",
+      newProject: "New Project",
+      heroEyebrow: "Live Project Builder",
+      heroTitle: "What will you build today?",
+      heroSubtitle: "Describe an idea and watch a complete, runnable web project come to life in real time.",
+      promptPlaceholder: "Describe your project — e.g. a neon landing page for a coffee brand…",
+      followUpPlaceholder: "Ask for changes — e.g. add a dark mode toggle…",
+      build: "Build",
+      send: "Send",
+      stop: "Stop",
+      modelLabel: "Model",
+      startersLabel: "Start from an idea",
+      starters: [
+        {
+          id: "landing",
+          title: "Landing Page",
+          description: "Hero, features, pricing and a call to action.",
+          prompt: "Build a modern, responsive landing page for a SaaS product with a bold hero section, feature grid, pricing table, testimonials, and a call-to-action footer. Use smooth scroll animations.",
+        },
+        {
+          id: "game",
+          title: "Interactive Game",
+          description: "A playable browser game with score and controls.",
+          prompt: "Build a polished, playable browser game on an HTML canvas with keyboard and touch controls, score tracking, increasing difficulty, a start screen, and a game-over screen with restart.",
+        },
+        {
+          id: "dashboard",
+          title: "Analytics Dashboard",
+          description: "KPI cards, charts and a data table.",
+          prompt: "Build a sleek analytics dashboard with a sidebar, KPI stat cards, an animated line chart and bar chart drawn with canvas or SVG, and a sortable data table using realistic sample data.",
+        },
+        {
+          id: "portfolio",
+          title: "Personal Portfolio",
+          description: "About, projects showcase and contact form.",
+          prompt: "Build an elegant personal portfolio website with an intro hero, about section, filterable projects gallery, skills section, and a validated contact form. Make it fully responsive.",
+        },
+      ],
+      you: "You",
+      agent: "Studio Agent",
+      phasePlanning: "Planning",
+      phaseBuilding: "Building",
+      phaseReady: "Ready",
+      phaseStopped: "Stopped",
+      phaseError: "Something went wrong",
+      noCodeNotice: "No runnable project was found in this reply.",
+      projectFile: "Project file",
+      lines: "lines",
+      tabChat: "Chat",
+      tabPreview: "Preview",
+      preview: "Preview",
+      code: "Code",
+      desktop: "Desktop",
+      tablet: "Tablet",
+      mobile: "Mobile",
+      reload: "Reload preview",
+      fullscreen: "Fullscreen",
+      exitFullscreen: "Exit fullscreen",
+      copy: "Copy code",
+      copied: "Copied",
+      download: "Download .html",
+      buildingOverlay: "Building your project…",
+      emptyStageTitle: "Your live preview appears here",
+      emptyStageHint: "The project renders as soon as the agent starts writing code.",
+      previewFrameTitle: "Live project preview",
+      errorGeneric: "The build could not be completed. Please try again.",
+      errorSignIn: "Please sign in to use Project Studio.",
+      errorQuota: "You have reached your usage limit for now.",
+    },
     auth: {
       signInTitle: "Sign in to ChatPhoton AI",
       signInSubtitle:
@@ -984,6 +1108,8 @@ export const dictionaries: Record<Locale, Dictionary> = {
       unpin: "إلغاء التثبيت",
       conversationActions: "خيارات المحادثة",
       untitledChat: "محادثة جديدة",
+      projectStudio: "استوديو المشاريع",
+      projectStudioHint: "ابنِ مشاريع ويب كاملة مع معاينة مباشرة",
     },
     profile: {
       guestName: "جلسة ضيف",
@@ -1157,8 +1283,6 @@ export const dictionaries: Record<Locale, Dictionary> = {
       send: "إرسال الرسالة",
       stop: "إيقاف التوليد",
       attachFile: "إرفاق صورة أو PDF أو ملف برمجي",
-      projectMode: "وضع المشاريع",
-      projectModeHint: "منشئ المشاريع: إنشاء مشروع كامل وجاهز للتشغيل في المعاينة المباشرة",
       removeAttachment: "إزالة المرفق",
       shortcutHint: "Enter للإرسال · Shift+Enter لسطر جديد · Ctrl/⌘+K لوحة الأوامر · Ctrl/⌘+Shift+K لمحادثة جديدة",
       maxAttachmentsToast: "يمكنك إرفاق ما يصل إلى 5 ملفات في كل رسالة.",
@@ -1433,6 +1557,77 @@ export const dictionaries: Record<Locale, Dictionary> = {
         languageEn: "اللغة: English (LTR)",
         languageAr: "اللغة: العربية (RTL)",
       },
+    },
+    studio: {
+      title: "استوديو المشاريع",
+      backToChat: "العودة إلى المحادثة",
+      newProject: "مشروع جديد",
+      heroEyebrow: "منشئ المشاريع المباشر",
+      heroTitle: "ماذا ستبني اليوم؟",
+      heroSubtitle: "صِف فكرتك وشاهد مشروع ويب كاملاً وجاهزاً للتشغيل يُبنى أمامك مباشرة.",
+      promptPlaceholder: "صِف مشروعك — مثلاً: صفحة هبوط بألوان نيون لعلامة قهوة…",
+      followUpPlaceholder: "اطلب تعديلات — مثلاً: أضف زر الوضع الداكن…",
+      build: "ابنِ",
+      send: "إرسال",
+      stop: "إيقاف",
+      modelLabel: "النموذج",
+      startersLabel: "ابدأ من فكرة",
+      starters: [
+        {
+          id: "landing",
+          title: "صفحة هبوط",
+          description: "قسم رئيسي ومزايا وأسعار ودعوة لاتخاذ إجراء.",
+          prompt: "ابنِ صفحة هبوط حديثة ومتجاوبة لمنتج SaaS تتضمن قسماً رئيسياً جريئاً وشبكة مزايا وجدول أسعار وآراء العملاء وتذييلاً بدعوة لاتخاذ إجراء، مع حركات تمرير سلسة.",
+        },
+        {
+          id: "game",
+          title: "لعبة تفاعلية",
+          description: "لعبة متصفح قابلة للعب مع نقاط وتحكم.",
+          prompt: "ابنِ لعبة متصفح مصقولة وقابلة للعب على HTML canvas مع تحكم بلوحة المفاتيح واللمس، وتتبع النقاط، وصعوبة متزايدة، وشاشة بداية، وشاشة نهاية مع إعادة التشغيل.",
+        },
+        {
+          id: "dashboard",
+          title: "لوحة تحليلات",
+          description: "بطاقات مؤشرات ورسوم بيانية وجدول بيانات.",
+          prompt: "ابنِ لوحة تحليلات أنيقة تتضمن شريطاً جانبياً وبطاقات مؤشرات أداء ورسماً خطياً وآخر بالأعمدة متحركين باستخدام canvas أو SVG، وجدول بيانات قابلاً للفرز ببيانات نموذجية واقعية.",
+        },
+        {
+          id: "portfolio",
+          title: "معرض أعمال شخصي",
+          description: "نبذة وعرض للمشاريع ونموذج تواصل.",
+          prompt: "ابنِ موقع معرض أعمال شخصي أنيقاً يتضمن قسماً تعريفياً ونبذة عني ومعرض مشاريع قابلاً للتصفية وقسم المهارات ونموذج تواصل مع التحقق من المدخلات، وبتصميم متجاوب بالكامل.",
+        },
+      ],
+      you: "أنت",
+      agent: "وكيل الاستوديو",
+      phasePlanning: "التخطيط",
+      phaseBuilding: "البناء",
+      phaseReady: "جاهز",
+      phaseStopped: "تم الإيقاف",
+      phaseError: "حدث خطأ ما",
+      noCodeNotice: "لم يتم العثور على مشروع قابل للتشغيل في هذا الرد.",
+      projectFile: "ملف المشروع",
+      lines: "سطر",
+      tabChat: "المحادثة",
+      tabPreview: "المعاينة",
+      preview: "المعاينة",
+      code: "الكود",
+      desktop: "سطح المكتب",
+      tablet: "جهاز لوحي",
+      mobile: "جوال",
+      reload: "إعادة تحميل المعاينة",
+      fullscreen: "ملء الشاشة",
+      exitFullscreen: "الخروج من ملء الشاشة",
+      copy: "نسخ الكود",
+      copied: "تم النسخ",
+      download: "تنزيل ‎.html",
+      buildingOverlay: "جارٍ بناء مشروعك…",
+      emptyStageTitle: "ستظهر المعاينة المباشرة هنا",
+      emptyStageHint: "يُعرض المشروع فور بدء الوكيل بكتابة الكود.",
+      previewFrameTitle: "معاينة المشروع المباشرة",
+      errorGeneric: "تعذّر إكمال البناء. يرجى المحاولة مرة أخرى.",
+      errorSignIn: "يرجى تسجيل الدخول لاستخدام استوديو المشاريع.",
+      errorQuota: "لقد وصلت إلى حد الاستخدام المتاح حالياً.",
     },
     auth: {
       signInTitle: "تسجيل الدخول إلى ChatPhoton AI",

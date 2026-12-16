@@ -1,7 +1,9 @@
 "use client";
 
 import {
+  ArrowUpRight,
   Command,
+  Hammer,
   Languages,
   MessageSquarePlus,
   MessagesSquare,
@@ -121,6 +123,22 @@ export function SidebarPanel({ mode, onRequestCloseMobile }: SidebarPanelProps) 
             ⇧⌘K
           </kbd>
         </Button>
+
+        <Link
+          href="/studio"
+          onClick={() => onRequestCloseMobile?.()}
+          title={t.nav.projectStudioHint}
+          className="group relative flex h-10 w-full items-center gap-2.5 overflow-hidden rounded-lg border border-violet-500/25 bg-gradient-to-r from-violet-500/15 via-fuchsia-500/10 to-transparent px-3 text-sm font-medium text-foreground transition-[border-color,background-color] duration-150 hover:border-violet-500/45 hover:from-violet-500/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring/70"
+        >
+          <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-gradient-to-br from-violet-500 to-fuchsia-600 text-white shadow-[0_0_12px_-2px_rgba(139,92,246,0.7)]">
+            <Hammer className="size-3.5" aria-hidden="true" />
+          </span>
+          <span className="min-w-0 flex-1 truncate">{t.nav.projectStudio}</span>
+          <ArrowUpRight
+            aria-hidden="true"
+            className="text-muted-foreground size-3.5 shrink-0 transition-transform duration-150 group-hover:-translate-y-0.5 group-hover:translate-x-0.5 rtl:-scale-x-100 rtl:group-hover:-translate-x-0.5"
+          />
+        </Link>
 
         <div className="relative">
           <Search
