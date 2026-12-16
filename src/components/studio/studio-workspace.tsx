@@ -10,6 +10,7 @@ import {
   Loader2,
   MessageSquare,
   Plus,
+  Sparkles,
   Square,
   TriangleAlert,
   Eye,
@@ -42,6 +43,17 @@ import {
   StudioLaunchpad,
   StudioModelSelect,
 } from "@/components/studio/studio-launchpad";
+import {
+  INITIAL_SESSION_STATE,
+  decideHandoff,
+  estimateHistoryChars,
+  formatSessionLabel,
+  isContextLimitError,
+  planHandoff,
+  prependBrief,
+  type HandoffMarker,
+  type StudioSessionState,
+} from "@/components/studio/studio-handoff";
 import type { Dictionary } from "@/config/i18n";
 import { findVerifiedModelById, type VerifiedModelId } from "@/config/models";
 import { parseChatSseStream } from "@/lib/chat/sse";
@@ -69,16 +81,23 @@ type MessageStatus = "streaming" | "done" | "stopped" | "error";
 
 interface StudioMessage {
   readonly id: string;
-  readonly role: "user" | "assistant";
+  /** `handoff` is a timeline divider marking the start of a fresh session. */
+  readonly role: "user" | "assistant" | "handoff";
   readonly content: string;
   readonly status: MessageStatus;
   readonly errorMessage?: string;
+  readonly handoff?: HandoffMarker;
 }
+
+type ChatTurn = StudioMessage & { readonly role: "user" | "assistant" };
+
+const chatTurns = (list: readonly StudioMessage[]): ChatTurn[] =>
+  list.filter((m): m is ChatTurn => m.role !== "handoff");
 
 type StreamOutcome =
   | { readonly kind: "ok" }
   | { readonly kind: "aborted" }
-  | { readonly kind: "error"; readonly message: string };
+  | { readonly kind: "error"; readonly message: string; readonly contextLimit: boolean };
 
 interface PendingContinue {
   readonly assistantId: string;
@@ -120,6 +139,25 @@ function toPlainProse(text: string): string {
     .replace(/`([^`\n]+)`/g, "$1")
     .replace(/^\s*[-*]\s+/gm, "• ")
     .trim();
+}
+
+function HandoffDivider({
+  marker,
+  labels,
+}: {
+  readonly marker: HandoffMarker;
+  readonly labels: Dictionary["studio"];
+}) {
+  return (
+    <div role="separator" className="studio-enter flex items-center gap-2 py-1">
+      <span aria-hidden="true" className="h-px flex-1 bg-gradient-to-r from-transparent to-violet-400/30" />
+      <span className="inline-flex items-center gap-1.5 rounded-full border border-violet-400/25 bg-violet-500/10 px-2.5 py-0.5 text-[11px] font-medium text-violet-100/90">
+        <Sparkles className="size-3" aria-hidden="true" />
+        {formatSessionLabel(labels.handoffDivider, marker.sessionNumber, marker.versionNumber)}
+      </span>
+      <span aria-hidden="true" className="h-px flex-1 bg-gradient-to-l from-transparent to-violet-400/30" />
+    </div>
+  );
 }
 
 function PhaseTracker({
@@ -303,6 +341,7 @@ export function StudioWorkspace() {
   const [activeVersionId, setActiveVersionId] = useState<string | null>(null);
   const [pendingContinue, setPendingContinue] = useState<PendingContinue | null>(null);
   const [completing, setCompleting] = useState(false);
+  const [session, setSession] = useState<StudioSessionState>(INITIAL_SESSION_STATE);
 
   const conversationIdRef = useRef<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
@@ -405,6 +444,11 @@ export function StudioWorkspace() {
         if (controller.signal.aborted) return { kind: "aborted" };
         return {
           kind: "error",
+          contextLimit: isContextLimitError({
+            status: res.status,
+            code: payload.error,
+            message: payload.message,
+          }),
           message:
             res.status === 401 || payload.error === "UNAUTHORIZED"
               ? labels.errorSignIn
@@ -414,27 +458,35 @@ export function StudioWorkspace() {
         };
       }
 
-      let sawError: string | null = null;
+      let sawError: { message: string; code: string } | null = null;
+      let sawDelta = false;
       for await (const event of parseChatSseStream(res.body, controller.signal)) {
         if (controller.signal.aborted) break;
         if (event.type === "meta") {
           conversationIdRef.current = event.conversationId;
         } else if (event.type === "delta") {
+          sawDelta = true;
           onDelta(event.text);
         } else if (event.type === "error") {
-          sawError = event.message || labels.errorGeneric;
+          sawError = { message: event.message || labels.errorGeneric, code: event.code };
         } else if (event.type === "done") {
           break;
         }
       }
 
       if (controller.signal.aborted) return { kind: "aborted" };
-      return sawError ? { kind: "error", message: sawError } : { kind: "ok" };
+      if (!sawError) return { kind: "ok" };
+      return {
+        kind: "error",
+        message: sawError.message,
+        // Only a failure before any output can be retried transparently.
+        contextLimit: !sawDelta && isContextLimitError(sawError),
+      };
     } catch (error) {
       if (controller.signal.aborted || (error instanceof DOMException && error.name === "AbortError")) {
         return { kind: "aborted" };
       }
-      return { kind: "error", message: labels.errorGeneric };
+      return { kind: "error", message: labels.errorGeneric, contextLimit: false };
     }
   };
 
@@ -520,7 +572,7 @@ export function StudioWorkspace() {
     const prompt = rawPrompt.trim();
     if (!prompt || isStreaming) return;
 
-    const userMessage: StudioMessage = {
+    const userMessage: ChatTurn = {
       id: createId(),
       role: "user",
       content: clampText(prompt, MESSAGE_CHAR_BUDGET),
@@ -529,13 +581,53 @@ export function StudioWorkspace() {
     const assistantId = createId();
     // Follow-ups branch from the version being viewed (single full-code payload).
     const baseVersion = resolveViewedVersion(versions, activeVersionId);
-    const history = buildApiHistory([...messages, userMessage], baseVersion?.id ?? null);
+    // Only the current session's turns (plus its carried brief) are replayed.
+    const segment = chatTurns(messages.slice(session.segmentStartIndex));
+    const sessionHistory = prependBrief(
+      buildApiHistory([...segment, userMessage], baseVersion?.id ?? null),
+      session.brief,
+    );
+    const handoffReason = decideHandoff({
+      hasVersion: baseVersion !== null,
+      handoffQueued: session.handoffQueued,
+      baseInSegment: baseVersion !== null && segment.some((m) => m.id === baseVersion.id),
+      segmentTurnCount: segment.filter((m) => m.role === "user").length,
+      estimatedHistoryChars: estimateHistoryChars(sessionHistory),
+    });
+    const timeline = chatTurns(messages).filter((m) => m.status !== "error");
+
+    /** Starts the next session: fresh conversation, divider, compact payload. */
+    const handOff = (from: StudioSessionState, base: StudioVersion): ApiMessage[] => {
+      const plan = planHandoff({
+        state: from,
+        timeline,
+        baseVersion: base,
+        nextPrompt: prompt,
+        segmentStartIndex: messages.length,
+      });
+      conversationIdRef.current = null;
+      setSession(plan.state);
+      const divider: StudioMessage = {
+        id: createId(),
+        role: "handoff",
+        content: "",
+        status: "done",
+        handoff: plan.marker,
+      };
+      setMessages((prev) => {
+        const at = prev.findIndex((m) => m.id === userMessage.id);
+        return at < 0 ? [...prev, divider] : [...prev.slice(0, at), divider, ...prev.slice(at)];
+      });
+      return plan.payload;
+    };
 
     setMessages((prev) => [
       ...prev,
       userMessage,
       { id: assistantId, role: "assistant", content: "", status: "streaming" },
     ]);
+    const history =
+      handoffReason !== "none" && baseVersion ? handOff(session, baseVersion) : sessionHistory;
     setDraft("");
     setIsStreaming(true);
     setPendingContinue(null);
@@ -545,10 +637,23 @@ export function StudioWorkspace() {
     abortRef.current = controller;
     activeAssistantIdRef.current = assistantId;
 
-    const outcome = await streamReply(history, controller, (text) => {
+    const onDelta = (text: string) => {
       bufferRef.current += text;
       scheduleFlush(assistantId);
-    });
+    };
+    let outcome = await streamReply(history, controller, onDelta);
+    // Reactive fallback: a context/payload limit on a normal follow-up hands off once.
+    if (
+      outcome.kind === "error" &&
+      outcome.contextLimit &&
+      handoffReason === "none" &&
+      baseVersion
+    ) {
+      cancelFlush();
+      bufferRef.current = "";
+      patchMessage(assistantId, { content: "" });
+      outcome = await streamReply(handOff(session, baseVersion), controller, onDelta);
+    }
     if (outcome.kind === "aborted") return;
     if (outcome.kind === "error") {
       finish(assistantId, { status: "error", errorMessage: outcome.message });
@@ -599,6 +704,7 @@ export function StudioWorkspace() {
     setActiveVersionId(null);
     setPendingContinue(null);
     setCompleting(false);
+    setSession(INITIAL_SESSION_STATE);
     setMobileTab("chat");
   };
 
@@ -734,9 +840,36 @@ export function StudioWorkspace() {
                 mobileTab === "chat" ? "flex" : "hidden",
               )}
             >
+              <div className="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-white/[0.06] px-4">
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-white/45">
+                  <MessageSquare className="size-3" aria-hidden="true" />
+                  {formatSessionLabel(labels.sessionLabel, session.sessionNumber)}
+                </span>
+                {versions.length >= 2 && !isStreaming ? (
+                  <button
+                    type="button"
+                    onClick={() => setSession((s) => ({ ...s, handoffQueued: !s.handoffQueued }))}
+                    aria-pressed={session.handoffQueued}
+                    title={labels.freshMemoryHint}
+                    className={cn(
+                      "inline-flex h-6 items-center gap-1 rounded-full border px-2.5 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400/60",
+                      session.handoffQueued
+                        ? "border-violet-400/40 bg-violet-500/20 text-violet-100"
+                        : "border-white/[0.09] bg-white/[0.04] text-white/60 hover:border-violet-400/40 hover:text-white",
+                    )}
+                  >
+                    <Sparkles className="size-3" aria-hidden="true" />
+                    {session.handoffQueued ? labels.freshMemoryQueued : labels.freshMemory}
+                  </button>
+                ) : null}
+              </div>
               <div ref={transcriptRef} className="min-h-0 flex-1 space-y-5 overflow-y-auto px-4 py-5">
                 {messages.map((message) =>
-                  message.role === "user" ? (
+                  message.role === "handoff" ? (
+                    message.handoff ? (
+                      <HandoffDivider key={message.id} marker={message.handoff} labels={labels} />
+                    ) : null
+                  ) : message.role === "user" ? (
                     <div key={message.id} className="studio-enter flex justify-end">
                       <div className="max-w-[88%] space-y-1">
                         <p className="text-end text-[11px] font-medium text-white/35">{labels.you}</p>

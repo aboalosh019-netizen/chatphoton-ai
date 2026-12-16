@@ -475,6 +475,11 @@ export interface Dictionary {
     readonly fixWithAI: string;
     readonly fixPromptIntro: string;
     readonly openInNewTab: string;
+    readonly sessionLabel: string;
+    readonly freshMemory: string;
+    readonly freshMemoryHint: string;
+    readonly freshMemoryQueued: string;
+    readonly handoffDivider: string;
     readonly quickRefineLabel: string;
     readonly quickRefine: readonly StudioQuickRefineItem[];
   };
@@ -1071,6 +1076,11 @@ export const dictionaries: Record<Locale, Dictionary> = {
       fixWithAI: "Fix with AI",
       fixPromptIntro: "The preview throws these runtime errors. Fix them and return the complete corrected project:",
       openInNewTab: "Open in New Tab",
+      sessionLabel: "Session #{n}",
+      freshMemory: "Fresh Memory",
+      freshMemoryHint: "Start a fresh conversation on your next edit, carrying the latest version",
+      freshMemoryQueued: "Fresh memory on next edit",
+      handoffDivider: "Session #{n} — Fresh memory carrying v{v}",
       quickRefineLabel: "Quick refine",
       quickRefine: [
         { id: "mobile", label: "Mobile polish", prompt: "Polish the layout for mobile screens: touch-friendly sizes, no horizontal overflow, readable text." },
@@ -1676,6 +1686,11 @@ export const dictionaries: Record<Locale, Dictionary> = {
       fixWithAI: "إصلاح بالذكاء",
       fixPromptIntro: "المعاينة تُظهر أخطاء التشغيل التالية. أصلحها وأعد المشروع كاملاً بعد التصحيح:",
       openInNewTab: "فتح في تبويب جديد",
+      sessionLabel: "المحادثة #{n}",
+      freshMemory: "تجديد الذاكرة",
+      freshMemoryHint: "بدء محادثة جديدة عند التعديل القادم مع الاحتفاظ بأحدث نسخة",
+      freshMemoryQueued: "ذاكرة جديدة عند التعديل القادم",
+      handoffDivider: "المحادثة #{n} — ذاكرة جديدة مع الاحتفاظ بنسخة v{v}",
       quickRefineLabel: "تحسين سريع",
       quickRefine: [
         { id: "mobile", label: "تحسين الجوال", prompt: "حسّن التصميم لشاشات الجوال: أحجام مناسبة للمس، دون تمرير أفقي، ونصوص مقروءة." },
