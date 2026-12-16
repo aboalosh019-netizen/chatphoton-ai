@@ -37,6 +37,10 @@ import {
   rehydrateStoredAttachmentForAI,
   uploadAttachmentToStorage,
 } from "@/lib/supabase/storage";
+import {
+  STUDIO_MAX_OUTPUT_TOKENS,
+  getStudioSystemInstruction,
+} from "@/lib/studio/prompt";
 import { chatRequestSchema } from "@/lib/validation/chat";
 import type { GroundingCitation, MessageAttachment } from "@/types/chat";
 
@@ -57,14 +61,6 @@ const UPSTREAM_IDLE_TIMEOUT_MS = 40_000;
 /** SSE comment keepalive cadence so proxies/clients don't drop idle connections. */
 const SSE_KEEPALIVE_INTERVAL_MS = 15_000;
 const SSE_KEEPALIVE_FRAME = ": ping\n\n";
-
-/**
- * Server-only output budget for Project Builder requests. Never echoed to clients;
- * normal chat caps in `plans.ts` stay unchanged.
- */
-const PROJECT_MODE_MAX_OUTPUT_TOKENS = 16_384;
-const PROJECT_MODE_SYSTEM_INSTRUCTION =
-  "Project Builder mode: briefly outline the plan in a few short bullets, then output ONE complete, runnable, self-contained project as a single ```html code block (inline all CSS in <style> and all JavaScript in <script>, no external build steps, no placeholders or omitted sections) so it renders directly in the Live Artifact preview. ALWAYS finish the document through the closing </html> tag and the closing code fence; keep the code concise and non-repetitive (use JS loops/data generators and CSS variables instead of bloated hardcoded markup). For very large or complex requests, deliver a complete, polished, fully working Core v1 first (no stubbed or broken sections) and, in the explanation text outside the code block, briefly list 2-3 logical next modules the user can request in follow-ups. If asked to continue a cut-off build, output only the remaining code, starting strictly from the next line, without repeating earlier code, through </html>. Reply in the same language as the user's message. Tailwind v4 utility classes and Chart.js are available automatically; do not add CDN links or legacy `tailwind.config` scripts.";
 
 class UpstreamIdleTimeoutError extends Error {
   constructor() {
@@ -824,6 +820,8 @@ export async function POST(request: NextRequest) {
         keepaliveTimer.unref?.();
 
         try {
+          const studioTrustedInstruction =
+            getStudioSystemInstruction(projectMode);
           const providerStream = provider.generateStream({
             model: verifiedModel.id,
             messages: trimmedForProvider,
@@ -832,10 +830,10 @@ export async function POST(request: NextRequest) {
             locale,
             signal: upstreamAbortController.signal,
             maxOutputTokens: projectMode
-              ? Math.max(guardResult.maxTokens, PROJECT_MODE_MAX_OUTPUT_TOKENS)
+              ? Math.max(guardResult.maxTokens, STUDIO_MAX_OUTPUT_TOKENS)
               : guardResult.maxTokens,
-            ...(projectMode
-              ? { trustedSystemInstruction: PROJECT_MODE_SYSTEM_INSTRUCTION }
+            ...(studioTrustedInstruction
+              ? { trustedSystemInstruction: studioTrustedInstruction }
               : {}),
           });
 
