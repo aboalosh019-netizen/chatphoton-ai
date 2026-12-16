@@ -39,6 +39,8 @@ export const DEFAULT_CLOUD_MODEL_UPSTREAM_IDS = {
   "qwen-2.5-3b": "baidu/ernie-5.5-flash-preview:free",
   "qwen-2.5-3b-uncensored": "recursive/flint-v1.0:free",
   "dolphin-2.9.3-12b": "openrouter/free",
+  // NVIDIA NIM (`https://integrate.api.nvidia.com/v1`) model ID; set OPENAI_COMPAT_BASE_URL accordingly.
+  "nemotron-3-ultra-550b": "nvidia/nemotron-3-ultra-550b-a55b",
 } as const;
 
 /**
@@ -381,6 +383,76 @@ function buildOpenAIMessages(
  */
 export const INCOMPLETE_FINISH_REASON = "INCOMPLETE";
 
+const THINK_OPEN_TAG = "<think>";
+const THINK_CLOSE_TAG = "</think>";
+
+interface SseStreamState {
+  finishReason?: string;
+  /** Inside a leading inline `<think>…</think>` block. */
+  inThink: boolean;
+  /** Possible partial tag held back until the next chunk. */
+  carry: string;
+  /** Visible (non-whitespace) answer text has started; stop filtering tags. */
+  visibleStarted: boolean;
+}
+
+function createSseStreamState(): SseStreamState {
+  return { inThink: false, carry: "", visibleStarted: false };
+}
+
+function partialTagSuffixLength(text: string, tag: string): number {
+  for (let k = Math.min(tag.length - 1, text.length); k > 0; k -= 1) {
+    if (tag.startsWith(text.slice(-k))) return k;
+  }
+  return 0;
+}
+
+/**
+ * Removes a leading inline `<think>…</think>` reasoning block (emitted by some
+ * reasoning models inside `content`) across chunk boundaries. Filtering stops once
+ * visible answer text begins, so literal tags inside generated code are untouched.
+ */
+function stripLeadingThinkBlock(text: string, state: SseStreamState): string {
+  if (state.visibleStarted) return text;
+  let input = state.carry + text;
+  state.carry = "";
+  let out = "";
+  while (input.length > 0) {
+    const tag = state.inThink ? THINK_CLOSE_TAG : THINK_OPEN_TAG;
+    const idx = input.indexOf(tag);
+    const keep = idx === -1 ? partialTagSuffixLength(input, tag) : 0;
+    if (!state.inThink) {
+      const before =
+        idx === -1 ? input.slice(0, input.length - keep) : input.slice(0, idx);
+      if (/\S/.test(before)) {
+        // Answer text precedes any think tag: pass everything through.
+        state.visibleStarted = true;
+        out += input;
+        break;
+      }
+    }
+    if (idx !== -1) {
+      if (!state.inThink) out += input.slice(0, idx);
+      input = input.slice(idx + tag.length);
+      state.inThink = !state.inThink;
+      continue;
+    }
+    if (!state.inThink) out += input.slice(0, input.length - keep);
+    state.carry = input.slice(input.length - keep);
+    break;
+  }
+  return out;
+}
+
+function flushThinkCarry(state: SseStreamState): StreamEvent | null {
+  const pending = state.inThink ? "" : state.carry;
+  state.carry = "";
+  return pending ? { type: "delta", text: pending } : null;
+}
+
+/** Empty delta used as a liveness signal while the model streams hidden reasoning. */
+const REASONING_HEARTBEAT: StreamEvent = { type: "delta", text: "" };
+
 type SseLineResult =
   | { readonly kind: "skip" }
   | { readonly kind: "done" }
@@ -388,7 +460,7 @@ type SseLineResult =
 
 function parseOpenAICompatSseLine(
   rawLine: string,
-  state: { finishReason?: string },
+  state: SseStreamState,
 ): SseLineResult {
   const line = rawLine.trim();
   if (!line || line.startsWith(":") || !line.startsWith("data:")) {
@@ -427,12 +499,23 @@ function parseOpenAICompatSseLine(
   }
 
   const delta = firstChoice.delta as Record<string, unknown> | undefined;
-  if (delta && typeof delta.content === "string" && delta.content.length > 0) {
+  if (!delta) return { kind: "skip" };
+
+  if (typeof delta.content === "string" && delta.content.length > 0) {
+    const visible = stripLeadingThinkBlock(delta.content, state);
     return {
       kind: "event",
       terminal: false,
-      event: { type: "delta", text: delta.content },
+      event: visible ? { type: "delta", text: visible } : REASONING_HEARTBEAT,
     };
+  }
+
+  // Reasoning models (e.g. NVIDIA Nemotron via NIM) stream hidden chain-of-thought in
+  // `reasoning_content` / `reasoning`. Never forward it; emit an empty heartbeat so
+  // long thinking phases don't trip the upstream idle timeout.
+  const reasoning = delta.reasoning_content ?? delta.reasoning;
+  if (typeof reasoning === "string" && reasoning.length > 0) {
+    return { kind: "event", terminal: false, event: REASONING_HEARTBEAT };
   }
   return { kind: "skip" };
 }
@@ -444,7 +527,7 @@ export async function* parseOpenAICompatSseStream(
   const reader = body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
-  const state: { finishReason?: string } = {};
+  const state = createSseStreamState();
 
   try {
     while (true) {
@@ -466,6 +549,8 @@ export async function* parseOpenAICompatSseStream(
       for (const rawLine of lines) {
         const result = parseOpenAICompatSseLine(rawLine, state);
         if (result.kind === "done") {
+          const flushed = flushThinkCarry(state);
+          if (flushed) yield flushed;
           yield { type: "done", finishReason: state.finishReason ?? "stop" };
           return;
         }
@@ -479,6 +564,8 @@ export async function* parseOpenAICompatSseStream(
     for (const rawLine of buffer.split(/\r?\n/)) {
       const result = parseOpenAICompatSseLine(rawLine, state);
       if (result.kind === "done") {
+        const flushed = flushThinkCarry(state);
+        if (flushed) yield flushed;
         yield { type: "done", finishReason: state.finishReason ?? "stop" };
         return;
       }
@@ -487,6 +574,9 @@ export async function* parseOpenAICompatSseStream(
         if (result.terminal) return;
       }
     }
+
+    const flushed = flushThinkCarry(state);
+    if (flushed) yield flushed;
 
     // Connection closed without `[DONE]`: only trust an explicit upstream finish reason.
     yield {

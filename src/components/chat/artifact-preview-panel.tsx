@@ -243,18 +243,24 @@ export function ArtifactPreviewPanel({
     setReloadKey((k) => k + 1);
   }, [editedCode]);
   const handleDownload = useCallback(() => {
-    if (!artifact) return;
+    if (!artifact || !editedCode) return;
+    const extension = isSvg ? "svg" : "html";
     const blob = new Blob([editedCode], {
-      type: isSvg ? "image/svg+xml" : "text/html",
+      type: isSvg ? "image/svg+xml;charset=utf-8" : "text/html;charset=utf-8",
     });
     const url = URL.createObjectURL(blob);
+    const safeId =
+      artifact.messageId.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 12) || "artifact";
     const a = document.createElement("a");
     a.href = url;
-    a.download = `artifact.${isSvg ? "svg" : "html"}`;
+    a.download = `chatphoton-${safeId}.${extension}`;
+    a.rel = "noopener";
+    a.style.display = "none";
     document.body.appendChild(a);
     a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    a.remove();
+    // Defer revocation so browsers (Safari/Firefox) can start the download first.
+    window.setTimeout(() => URL.revokeObjectURL(url), 1_000);
   }, [artifact, editedCode, isSvg]);
 
   const handleToggleConsole = useCallback(() => setIsConsoleOpen((prev) => !prev), []);

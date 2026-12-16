@@ -7,6 +7,11 @@ import {
   findVerifiedModelById,
   isAllowedModelId,
 } from "@/config/models";
+
+vi.mock("@/config/models", async (importOriginal) => {
+  const { withProFixtureModel } = await import("../stubs/pro-model-fixture");
+  return withProFixtureModel(await importOriginal<typeof import("@/config/models")>());
+});
 import {
   PLAN_LIMITS,
   TRIAL_LIMITS,

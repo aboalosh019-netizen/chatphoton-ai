@@ -58,6 +58,14 @@ const UPSTREAM_IDLE_TIMEOUT_MS = 40_000;
 const SSE_KEEPALIVE_INTERVAL_MS = 15_000;
 const SSE_KEEPALIVE_FRAME = ": ping\n\n";
 
+/**
+ * Server-only output budget for Project Builder requests. Never echoed to clients;
+ * normal chat caps in `plans.ts` stay unchanged.
+ */
+const PROJECT_MODE_MAX_OUTPUT_TOKENS = 10_240;
+const PROJECT_MODE_SYSTEM_INSTRUCTION =
+  "Project Builder mode: briefly outline the plan in a few short bullets, then output ONE complete, runnable, self-contained project as a single ```html code block (inline all CSS in <style> and all JavaScript in <script>, no external build steps, no placeholders or omitted sections) so it renders directly in the Live Artifact preview. Reply in the same language as the user's message.";
+
 class UpstreamIdleTimeoutError extends Error {
   constructor() {
     super("Upstream provider stalled.");
@@ -169,6 +177,7 @@ export async function POST(request: NextRequest) {
     systemInstruction: clientSystemInstruction,
     locale,
     regenerate,
+    projectMode,
   } = parsed.data;
 
   // 5. Verify model allowlist & provider API key configuration before mutating DB or burning quota.
@@ -822,7 +831,12 @@ export async function POST(request: NextRequest) {
             enabledTools,
             locale,
             signal: upstreamAbortController.signal,
-            maxOutputTokens: guardResult.maxTokens,
+            maxOutputTokens: projectMode
+              ? Math.max(guardResult.maxTokens, PROJECT_MODE_MAX_OUTPUT_TOKENS)
+              : guardResult.maxTokens,
+            ...(projectMode
+              ? { trustedSystemInstruction: PROJECT_MODE_SYSTEM_INSTRUCTION }
+              : {}),
           });
 
           for await (const event of iterateWithIdleTimeout(
@@ -836,6 +850,8 @@ export async function POST(request: NextRequest) {
             }
 
             if (event.type === "delta") {
+              // Empty deltas are provider heartbeats (e.g. hidden reasoning); drop them.
+              if (!event.text) continue;
               assistantText += event.text;
               safeEnqueue(
                 encodeChatSseEvent({

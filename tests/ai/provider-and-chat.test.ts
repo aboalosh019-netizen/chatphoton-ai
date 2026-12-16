@@ -51,6 +51,20 @@ describe("chatRequestSchema (.strict() validation)", () => {
     expect(result.success).toBe(true);
   });
 
+  it("accepts projectMode only as a boolean (defaults to false)", () => {
+    const base = {
+      model: DEFAULT_MODEL_ID,
+      messages: [{ role: "user", content: "Build a landing page" }],
+    };
+    const omitted = chatRequestSchema.safeParse(base);
+    expect(omitted.success && omitted.data.projectMode).toBe(false);
+    const enabled = chatRequestSchema.safeParse({ ...base, projectMode: true });
+    expect(enabled.success && enabled.data.projectMode).toBe(true);
+    for (const bad of ["true", 1, null, {}]) {
+      expect(chatRequestSchema.safeParse({ ...base, projectMode: bad }).success).toBe(false);
+    }
+  });
+
   it("rejects client-supplied user_id and unknown fields", () => {
     const smuggledRoot = chatRequestSchema.safeParse({
       user_id: "00000000-0000-4000-8000-000000000001",
@@ -268,6 +282,41 @@ describe("parseOpenAICompatSseStream end-of-stream handling", () => {
       },
     });
   };
+
+  it("never forwards reasoning_content / reasoning and strips a leading inline <think> block", async () => {
+    const events = await collectEvents(
+      parseOpenAICompatSseStream(
+        streamOf([
+          'data: {"choices":[{"delta":{"reasoning_content":"secret plan"}}]}\n\n',
+          'data: {"choices":[{"delta":{"reasoning":"more secret"}}]}\n\n',
+          'data: {"choices":[{"delta":{"content":"<thi"}}]}\n\n',
+          'data: {"choices":[{"delta":{"content":"nk>hidden</th"}}]}\n\n',
+          'data: {"choices":[{"delta":{"content":"ink>\\n<!doctype html>"}}]}\n\n',
+          'data: {"choices":[{"delta":{"content":"<p><think>kept</think></p>"},"finish_reason":"stop"}]}\n\n',
+          "data: [DONE]\n\n",
+        ]),
+      ),
+    );
+    const text = events
+      .map((e) => (e.type === "delta" ? e.text : ""))
+      .join("");
+    expect(text).toBe("\n<!doctype html><p><think>kept</think></p>");
+    expect(text).not.toContain("secret");
+    expect(text).not.toContain("hidden");
+    expect(events.at(-1)).toEqual({ type: "done", finishReason: "stop" });
+  });
+
+  it("flushes a held-back partial tag when the stream ends", async () => {
+    const events = await collectEvents(
+      parseOpenAICompatSseStream(
+        streamOf(['data: {"choices":[{"delta":{"content":" <"},"finish_reason":"stop"}]}\n\n']),
+      ),
+    );
+    const text = events
+      .map((e) => (e.type === "delta" ? e.text : ""))
+      .join("");
+    expect(text).toBe(" <");
+  });
 
   it("flushes a trailing data line that lacks a terminating newline", async () => {
     const events = await collectEvents(

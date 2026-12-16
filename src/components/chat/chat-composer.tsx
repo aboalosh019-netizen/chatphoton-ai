@@ -3,6 +3,7 @@
 import {
   ArrowUp,
   ChevronDown,
+  Hammer,
   Info,
   Paperclip,
   Plus,
@@ -77,6 +78,8 @@ export function ChatComposer({ layoutMode = "docked" }: ChatComposerProps) {
     removeAttachment,
     enabledTools,
     toggleTool,
+    projectMode,
+    toggleProjectMode,
     selectedModelId,
     setSelectedModelId,
     isStreaming,
@@ -320,6 +323,25 @@ export function ChatComposer({ layoutMode = "docked" }: ChatComposerProps) {
                 className="text-muted-foreground hover:bg-muted/80 hover:text-foreground size-9 shrink-0 sm:size-8 rounded-full transition-[color,background-color,transform] duration-150 active:scale-[0.95]"
               >
                 <Paperclip className="size-4" />
+              </Button>
+
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={toggleProjectMode}
+                aria-pressed={projectMode}
+                aria-label={t.composer.projectModeHint}
+                title={t.composer.projectModeHint}
+                className={cn(
+                  "h-9 sm:h-8 shrink-0 gap-1.5 rounded-full px-2.5 text-xs font-medium transition-[color,background-color,transform] duration-150 active:scale-[0.95]",
+                  projectMode
+                    ? "bg-primary/10 text-primary hover:bg-primary/15"
+                    : "text-muted-foreground hover:bg-muted/80 hover:text-foreground",
+                )}
+              >
+                <Hammer className="size-4" />
+                <span>{t.composer.projectMode}</span>
               </Button>
 
               {/* Desktop: ToolSelector + ModelSelector visible */}

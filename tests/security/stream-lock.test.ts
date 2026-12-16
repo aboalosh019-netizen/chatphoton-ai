@@ -775,3 +775,113 @@ describe("POST /api/chat — strict 1-stream-per-user concurrency lock", () => {
     expect(lockDb.rows.has(userId)).toBe(false);
   });
 });
+
+describe("POST /api/chat — Project Builder mode", () => {
+  beforeEach(() => {
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "");
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "");
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "");
+    resetRateLimitBucketsForTests();
+    resetMemoryStreamLocksForTests();
+    mockRequireApiAuth.mockReset();
+    mockResolveModelProvider.mockReset();
+    mockVerifyUserAccess.mockReset();
+    mockLoadUserEffectivePlan.mockReset();
+    mockConsumeUserDailyQuota.mockReset();
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  function setupMocks(captured: GenerateStreamOptions[]) {
+    const lockDb = createFakeDistributedLockDb();
+    mockRequireApiAuth.mockResolvedValue({
+      ok: true,
+      user: {
+        id: "aaaaaaaa-bbbb-4ccc-8ddd-000000000777",
+        email: "project@chatphoton.ai",
+        email_confirmed_at: "2026-01-01T00:00:00Z",
+      },
+      supabase: buildMockChatSupabase(lockDb),
+    });
+    mockLoadUserEffectivePlan.mockResolvedValue({
+      plan: "free",
+      proExpiresAt: null,
+      isExpiredPro: false,
+    });
+    mockVerifyUserAccess.mockResolvedValue({
+      allowed: true,
+      tier: "free",
+      maxTokens: 1024,
+      contextWindow: 10,
+      maxContextTokens: 4000,
+      maxContextChars: 16000,
+      maxInputChars: 1000,
+      maxImagesPerMessage: 2,
+    });
+    mockConsumeUserDailyQuota.mockResolvedValue({
+      allowed: true,
+      used: 1,
+      remaining: 9,
+      limit: 10,
+      usage_date: "2026-12-03",
+      reset_at: "2026-12-04T00:00:00.000Z",
+      cap_period: "daily",
+    });
+    mockResolveModelProvider.mockReturnValue({
+      ok: true,
+      model: { id: DEFAULT_MODEL_ID, label: "Gemini", provider: "gemini", tier: "free" },
+      provider: {
+        id: "gemini",
+        isConfigured: () => true,
+        getMissingEnvKeys: () => [],
+        async *generateStream(
+          options: GenerateStreamOptions,
+        ): AsyncGenerator<StreamEvent, void, unknown> {
+          captured.push(options);
+          yield { type: "delta", text: "" }; // reasoning heartbeat
+          yield { type: "delta", text: "<html></html>" };
+          yield { type: "done", finishReason: "STOP" };
+        },
+      },
+    });
+  }
+
+  const request = (extra: Record<string, unknown>) =>
+    new NextRequest("http://localhost:3000/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model: DEFAULT_MODEL_ID,
+        messages: [{ role: "user", content: "Build a todo app" }],
+        ...extra,
+      }),
+    });
+
+  it("boosts maxOutputTokens server-side only for projectMode, without leaking the budget", async () => {
+    const captured: GenerateStreamOptions[] = [];
+    setupMocks(captured);
+    const { POST } = await import("@/app/api/chat/route");
+
+    const projectRes = await POST(request({ projectMode: true }));
+    expect(projectRes.status).toBe(200);
+    const raw = await projectRes.text();
+    expect(raw).not.toContain("10240");
+    expect([...projectRes.headers.values()].join(" ")).not.toContain("10240");
+    const deltas = raw.match(/"type":"delta"/g) ?? [];
+    expect(deltas).toHaveLength(1); // empty heartbeat delta is dropped
+    expect(captured[0]?.maxOutputTokens).toBe(10_240);
+    expect(captured[0]?.trustedSystemInstruction).toContain("Project Builder");
+
+    const normalRes = await POST(request({}));
+    expect(normalRes.status).toBe(200);
+    await normalRes.text();
+    expect(captured[1]?.maxOutputTokens).toBe(1024);
+    expect(captured[1]?.trustedSystemInstruction).toBeUndefined();
+
+    const invalidRes = await POST(request({ projectMode: "yes" }));
+    expect(invalidRes.status).toBe(400);
+    expect(captured).toHaveLength(2);
+  });
+});

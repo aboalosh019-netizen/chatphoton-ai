@@ -3,6 +3,11 @@ import { NextRequest, NextResponse } from "next/server";
 import { describe, expect, it, vi } from "vitest";
 
 import { findVerifiedModelById } from "@/config/models";
+
+vi.mock("@/config/models", async (importOriginal) => {
+  const { withProFixtureModel } = await import("../stubs/pro-model-fixture");
+  return withProFixtureModel(await importOriginal<typeof import("@/config/models")>());
+});
 import { resolveEffectivePlan } from "@/config/plans";
 import type { AIProvider, GenerateStreamOptions, StreamEvent } from "@/lib/ai/types";
 import {

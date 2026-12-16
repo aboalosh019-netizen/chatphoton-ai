@@ -11,11 +11,11 @@ import {
 } from "@/config/models";
 
 describe("ChatPhoton AI multi-provider model registry", () => {
-  it("exposes strictly the active Gemini Free and Venice Uncensored 1.2 Pro models with unique IDs", () => {
+  it("exposes strictly the active Gemini Free and Nemotron 3 Ultra Free models with unique IDs", () => {
     expect(AI_MODELS).toHaveLength(2);
     expect(AI_MODELS.map((model) => model.id)).toEqual([
       "gemini-3.5-flash-lite",
-      "venice-uncensored-1-2",
+      "nemotron-3-ultra-550b",
     ]);
 
     const ids = new Set<string>();
@@ -40,18 +40,22 @@ describe("ChatPhoton AI multi-provider model registry", () => {
     expect(geminiFree?.contextWindowLabel).toBe("1M");
     expect(geminiFree?.isDefault).toBe(true);
 
-    // Verify Venice Uncensored 1.2 Pro-only + uncensored + vision + 128K flags
-    const venice = findVerifiedModelById("venice-uncensored-1-2");
-    expect(venice).toBeDefined();
-    expect(venice?.provider).toBe("openai-compatible");
-    expect(venice?.tier).toBe("pro");
-    expect(isProModel(venice!)).toBe(true);
-    expect(isUncensoredModel(venice!)).toBe(true);
-    expect(venice?.supportsVision).toBe(true);
-    expect(venice?.contextWindowLabel).toBe("128K");
+    // Verify NVIDIA Nemotron 3 Ultra free reasoning model flags
+    const nemotron = findVerifiedModelById("nemotron-3-ultra-550b");
+    expect(nemotron).toBeDefined();
+    expect(nemotron?.provider).toBe("openai-compatible");
+    expect(nemotron?.tier).toBe("free");
+    expect(nemotron?.category).toBe("reasoning");
+    expect(isProModel(nemotron!)).toBe(false);
+    expect(isUncensoredModel(nemotron!)).toBe(false);
+    expect(nemotron?.supportsVision).toBe(false);
+    expect(nemotron?.supportsDocuments).toBe(true);
+    expect(nemotron?.supportsThinking).toBe(true);
+    expect(nemotron?.contextWindowLabel).toBe("1M");
 
     // Verify inactive UnleashedAPI and legacy Gemini/cloud models remain hidden
     for (const inactiveId of [
+      "venice-uncensored-1-2",
       "deepseek-v4.1-flash-abliterated",
       "deepseek-v4.1-flash-fast",
       "minimax-m3.1-flash",

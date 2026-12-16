@@ -108,6 +108,7 @@ export const chatRequestSchema = z
       .optional(),
     locale: z.enum(["en", "ar"]).optional().default("en"),
     regenerate: z.boolean().optional().default(false),
+    projectMode: z.boolean().optional().default(false),
   })
   .strict();
 

@@ -171,6 +171,8 @@ export interface Dictionary {
     readonly send: string;
     readonly stop: string;
     readonly attachFile: string;
+    readonly projectMode: string;
+    readonly projectModeHint: string;
     readonly removeAttachment: string;
     readonly shortcutHint: string;
     readonly maxAttachmentsToast: string;
@@ -638,6 +640,8 @@ export const dictionaries: Record<Locale, Dictionary> = {
       send: "Send message",
       stop: "Stop generation",
       attachFile: "Attach image, PDF, or code file",
+      projectMode: "Project",
+      projectModeHint: "Project Builder: generate a complete, runnable project for Live Preview",
       removeAttachment: "Remove attachment",
       shortcutHint: "Enter to send · Shift+Enter for new line · Ctrl/⌘+K command palette · Ctrl/⌘+Shift+K new chat",
       maxAttachmentsToast: "You can attach up to 5 files per message.",
@@ -1084,7 +1088,7 @@ export const dictionaries: Record<Locale, Dictionary> = {
       artifactCopyLog: "نسخ السجل",
       artifactShowChanges: "عرض التغييرات ({count})",
       artifactHideChanges: "إخفاء التغييرات",
-      artifactDownload: "تنزيل",
+      artifactDownload: "تحميل",
       artifactClose: "إغلاق",
       artifactConsole: "وحدة التحكم",
       artifactConsoleLogs: "سجلات وحدة التحكم",
@@ -1153,6 +1157,8 @@ export const dictionaries: Record<Locale, Dictionary> = {
       send: "إرسال الرسالة",
       stop: "إيقاف التوليد",
       attachFile: "إرفاق صورة أو PDF أو ملف برمجي",
+      projectMode: "وضع المشاريع",
+      projectModeHint: "منشئ المشاريع: إنشاء مشروع كامل وجاهز للتشغيل في المعاينة المباشرة",
       removeAttachment: "إزالة المرفق",
       shortcutHint: "Enter للإرسال · Shift+Enter لسطر جديد · Ctrl/⌘+K لوحة الأوامر · Ctrl/⌘+Shift+K لمحادثة جديدة",
       maxAttachmentsToast: "يمكنك إرفاق ما يصل إلى 5 ملفات في كل رسالة.",

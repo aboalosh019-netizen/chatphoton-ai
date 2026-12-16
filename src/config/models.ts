@@ -102,6 +102,23 @@ const AI_MODELS_CATALOG = [
     supportsThinking: false,
   },
   {
+    id: "nemotron-3-ultra-550b",
+    provider: "openai-compatible",
+    label: "Nemotron 3 Ultra",
+    shortLabel: "Nemotron Ultra",
+    realModelName: "NVIDIA Nemotron 3 Ultra 550B A55B",
+    tier: "free",
+    category: "reasoning",
+    description: {
+      en: "NVIDIA's flagship reasoning model for complex analysis, long documents, and full-project coding.",
+      ar: "نموذج NVIDIA الرائد للاستدلال والتحليل المعقد والمستندات الطويلة وبناء المشاريع البرمجية.",
+    },
+    contextWindowLabel: "1M",
+    supportsVision: false,
+    supportsDocuments: true,
+    supportsThinking: true,
+  },
+  {
     id: "qwen-2.5-3b",
     provider: "openai-compatible",
     label: "Photon Flash",
@@ -314,7 +331,7 @@ export type VerifiedModelConfig = Omit<AIModelConfig, "id"> & {
 
 const ACTIVE_MODEL_IDS = new Set<VerifiedModelId>([
   "gemini-3.5-flash-lite",
-  "venice-uncensored-1-2",
+  "nemotron-3-ultra-550b",
 ]);
 
 export const AI_MODELS: readonly VerifiedModelConfig[] =

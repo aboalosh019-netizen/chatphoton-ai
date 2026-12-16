@@ -166,13 +166,14 @@ export function ArtifactPreviewToolbar({
         <Button
           type="button"
           variant="ghost"
-          size="icon-sm"
+          size="sm"
           onClick={onDownload}
           aria-label={t.chat.artifactDownload}
           title={t.chat.artifactDownload}
-          className="size-7 rounded shrink-0"
+          className="h-7 min-w-7 gap-1 rounded px-1.5 shrink-0 text-xs"
         >
           <Download className="size-4" />
+          <span className="hidden md:inline">{t.chat.artifactDownload}</span>
         </Button>
         <Button
           type="button"
