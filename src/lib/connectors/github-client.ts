@@ -7,6 +7,7 @@ import type {
   ApplyProposalInput,
   ApplyProposalResult,
   ConnectorAccountIdentity,
+  ConnectorBranch,
   ConnectorCapabilities,
   ConnectorCodeSearchHit,
   ConnectorErrorCode,
@@ -15,21 +16,28 @@ import type {
   ConnectorRepository,
   ConnectorTreeEntry,
   ConnectorTreeEntryType,
+  ListBranchesResult,
   ListRepositoriesOptions,
   ListRepositoriesResult,
   ListTreeInput,
   ListTreeResult,
   ReadFileInput,
+  RawTextFileResult,
   ReadFileResult,
   SearchCodeInput,
   SearchCodeResult,
 } from "@/lib/connectors/types";
 import {
   FILE_READ_MAX_BYTES,
+  MAX_PROPOSAL_FILE_BYTES,
   PROPOSAL_BRANCH_PREFIX,
   TREE_MAX_ENTRIES,
   applyEditProposalInputSchema,
+  githubBranchNameSchema,
+  githubRefSchema,
+  githubRepoIdentifierObjectSchema,
   isProtectedBranchName,
+  isValidGitBranchName,
   listRepositoriesOptionsSchema,
   listTreeInputSchema,
   proposalTargetBranchSchema,
@@ -55,6 +63,7 @@ const MAX_SAME_ORIGIN_REDIRECTS = 2;
 const DEFAULT_MAX_RESPONSE_BYTES = 2 * 1024 * 1024; // 2 MiB
 const TREE_MAX_RESPONSE_BYTES = 5 * 1024 * 1024; // 5 MiB raw tree payload cap before filtering
 const FILE_READ_MAX_RESPONSE_BYTES = 256 * 1024; // 256 KiB JSON envelope cap for 64 KiB Base64 files
+const RAW_FILE_READ_MAX_RESPONSE_BYTES = 384 * 1024; // JSON envelope cap for 100 KiB Base64 files
 
 export const SEARCH_MAX_FRAGMENTS_PER_HIT = 3 as const;
 export const SEARCH_MAX_FRAGMENT_CHARS = 240 as const;
@@ -1126,60 +1135,18 @@ export class GitHubConnectorClient implements ConnectorProvider<"github"> {
     const repositories: ConnectorRepository[] = [];
 
     for (const item of data as GitHubRepoPayload[]) {
-      const owner =
-        typeof item?.owner?.login === "string" ? item.owner.login : "";
-      const name = typeof item?.name === "string" ? item.name : "";
-      const fullName =
-        typeof item?.full_name === "string"
-          ? item.full_name
-          : owner && name
-            ? `${owner}/${name}`
-            : "";
-      if (!owner || !name || !fullName) continue;
+      const mapped = toConnectorRepository(item);
+      if (!mapped) continue;
 
       if (
         needle &&
-        !fullName.toLowerCase().includes(needle) &&
-        !(
-          typeof item.description === "string" &&
-          item.description.toLowerCase().includes(needle)
-        )
+        !mapped.fullName.toLowerCase().includes(needle) &&
+        !(mapped.description?.toLowerCase().includes(needle) ?? false)
       ) {
         continue;
       }
 
-      repositories.push({
-        id: String(item.id ?? fullName),
-        provider: "github",
-        owner,
-        name,
-        fullName,
-        defaultBranch:
-          typeof item.default_branch === "string" && item.default_branch
-            ? item.default_branch
-            : "main",
-        isPrivate: Boolean(item.private),
-        description:
-          typeof item.description === "string" ? item.description : null,
-        htmlUrl:
-          typeof item.html_url === "string"
-            ? item.html_url
-            : `https://github.com/${fullName}`,
-        updatedAt:
-          typeof item.updated_at === "string"
-            ? item.updated_at
-            : new Date(0).toISOString(),
-        permissions: item.permissions
-          ? {
-              pull: Boolean(item.permissions.pull),
-              push: Boolean(item.permissions.push),
-              admin:
-                typeof item.permissions.admin === "boolean"
-                  ? item.permissions.admin
-                  : undefined,
-            }
-          : undefined,
-      });
+      repositories.push(mapped);
     }
 
     const hasMore =
@@ -1531,6 +1498,256 @@ export class GitHubConnectorClient implements ConnectorProvider<"github"> {
           ? data.total_count
           : hits.length,
       incompleteResults: Boolean(data?.incomplete_results),
+    };
+  }
+
+  /**
+   * Fetches repository metadata, verifying that the connected credential can
+   * access `owner/repo` (GitHub answers `404` for inaccessible private repos).
+   */
+  async getRepository(
+    ctx: ConnectorExecutionContext,
+    input: { readonly owner: string; readonly repo: string },
+  ): Promise<ConnectorRepository> {
+    const parsed = githubRepoIdentifierObjectSchema.safeParse(input);
+    if (!parsed.success) {
+      throw new ConnectorError(
+        "CONNECTOR_VALIDATION_ERROR",
+        400,
+        parsed.error.issues[0]?.message ?? "Invalid repository identifier.",
+        { secretToScrub: ctx.accessToken },
+      );
+    }
+    const { owner, repo } = parsed.data;
+    const { data } = await this.requestJson<GitHubRepoPayload>(ctx, {
+      pathname: `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`,
+    });
+    const mapped = toConnectorRepository(data);
+    if (!mapped) {
+      throw new ConnectorError(
+        "CONNECTOR_UPSTREAM_ERROR",
+        502,
+        "GitHub repository response had an invalid shape.",
+        { secretToScrub: ctx.accessToken },
+      );
+    }
+    return mapped;
+  }
+
+  /**
+   * Lists up to `limit` (max 100) branches of `owner/repo` using the
+   * connected credential.
+   */
+  async listBranches(
+    ctx: ConnectorExecutionContext,
+    input: {
+      readonly owner: string;
+      readonly repo: string;
+      readonly limit?: number;
+    },
+  ): Promise<ListBranchesResult> {
+    const parsed = githubRepoIdentifierObjectSchema.safeParse({
+      owner: input?.owner,
+      repo: input?.repo,
+    });
+    if (!parsed.success) {
+      throw new ConnectorError(
+        "CONNECTOR_VALIDATION_ERROR",
+        400,
+        parsed.error.issues[0]?.message ?? "Invalid repository identifier.",
+        { secretToScrub: ctx.accessToken },
+      );
+    }
+    const limit = Math.min(Math.max(Math.trunc(input.limit ?? 100), 1), 100);
+    const { owner, repo } = parsed.data;
+    const { data, headers } = await this.requestJson<unknown>(ctx, {
+      pathname: `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/branches`,
+      query: { per_page: limit },
+    });
+
+    if (!Array.isArray(data)) {
+      throw new ConnectorError(
+        "CONNECTOR_UPSTREAM_ERROR",
+        502,
+        "GitHub branches response had an invalid shape.",
+        { secretToScrub: ctx.accessToken },
+      );
+    }
+
+    const branches: ConnectorBranch[] = [];
+    for (const raw of data as {
+      readonly name?: unknown;
+      readonly protected?: unknown;
+      readonly commit?: { readonly sha?: unknown } | null;
+    }[]) {
+      if (typeof raw?.name !== "string" || !isValidGitBranchName(raw.name)) {
+        continue;
+      }
+      branches.push({
+        name: raw.name,
+        sha: typeof raw.commit?.sha === "string" ? raw.commit.sha : null,
+        isProtected: raw.protected === true,
+      });
+      if (branches.length >= limit) break;
+    }
+
+    return {
+      branches,
+      hasMore: hasLinkRelNext(headers.get("link")),
+    };
+  }
+
+  /**
+   * Resolves the exact head commit SHA of `refs/heads/<branch>`, or `null`
+   * when the branch does not exist.
+   */
+  async getBranchHeadSha(
+    ctx: ConnectorExecutionContext,
+    input: {
+      readonly owner: string;
+      readonly repo: string;
+      readonly branch: string;
+    },
+  ): Promise<string | null> {
+    const repoCheck = githubRepoIdentifierObjectSchema.safeParse({
+      owner: input?.owner,
+      repo: input?.repo,
+    });
+    const branchCheck = githubBranchNameSchema.safeParse(input?.branch);
+    if (
+      !repoCheck.success ||
+      !branchCheck.success ||
+      branchCheck.data !== input.branch
+    ) {
+      throw new ConnectorError(
+        "CONNECTOR_VALIDATION_ERROR",
+        400,
+        "Invalid repository or branch identifier.",
+        { secretToScrub: ctx.accessToken },
+      );
+    }
+    const sha = await this.getBranchRefShaOrNull(
+      ctx,
+      encodeURIComponent(repoCheck.data.owner),
+      encodeURIComponent(repoCheck.data.repo),
+      encodePathSegments(branchCheck.data),
+    );
+    return sha ? sha.toLowerCase() : null;
+  }
+
+  /**
+   * Reads the exact (un-numbered, un-normalized) UTF-8 text of a file at `ref`
+   * for diff generation. Returns `null` when the file does not exist.
+   * Rejects directories, binary content, and files above `maxBytes`
+   * (default and hard cap: `MAX_PROPOSAL_FILE_BYTES`).
+   */
+  async readRawTextFile(
+    ctx: ConnectorExecutionContext,
+    input: {
+      readonly owner: string;
+      readonly repo: string;
+      readonly path: string;
+      readonly ref: string;
+      readonly maxBytes?: number;
+    },
+  ): Promise<RawTextFileResult | null> {
+    const repoCheck = githubRepoIdentifierObjectSchema.safeParse({
+      owner: input?.owner,
+      repo: input?.repo,
+    });
+    const refCheck = githubRefSchema.safeParse(input?.ref);
+    const pathCheck = validateRepoRelativePath(
+      typeof input?.path === "string" ? input.path : "",
+    );
+    if (!repoCheck.success || !refCheck.success || !pathCheck.valid) {
+      throw new ConnectorError(
+        "CONNECTOR_VALIDATION_ERROR",
+        400,
+        pathCheck.valid ? "Invalid repository or ref." : pathCheck.reason,
+        { secretToScrub: ctx.accessToken },
+      );
+    }
+    const maxBytes = Math.min(
+      Math.max(Math.trunc(input.maxBytes ?? MAX_PROPOSAL_FILE_BYTES), 1),
+      MAX_PROPOSAL_FILE_BYTES,
+    );
+    const { owner, repo } = repoCheck.data;
+
+    let data: GitHubContentFilePayload | readonly unknown[];
+    try {
+      const response = await this.requestJson<
+        GitHubContentFilePayload | readonly unknown[]
+      >(ctx, {
+        pathname: `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/contents/${encodePathSegments(input.path)}`,
+        query: { ref: refCheck.data },
+        maxResponseBytes: RAW_FILE_READ_MAX_RESPONSE_BYTES,
+      });
+      data = response.data;
+    } catch (error) {
+      if (isConnectorError(error) && error.statusCode === 404) {
+        return null;
+      }
+      throw error;
+    }
+
+    if (Array.isArray(data) || typeof data !== "object" || data === null) {
+      throw new ConnectorError(
+        "CONNECTOR_VALIDATION_ERROR",
+        400,
+        `Path '${input.path}' resolves to a directory rather than a regular file.`,
+        { secretToScrub: ctx.accessToken },
+      );
+    }
+    const filePayload = data as GitHubContentFilePayload;
+    if (filePayload.type !== "file") {
+      throw new ConnectorError(
+        "CONNECTOR_VALIDATION_ERROR",
+        400,
+        `Path '${input.path}' is not a regular file.`,
+        { secretToScrub: ctx.accessToken },
+      );
+    }
+    if (typeof filePayload.size === "number" && filePayload.size > maxBytes) {
+      throw new ConnectorError(
+        "CONNECTOR_PAYLOAD_TOO_LARGE",
+        413,
+        `File '${input.path}' (${filePayload.size} bytes) exceeds the ${maxBytes}-byte edit limit.`,
+        { secretToScrub: ctx.accessToken },
+      );
+    }
+
+    let bytes: Uint8Array;
+    if (filePayload.size === 0 && !filePayload.content) {
+      bytes = new Uint8Array(0);
+    } else if (
+      filePayload.encoding === "base64" &&
+      typeof filePayload.content === "string"
+    ) {
+      bytes = new Uint8Array(
+        Buffer.from(filePayload.content.replace(/\s+/g, ""), "base64"),
+      );
+    } else {
+      throw new ConnectorError(
+        "CONNECTOR_PAYLOAD_TOO_LARGE",
+        413,
+        `GitHub did not return inline content for '${input.path}'.`,
+        { secretToScrub: ctx.accessToken },
+      );
+    }
+    if (bytes.byteLength > maxBytes) {
+      throw new ConnectorError(
+        "CONNECTOR_PAYLOAD_TOO_LARGE",
+        413,
+        `File '${input.path}' exceeds the ${maxBytes}-byte edit limit.`,
+        { secretToScrub: ctx.accessToken },
+      );
+    }
+
+    return {
+      path: input.path,
+      sha: typeof filePayload.sha === "string" ? filePayload.sha : "",
+      sizeBytes: bytes.byteLength,
+      content: decodeUtf8TextOrRejectBinary(bytes, input.path),
     };
   }
 
@@ -2025,6 +2242,52 @@ export class GitHubConnectorClient implements ConnectorProvider<"github"> {
 
     return null;
   }
+}
+
+function toConnectorRepository(
+  item: GitHubRepoPayload | null | undefined,
+): ConnectorRepository | null {
+  const owner = typeof item?.owner?.login === "string" ? item.owner.login : "";
+  const name = typeof item?.name === "string" ? item.name : "";
+  const fullName =
+    typeof item?.full_name === "string"
+      ? item.full_name
+      : owner && name
+        ? `${owner}/${name}`
+        : "";
+  if (!item || !owner || !name || !fullName) return null;
+
+  return {
+    id: String(item.id ?? fullName),
+    provider: "github",
+    owner,
+    name,
+    fullName,
+    defaultBranch:
+      typeof item.default_branch === "string" && item.default_branch
+        ? item.default_branch
+        : "main",
+    isPrivate: Boolean(item.private),
+    description: typeof item.description === "string" ? item.description : null,
+    htmlUrl:
+      typeof item.html_url === "string"
+        ? item.html_url
+        : `https://github.com/${fullName}`,
+    updatedAt:
+      typeof item.updated_at === "string"
+        ? item.updated_at
+        : new Date(0).toISOString(),
+    permissions: item.permissions
+      ? {
+          pull: Boolean(item.permissions.pull),
+          push: Boolean(item.permissions.push),
+          admin:
+            typeof item.permissions.admin === "boolean"
+              ? item.permissions.admin
+              : undefined,
+        }
+      : undefined,
+  };
 }
 
 function createdCommitTreeSha(sha: string): string {

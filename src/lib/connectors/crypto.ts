@@ -1,6 +1,13 @@
 import "server-only";
 
-import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
+import {
+  createCipheriv,
+  createDecipheriv,
+  createHmac,
+  hkdfSync,
+  randomBytes,
+  timingSafeEqual,
+} from "node:crypto";
 
 /**
  * Server-only AES-256-GCM credential encryption for external user connectors.
@@ -414,4 +421,66 @@ export function decryptConnectorToken(
   } finally {
     key.fill(0);
   }
+}
+
+const INTEGRITY_HKDF_INFO = "chatphoton:connector-integrity:v1";
+const INTEGRITY_HEX_PATTERN = /^[0-9a-f]{64}$/;
+
+/**
+ * Computes a server-keyed HMAC-SHA256 (hex) over `message` using a subkey
+ * derived via HKDF-SHA256 from the active `CONNECTOR_ENCRYPTION_KEY`
+ * (domain-separated by `purpose`). Used to seal server-minted records (such as
+ * edit proposals) so that rows tampered through owner-writable RLS policies
+ * are detected before any external write. Fails closed with
+ * `ConnectorConfigError` when the key is missing or invalid.
+ */
+export function computeConnectorIntegrityMac(
+  purpose: string,
+  message: string,
+  env: NodeJS.ProcessEnv = process.env,
+): string {
+  if (typeof purpose !== "string" || purpose.trim().length === 0) {
+    throw new ConnectorEncryptionInputError("Integrity purpose is required.");
+  }
+  const key = resolveKeyForVersion(CURRENT_CONNECTOR_KEY_VERSION, env);
+  const subkey = Buffer.from(
+    hkdfSync(
+      "sha256",
+      key,
+      Buffer.alloc(0),
+      `${INTEGRITY_HKDF_INFO}:${purpose}`,
+      32,
+    ),
+  );
+  try {
+    return createHmac("sha256", subkey).update(message, "utf8").digest("hex");
+  } finally {
+    key.fill(0);
+    subkey.fill(0);
+  }
+}
+
+/**
+ * Constant-time verification of a hex MAC produced by
+ * `computeConnectorIntegrityMac`. Returns `false` on any malformed input;
+ * still throws `ConnectorConfigError` when the key is unavailable.
+ */
+export function verifyConnectorIntegrityMac(
+  purpose: string,
+  message: string,
+  macHex: string,
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  if (typeof macHex !== "string" || !INTEGRITY_HEX_PATTERN.test(macHex)) {
+    return false;
+  }
+  const expected = Buffer.from(
+    computeConnectorIntegrityMac(purpose, message, env),
+    "hex",
+  );
+  const actual = Buffer.from(macHex, "hex");
+  return (
+    expected.byteLength === actual.byteLength &&
+    timingSafeEqual(expected, actual)
+  );
 }

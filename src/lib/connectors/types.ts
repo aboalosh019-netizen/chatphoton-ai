@@ -204,6 +204,25 @@ export interface SearchCodeResult {
   readonly incompleteResults: boolean;
 }
 
+export interface ConnectorBranch {
+  readonly name: string;
+  readonly sha: string | null;
+  readonly isProtected: boolean;
+}
+
+export interface ListBranchesResult {
+  readonly branches: readonly ConnectorBranch[];
+  readonly hasMore: boolean;
+}
+
+/** Exact UTF-8 file text (no line numbers or newline normalization) for diffs. */
+export interface RawTextFileResult {
+  readonly path: string;
+  readonly sha: string;
+  readonly sizeBytes: number;
+  readonly content: string;
+}
+
 export interface ConnectorProposalFileChange {
   readonly path: string;
   readonly action: ConnectorProposalFileAction;

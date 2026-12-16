@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { isAllowedModelId } from "@/config/models";
 import { isAllowedToolId } from "@/config/tools";
+import { optionalConnectorContextSchema } from "@/lib/connectors/validation";
 import type { AIToolId } from "@/types/chat";
 
 export const MAX_CHAT_MESSAGE_CHARS = 32_000;
@@ -109,6 +110,8 @@ export const chatRequestSchema = z
     locale: z.enum(["en", "ar"]).optional().default("en"),
     regenerate: z.boolean().optional().default(false),
     projectMode: z.boolean().optional().default(false),
+    /** Optional attached repository (`{ provider: 'github', owner, repo, branch }`). */
+    connectorContext: optionalConnectorContextSchema,
   })
   .strict();
 

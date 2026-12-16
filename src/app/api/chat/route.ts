@@ -12,6 +12,11 @@ import type { AIAttachmentPayload, AIMessage } from "@/lib/ai/types";
 import { deriveConversationTitle } from "@/lib/chat/conversation-utils";
 import { encodeChatSseEvent } from "@/lib/chat/sse";
 import {
+  prepareConnectorChatSession,
+  resolveConnectorActivation,
+  type ConnectorChatSession,
+} from "@/lib/connectors/chat-tools";
+import {
   validateChatAttachmentInput,
   type ValidatedServerAttachment,
 } from "@/lib/security/attachment-validator";
@@ -174,6 +179,7 @@ export async function POST(request: NextRequest) {
     locale,
     regenerate,
     projectMode,
+    connectorContext,
   } = parsed.data;
 
   // 5. Verify model allowlist & provider API key configuration before mutating DB or burning quota.
@@ -204,6 +210,38 @@ export async function POST(request: NextRequest) {
       },
       { status: 400, headers: rateHeaders },
     );
+  }
+
+  // 5a. Optional GitHub connector: only for authenticated + valid context + normal chat (never Studio).
+  //     Unattached chats and /studio make zero connector DB/API calls and get zero connector prompt/tools.
+  let connectorSession: ConnectorChatSession | null = null;
+  const connectorActivation = resolveConnectorActivation({
+    userId: user.id,
+    connectorContext,
+    projectMode,
+  });
+  if (connectorActivation.active) {
+    if (provider.supportsScopedTools !== true) {
+      return NextResponse.json(
+        {
+          error: "CONNECTOR_MODEL_UNSUPPORTED",
+          message: "The selected model does not support repository tools. Choose a Gemini model.",
+        },
+        { status: 400, headers: rateHeaders },
+      );
+    }
+    const prepared = await prepareConnectorChatSession({
+      supabase,
+      userId: user.id,
+      context: connectorActivation.context,
+    });
+    if (!prepared.ok) {
+      return NextResponse.json(
+        { error: prepared.code, message: prepared.message },
+        { status: prepared.status, headers: rateHeaders },
+      );
+    }
+    connectorSession = prepared.session;
   }
 
   // 5b. Validate every attachment's magic bytes, text safety, and storage path ownership BEFORE DB writes.
@@ -820,8 +858,9 @@ export async function POST(request: NextRequest) {
         keepaliveTimer.unref?.();
 
         try {
-          const studioTrustedInstruction =
-            getStudioSystemInstruction(projectMode);
+          const trustedInstruction =
+            getStudioSystemInstruction(projectMode) ??
+            connectorSession?.systemPrompt;
           const providerStream = provider.generateStream({
             model: verifiedModel.id,
             messages: trimmedForProvider,
@@ -832,8 +871,11 @@ export async function POST(request: NextRequest) {
             maxOutputTokens: projectMode
               ? Math.max(guardResult.maxTokens, STUDIO_MAX_OUTPUT_TOKENS)
               : guardResult.maxTokens,
-            ...(studioTrustedInstruction
-              ? { trustedSystemInstruction: studioTrustedInstruction }
+            ...(trustedInstruction
+              ? { trustedSystemInstruction: trustedInstruction }
+              : {}),
+            ...(connectorSession
+              ? { scopedTools: connectorSession.toolSet }
               : {}),
           });
 
