@@ -56,7 +56,6 @@ import {
   duplicatePersona,
   getActivePersonaId,
   loadPersonas,
-  savePersonas,
   setActivePersonaId,
   updatePersona,
 } from "@/lib/persona/storage";
@@ -105,26 +104,6 @@ function getActiveContent(message: ChatMessage): string {
   return activeVersion?.content ?? message.content;
 }
 
-function getActiveModelId(message: ChatMessage): VerifiedModelId | undefined {
-  const activeVersion = getActiveVersion(message);
-  return activeVersion?.modelId ?? message.modelId;
-}
-
-function getActiveStatus(message: ChatMessage): ChatMessage["status"] {
-  const activeVersion = getActiveVersion(message);
-  return activeVersion?.status ?? message.status;
-}
-
-function getActiveErrorMessage(message: ChatMessage): string | undefined {
-  const activeVersion = getActiveVersion(message);
-  return activeVersion?.errorMessage ?? message.errorMessage;
-}
-
-function getActiveToolInvocations(message: ChatMessage) {
-  const activeVersion = getActiveVersion(message);
-  return activeVersion?.toolInvocations ?? message.toolInvocations;
-}
-
 /** Max client wait (seconds) before auto-retrying a 503 QUOTA_UNAVAILABLE. */
 const QUOTA_UNAVAILABLE_MAX_RETRY_WAIT_S = 3;
 
@@ -160,16 +139,6 @@ function classifyFinishReason(
   if (normalized === "length" || normalized === "max_tokens") return "truncated";
   if (normalized === "incomplete" || normalized === "") return "incomplete";
   return "complete";
-}
-
-function getActiveCitations(message: ChatMessage) {
-  const activeVersion = getActiveVersion(message);
-  return activeVersion?.citations ?? message.citations;
-}
-
-function getActiveSearchQueries(message: ChatMessage) {
-  const activeVersion = getActiveVersion(message);
-  return activeVersion?.searchQueries ?? message.searchQueries;
 }
 
 const DEFAULT_PREFERENCES: WorkspacePreferences = {
