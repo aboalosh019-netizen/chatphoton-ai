@@ -17,7 +17,11 @@ import {
   type ConnectorError,
   type GitHubConnectorClient,
 } from "@/lib/connectors/github-client";
-import { verifyStoredProposal } from "@/lib/connectors/proposals";
+import {
+  countUnifiedDiffChanges,
+  isProposalExpired,
+  verifyStoredProposal,
+} from "@/lib/connectors/proposals";
 import {
   CONNECTOR_FAILURE_MESSAGES,
   CONNECTOR_PUBLIC_COLUMNS,
@@ -28,6 +32,8 @@ import {
 import {
   connectGitHubPatSchema,
   githubRepoIdentifierObjectSchema,
+  isSensitiveProposalPath,
+  proposalFilesSchema,
 } from "@/lib/connectors/validation";
 import { verifySameOriginRequest } from "@/lib/security/origin-guard";
 import { checkDistributedRateLimit } from "@/lib/security/rate-limit";
@@ -55,9 +61,11 @@ export const CONNECTOR_BRANCHES_LIMIT = 100;
 /** An `applying` claim older than this is treated as abandoned (crash / lost worker). */
 export const APPLYING_STALE_AFTER_MS = 5 * 60 * 1000;
 const CONNECT_RATE_LIMIT = { limit: 10, windowMs: 60_000 } as const;
+export const APPLY_RATE_LIMIT = { limit: 10, windowMs: 60_000 } as const;
+export const REJECT_RATE_LIMIT = { limit: 30, windowMs: 60_000 } as const;
 
 const PROPOSAL_COLUMNS =
-  "id, user_id, provider, owner, repo, base_branch, base_sha, target_branch, title, description, files_json, status, idempotency_key, pr_number, pr_url, commit_sha, updated_at";
+  "id, user_id, provider, owner, repo, base_branch, base_sha, target_branch, title, description, files_json, status, idempotency_key, pr_number, pr_url, commit_sha, created_at, updated_at";
 
 /** Classic/OAuth tokens expose `X-OAuth-Scopes`; fine-grained & app tokens do not. */
 const SCOPE_HEADER_TOKEN_PREFIXES = ["ghp_", "gho_"] as const;
@@ -81,8 +89,31 @@ type ProposalRow = Pick<
   | "pr_number"
   | "pr_url"
   | "commit_sha"
+  | "created_at"
   | "updated_at"
 >;
+
+const PR_URL_PATTERN = /^https:\/\/github\.com\/([^/]+)\/([^/]+)\/pull\/(\d+)$/;
+
+/**
+ * Strict pull-request URL check: exactly `https://github.com/{owner}/{repo}/pull/{n}`
+ * for the proposal's own repository (owner/repo compared case-insensitively,
+ * as GitHub does). Anything else is never stored or returned.
+ */
+export function isValidProposalPrUrl(
+  url: unknown,
+  owner: string,
+  repo: string,
+): url is string {
+  if (typeof url !== "string" || url.length > 2048) return false;
+  const match = PR_URL_PATTERN.exec(url);
+  if (!match) return false;
+  return (
+    match[1]!.toLowerCase() === owner.toLowerCase() &&
+    match[2]!.toLowerCase() === repo.toLowerCase() &&
+    Number(match[3]) > 0
+  );
+}
 
 const json = (body: unknown, status = 200, headers?: Record<string, string>) =>
   NextResponse.json(body, { status, headers });
@@ -453,7 +484,7 @@ function appliedResponse(row: ProposalRow, replayed: boolean) {
   return json({
     proposalId: row.id,
     status: "applied",
-    prUrl: row.pr_url,
+    prUrl: isValidProposalPrUrl(row.pr_url, row.owner, row.repo) ? row.pr_url : null,
     prNumber: row.pr_number,
     branchName: row.target_branch,
     commitSha: row.commit_sha,
@@ -479,29 +510,104 @@ async function loadOwnedProposal(
   return { row: (data ?? null) as ProposalRow | null, error };
 }
 
+/**
+ * Optimistically-locked `applying -> failed` transition: only the worker that
+ * still owns the claim (same `updated_at`) may fail it, so a late worker can
+ * never overwrite a row that was stale-recovered (or finalized) by another.
+ */
 async function markProposalFailed(
   auth: Extract<ApiAuthResult, { ok: true }>,
-  id: string,
+  claimedRow: Pick<ProposalRow, "id" | "updated_at">,
 ) {
   await auth.supabase
     .from("connector_edit_proposals")
     .update({ status: "failed" })
-    .eq("id", id)
+    .eq("id", claimedRow.id)
     .eq("user_id", auth.user.id)
-    .eq("status", "applying");
+    .eq("status", "applying")
+    .eq("updated_at", claimedRow.updated_at);
 }
 
-/** POST /api/connectors/github/proposals/[id]/apply */
+/** Apply failure codes that will fail again unless the user drafts a new proposal. */
+const NON_RETRYABLE_APPLY_ERRORS: ReadonlySet<string> = new Set([
+  "BASE_SHA_DRIFT",
+  "BASE_BRANCH_NOT_FOUND",
+  "PROPOSAL_INTEGRITY_FAILED",
+  "PROPOSAL_EXPIRED",
+  "PROPOSAL_REJECTED",
+  "PROPOSAL_NOT_ELIGIBLE",
+  "NOT_FOUND",
+  "VALIDATION_ERROR",
+  "CONNECTOR_VALIDATION_ERROR",
+  "CONNECTOR_NOT_FOUND",
+  "CONNECTOR_CONFLICT",
+  "CONNECTOR_PAYLOAD_TOO_LARGE",
+  "CONNECTOR_NOT_CONFIGURED",
+  "FORBIDDEN_ORIGIN",
+]);
+
+/** Adds `retryable: boolean` to every JSON error body of the apply route. */
+async function withRetryableFlag(response: Response): Promise<Response> {
+  if (response.status < 400) return response;
+  let body: unknown;
+  try {
+    body = await response.clone().json();
+  } catch {
+    return response;
+  }
+  if (!body || typeof body !== "object" || Array.isArray(body)) return response;
+  const record = body as Record<string, unknown>;
+  const code = typeof record.error === "string" ? record.error : "";
+  const headers: Record<string, string> = {};
+  response.headers.forEach((value, key) => {
+    if (key.toLowerCase() !== "content-length") headers[key] = value;
+  });
+  return json({ ...record, retryable: !NON_RETRYABLE_APPLY_ERRORS.has(code) }, response.status, headers);
+}
+
+const proposalExpired = () =>
+  errorJson(410, "PROPOSAL_EXPIRED", "This proposal is older than 7 days. Ask for a fresh proposal.");
+
+async function enforceProposalRateLimit(
+  deps: GitHubConnectorDependencies | undefined,
+  key: string,
+  options: { readonly limit: number; readonly windowMs: number },
+) {
+  const rate = await (deps?.checkRateLimit ?? checkDistributedRateLimit)(key, options);
+  if (rate.allowed) return null;
+  return errorJson(429, "RATE_LIMITED", "Too many proposal actions. Please wait a moment.", {
+    "Retry-After": String(rate.retryAfterSeconds),
+  });
+}
+
+/**
+ * POST /api/connectors/github/proposals/[id]/apply
+ * Every error body carries `retryable: boolean`.
+ */
 export async function applyGitHubProposal(
   request: NextRequest,
   id: string,
   deps?: GitHubConnectorDependencies,
 ) {
+  return withRetryableFlag(await applyGitHubProposalInner(request, id, deps));
+}
+
+async function applyGitHubProposalInner(
+  request: NextRequest,
+  id: string,
+  deps?: GitHubConnectorDependencies,
+): Promise<Response> {
   const auth = await authenticate(deps);
   if (!auth.ok) return auth.response;
   const originFailure = checkOrigin(request, deps);
   if (originFailure) return originFailure;
   if (!proposalIdSchema.safeParse(id).success) return proposalNotFound();
+  const limited = await enforceProposalRateLimit(
+    deps,
+    `connector:github:apply:${auth.user.id}`,
+    APPLY_RATE_LIMIT,
+  );
+  if (limited) return limited;
 
   const env = envOf(deps);
   if (!isConnectorEncryptionConfigured(env)) return notConfigured();
@@ -518,6 +624,7 @@ export async function applyGitHubProposal(
     return errorJson(409, "PROPOSAL_REJECTED", "This proposal was rejected and cannot be applied.");
   }
   const nowMs = (deps?.now ?? Date.now)();
+  if (isProposalExpired(row.created_at, nowMs)) return proposalExpired();
   const staleBefore = new Date(nowMs - APPLYING_STALE_AFTER_MS).toISOString();
   const claimIsStale = Date.parse(row.updated_at) < nowMs - APPLYING_STALE_AFTER_MS;
   if (row.status === "applying" && !claimIsStale) return inProgress();
@@ -577,7 +684,7 @@ export async function applyGitHubProposal(
     claimedRow.target_branch !== row.target_branch ||
     claimedRow.idempotency_key !== row.idempotency_key
   ) {
-    await markProposalFailed(auth, row.id);
+    await markProposalFailed(auth, claimedRow);
     return errorJson(409, "PROPOSAL_INTEGRITY_FAILED", "This proposal changed during approval and was not applied.");
   }
 
@@ -593,7 +700,7 @@ export async function applyGitHubProposal(
       branch: claimedRow.base_branch,
     });
     if (!head) {
-      await markProposalFailed(auth, row.id);
+      await markProposalFailed(auth, claimedRow);
       return errorJson(409, "BASE_BRANCH_NOT_FOUND", "The base branch no longer exists.");
     }
     if (head !== claimedRow.base_sha.toLowerCase()) {
@@ -603,7 +710,7 @@ export async function applyGitHubProposal(
         branch: claimedRow.target_branch,
       });
       if (!existingTarget) {
-        await markProposalFailed(auth, row.id);
+        await markProposalFailed(auth, claimedRow);
         return errorJson(
           409,
           "BASE_SHA_DRIFT",
@@ -630,34 +737,62 @@ export async function applyGitHubProposal(
       },
     });
 
-    // 7. Only now transition to `applied`. If this write fails the row stays
+    // 7. Only now transition to `applied`, verifying the row was actually
+    //    updated (retry once). If it still is not persisted the row stays
     //    `applying` and a later retry reconciles the same branch/commit/PR.
-    const finalized = await auth.supabase
-      .from("connector_edit_proposals")
-      .update({
-        status: "applied",
-        pr_url: result.prUrl,
-        pr_number: result.prNumber,
-        commit_sha: result.commitSha,
-      })
-      .eq("id", claimedRow.id)
-      .eq("user_id", auth.user.id)
-      .eq("status", "applying");
-    if (finalized.error) {
-      console.error("[connectors/github] apply finalize failed", finalized.error.code ?? "");
+    const prUrl = isValidProposalPrUrl(result.prUrl, claimedRow.owner, claimedRow.repo)
+      ? result.prUrl
+      : null;
+    if (result.prUrl && !prUrl) {
+      console.error("[connectors/github] apply returned an unexpected pull request URL");
+    }
+    const finalize = () =>
+      auth.supabase
+        .from("connector_edit_proposals")
+        .update({
+          status: "applied",
+          pr_url: prUrl,
+          pr_number: result.prNumber,
+          commit_sha: result.commitSha,
+        })
+        .eq("id", claimedRow.id)
+        .eq("user_id", auth.user.id)
+        .eq("status", "applying")
+        .select("id")
+        .maybeSingle();
+    let finalized = await finalize();
+    if (finalized.error || !finalized.data) {
+      finalized = await finalize();
+    }
+    if (finalized.error || !finalized.data) {
+      console.error(
+        "[connectors/github] apply finalize not persisted",
+        finalized.error?.code ?? "NO_ROW",
+      );
+      return json(
+        {
+          proposalId: claimedRow.id,
+          status: "applied_unpersisted",
+          prUrl,
+          prNumber: result.prNumber,
+          branchName: result.targetBranch,
+          commitSha: result.commitSha,
+        },
+        202,
+      );
     }
 
     return json({
       proposalId: claimedRow.id,
       status: "applied",
-      prUrl: result.prUrl,
+      prUrl,
       prNumber: result.prNumber,
       branchName: result.targetBranch,
       commitSha: result.commitSha,
       replayed: false,
     });
   } catch (error) {
-    await markProposalFailed(auth, row.id);
+    await markProposalFailed(auth, claimedRow);
     return connectorErrorResponse(error, credential.accessToken);
   }
 }
@@ -673,6 +808,12 @@ export async function rejectGitHubProposal(
   const originFailure = checkOrigin(request, deps);
   if (originFailure) return originFailure;
   if (!proposalIdSchema.safeParse(id).success) return proposalNotFound();
+  const limited = await enforceProposalRateLimit(
+    deps,
+    `connector:github:reject:${auth.user.id}`,
+    REJECT_RATE_LIMIT,
+  );
+  if (limited) return limited;
 
   const loaded = await loadOwnedProposal(auth, id);
   if (loaded.error) return dbFailure(loaded.error, "DB_READ_FAILED");
@@ -691,6 +832,16 @@ export async function rejectGitHubProposal(
 
   const early = describeIneligible(loaded.row.status);
   if (early) return early;
+  if (isProposalExpired(loaded.row.created_at, (deps?.now ?? Date.now)())) {
+    return json(
+      {
+        error: "PROPOSAL_EXPIRED",
+        message: "This proposal is older than 7 days and can no longer be changed.",
+        retryable: false,
+      },
+      410,
+    );
+  }
 
   const { data, error } = await auth.supabase
     .from("connector_edit_proposals")
@@ -711,4 +862,91 @@ export async function rejectGitHubProposal(
     );
   }
   return json({ proposalId: id, status: "rejected", replayed: false });
+}
+
+// ---------------------------------------------------------------------------
+// GET /api/connectors/github/proposals/[id]
+// ---------------------------------------------------------------------------
+
+export interface GitHubProposalFileDto {
+  readonly path: string;
+  readonly action: "create" | "update" | "delete";
+  readonly diffPreview: string;
+  readonly additions: number;
+  readonly deletions: number;
+  readonly sensitive: boolean;
+}
+
+export interface GitHubProposalDto {
+  readonly id: string;
+  readonly status: ProposalRow["status"];
+  readonly title: string;
+  readonly description: string;
+  readonly baseBranch: string;
+  readonly baseSha: string;
+  readonly targetBranch: string;
+  readonly files: readonly GitHubProposalFileDto[];
+  readonly prUrl?: string;
+  readonly prNumber?: number;
+  readonly commitSha?: string;
+  readonly integrity: "valid" | "failed";
+}
+
+/**
+ * Read contract for the Stage 3 proposal card. Owner-only (other users get
+ * 404), never returns file contents, and reports whether the stored row still
+ * passes server-side integrity verification.
+ */
+export async function getGitHubProposal(id: string, deps?: GitHubConnectorDependencies) {
+  const auth = await authenticate(deps);
+  if (!auth.ok) return auth.response;
+  if (!proposalIdSchema.safeParse(id).success) return proposalNotFound();
+  const env = envOf(deps);
+  if (!isConnectorEncryptionConfigured(env)) return notConfigured();
+
+  const loaded = await loadOwnedProposal(auth, id);
+  if (loaded.error) return dbFailure(loaded.error, "DB_READ_FAILED");
+  const row = loaded.row;
+  if (!row) return proposalNotFound();
+
+  let integrity: GitHubProposalDto["integrity"];
+  try {
+    integrity = verifyStoredProposal(row, auth.user.id, env).ok ? "valid" : "failed";
+  } catch (error) {
+    return connectorErrorResponse(error);
+  }
+
+  const parsedFiles = proposalFilesSchema.safeParse(row.files_json);
+  const files: GitHubProposalFileDto[] = parsedFiles.success
+    ? parsedFiles.data.map((file) => {
+        const counts = countUnifiedDiffChanges(file.diffPreview);
+        return {
+          path: file.path,
+          action: file.action,
+          diffPreview: file.diffPreview,
+          additions: counts.additions,
+          deletions: counts.deletions,
+          sensitive: isSensitiveProposalPath(file.path),
+        };
+      })
+    : [];
+  if (!parsedFiles.success) integrity = "failed";
+
+  const dto: GitHubProposalDto = {
+    id: row.id,
+    status: row.status,
+    title: row.title,
+    description: row.description,
+    baseBranch: row.base_branch,
+    baseSha: row.base_sha,
+    targetBranch: row.target_branch,
+    files,
+    ...(isValidProposalPrUrl(row.pr_url, row.owner, row.repo) ? { prUrl: row.pr_url } : {}),
+    ...(typeof row.pr_number === "number" && row.pr_number > 0 ? { prNumber: row.pr_number } : {}),
+    ...(typeof row.commit_sha === "string" && /^[0-9a-f]{7,64}$/i.test(row.commit_sha)
+      ? { commitSha: row.commit_sha }
+      : {}),
+    integrity,
+  };
+  return json(dto, 200, { "Cache-Control": "no-store" });
 }

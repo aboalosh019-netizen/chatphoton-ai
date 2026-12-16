@@ -5,6 +5,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 
 import type {
+  ConnectorProposalUiFile,
   ScopedFunctionTool,
   ScopedToolSet,
   ToolExecutionResult,
@@ -17,7 +18,11 @@ import {
   sanitizeConnectorMessage,
   type GitHubConnectorClient,
 } from "@/lib/connectors/github-client";
-import { buildUnifiedDiff, mintSealedProposalKey } from "@/lib/connectors/proposals";
+import {
+  PROPOSAL_MAX_AGE_MS,
+  buildUnifiedDiff,
+  mintSealedProposalKey,
+} from "@/lib/connectors/proposals";
 import {
   isMissingConnectorSchemaError,
   loadGitHubConnectorCredential,
@@ -31,9 +36,12 @@ import {
   MAX_CODE_SEARCH_QUERY_CHARS,
   MAX_PROPOSAL_FILES,
   connectorContextSchema,
+  isSensitiveProposalPath,
   proposalPayloadSchema,
+  readableRepoFilePathSchema,
   repoDirectoryPrefixSchema,
   repoFilePathSchema,
+  utf8ByteLength,
   type ValidatedConnectorContext,
 } from "@/lib/connectors/validation";
 import type { Database, Json } from "@/lib/supabase/database.types";
@@ -57,6 +65,12 @@ export const CONNECTOR_TREE_MAX_ENTRIES = 300;
 export const CONNECTOR_SEARCH_MAX_RESULTS = 10;
 export const CONNECTOR_PROPOSAL_TITLE_MAX_CHARS = 120;
 export const CONNECTOR_PROPOSAL_DESCRIPTION_MAX_CHARS = 4_000;
+/** Cumulative bytes of connector tool output returned to the model per turn (200 KiB). */
+export const CONNECTOR_MAX_TOOL_OUTPUT_BYTES = 200 * 1024;
+/** Max non-expired `pending` proposals per user. */
+export const CONNECTOR_MAX_PENDING_PROPOSALS = 25;
+/** Per-user rate limit for connector-attached chat turns. */
+export const CONNECTOR_CHAT_RATE_LIMIT = { limit: 12, windowMs: 60_000 } as const;
 
 export const CONNECTOR_READ_TOOL_NAMES = [
   "github_list_tree",
@@ -128,12 +142,14 @@ interface ConnectorToolRuntime {
   readonly client: GitHubConnectorClient;
   readonly accessToken: string;
   readonly env: NodeJS.ProcessEnv;
+  readonly now: () => number;
   steps: number;
   proposals: number;
+  outputBytes: number;
 }
 
 function toolError(message: string, code = "CONNECTOR_TOOL_ERROR"): ToolExecutionResult {
-  return { ok: false, output: { error: message, code }, summary: message };
+  return { ok: false, output: { error: message, code }, summary: message, errorCode: code };
 }
 
 function mapThrownToolError(error: unknown, token: string): ToolExecutionResult {
@@ -194,14 +210,26 @@ function createBoundedTool(
           "CONNECTOR_STEP_LIMIT",
         );
       }
+      let result: ToolExecutionResult;
       try {
-        return await definition.run(rawArgs, {
+        result = await definition.run(rawArgs, {
           accessToken: runtime.accessToken,
           signal: toolContext.signal,
         });
       } catch (error) {
         return mapThrownToolError(error, runtime.accessToken);
       }
+      if (!result.ok) return result;
+      // Cumulative per-turn cap on bytes fed back to the model.
+      const outputBytes = utf8ByteLength(JSON.stringify(result.output));
+      if (runtime.outputBytes + outputBytes > CONNECTOR_MAX_TOOL_OUTPUT_BYTES) {
+        return toolError(
+          `GitHub tool output budget reached (${CONNECTOR_MAX_TOOL_OUTPUT_BYTES / 1024} KiB per turn). Answer with the information already gathered or read a narrower line range.`,
+          "CONNECTOR_OUTPUT_LIMIT",
+        );
+      }
+      runtime.outputBytes += outputBytes;
+      return result;
     },
   };
 }
@@ -216,7 +244,7 @@ const listTreeArgsSchema = z
 
 const readFileArgsSchema = z
   .object({
-    path: repoFilePathSchema,
+    path: readableRepoFilePathSchema,
     startLine: z.number().int().min(1).max(1_000_000).optional(),
     endLine: z.number().int().min(1).max(1_000_000).optional(),
   })
@@ -318,7 +346,7 @@ function createReadFileTool(runtime: ConnectorToolRuntime): ScopedFunctionTool {
     functionName: "github_read_file",
     declaration: {
       name: "github_read_file",
-      description: `Reads a UTF-8 text file (max 64 KiB, line-numbered) from ${owner}/${repo}@${branch}.`,
+      description: `Reads a UTF-8 text file (max 64 KiB, line-numbered) from ${owner}/${repo}@${branch}. Secret files (.env, .env.*, *.pem, *.key, id_rsa*, .npmrc) cannot be read.`,
       parameters: {
         type: Type.OBJECT,
         properties: {
@@ -365,7 +393,7 @@ function createSearchCodeTool(runtime: ConnectorToolRuntime): ScopedFunctionTool
     functionName: "github_search_code",
     declaration: {
       name: "github_search_code",
-      description: `Searches code in ${owner}/${repo} (default branch index). Returns paths and short fragments.`,
+      description: `Searches code in ${owner}/${repo}. GitHub code search only indexes the repository's DEFAULT branch, so results may not match ${runtime.context.branch}; confirm with github_read_file before relying on them. Returns paths and short fragments.`,
       parameters: {
         type: Type.OBJECT,
         properties: {
@@ -447,6 +475,30 @@ function createProposeEditTool(runtime: ConnectorToolRuntime): ScopedFunctionToo
           "CONNECTOR_PROPOSAL_LIMIT",
         );
       }
+      // Per-user cap on open (non-expired) pending proposals.
+      const pendingCutoff = new Date(runtime.now() - PROPOSAL_MAX_AGE_MS).toISOString();
+      const pending = await runtime.supabase
+        .from("connector_edit_proposals")
+        .select("id")
+        .eq("user_id", runtime.userId)
+        .eq("status", "pending")
+        .gte("created_at", pendingCutoff)
+        .limit(CONNECTOR_MAX_PENDING_PROPOSALS);
+      if (pending.error) {
+        return toolError(
+          isMissingConnectorSchemaError(pending.error)
+            ? "Connectors are not available yet on this server."
+            : "Failed to check pending proposals.",
+          "CONNECTOR_PROPOSAL_SAVE_FAILED",
+        );
+      }
+      if ((pending.data?.length ?? 0) >= CONNECTOR_MAX_PENDING_PROPOSALS) {
+        return toolError(
+          `You already have ${CONNECTOR_MAX_PENDING_PROPOSALS} pending proposals. Apply or reject some before drafting more.`,
+          "CONNECTOR_PROPOSAL_LIMIT",
+        );
+      }
+
       const seen = new Set<string>();
       for (const file of args.data.files) {
         const key = file.path.toLowerCase();
@@ -464,6 +516,7 @@ function createProposeEditTool(runtime: ConnectorToolRuntime): ScopedFunctionToo
 
       // 2. Validate each change against the repository state at base_sha and build diffs.
       const files: ConnectorProposalFileChange[] = [];
+      const uiFiles: ConnectorProposalUiFile[] = [];
       for (const file of args.data.files) {
         const original = await runtime.client.readRawTextFile(ctx, {
           owner,
@@ -485,6 +538,13 @@ function createProposeEditTool(runtime: ConnectorToolRuntime): ScopedFunctionToo
           action: file.action,
           oldContent: original?.content ?? null,
           newContent: file.content ?? null,
+        });
+        uiFiles.push({
+          path: file.path,
+          action: file.action,
+          additions: diff.additions,
+          deletions: diff.deletions,
+          sensitive: isSensitiveProposalPath(file.path),
         });
         files.push(
           file.action === "delete"
@@ -575,6 +635,15 @@ function createProposeEditTool(runtime: ConnectorToolRuntime): ScopedFunctionToo
           files: files.map((f) => ({ path: f.path, action: f.action })),
         },
         summary: `Proposal ready for review: ${args.data.title} (${files.length} file${files.length === 1 ? "" : "s"}) [${data.id}]`,
+        // UI-only card payload (no contents/diffs); never sent to the model.
+        uiPayload: {
+          kind: "connector_proposal",
+          proposalId: data.id,
+          title: args.data.title,
+          baseBranch: branch,
+          targetBranch,
+          files: uiFiles,
+        },
       };
     },
   });
@@ -611,6 +680,7 @@ export function createConnectorToolSet(params: {
   readonly client: GitHubConnectorClient;
   readonly accessToken: string;
   readonly env?: NodeJS.ProcessEnv;
+  readonly now?: () => number;
 }): ScopedToolSet {
   const runtime: ConnectorToolRuntime = {
     context: params.context,
@@ -619,8 +689,10 @@ export function createConnectorToolSet(params: {
     client: params.client,
     accessToken: params.accessToken,
     env: params.env ?? process.env,
+    now: params.now ?? Date.now,
     steps: 0,
     proposals: 0,
+    outputBytes: 0,
   };
   return {
     maxToolSteps: CONNECTOR_MAX_TOOL_STEPS,

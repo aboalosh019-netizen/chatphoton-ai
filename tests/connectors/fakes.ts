@@ -28,6 +28,10 @@ export class FakeDb {
   };
   readonly accessed: string[] = [];
   readonly failures = new Map<string, DbError>();
+  /** Optional per-query interceptor (return a result to short-circuit the query). */
+  beforeExec:
+    | ((query: { table: string; op: string; payload: Row | null }) => { data: Row[] | null; error: DbError | null } | null)
+    | null = null;
   nowMs = Date.parse("2026-12-16T00:00:00.000Z");
 
   client(): SupabaseClient<Database> {
@@ -49,6 +53,7 @@ class FakeQuery {
   private op: "select" | "insert" | "update" | "upsert" | "delete" = "select";
   private readonly filters: ((row: Row) => boolean)[] = [];
   private payload: Row | null = null;
+  private maxRows: number | null = null;
 
   constructor(
     private readonly db: FakeDb,
@@ -68,6 +73,14 @@ class FakeQuery {
   }
   in(column: string, values: unknown[]) {
     this.filters.push((row) => values.includes(row[column]));
+    return this;
+  }
+  gte(column: string, value: string) {
+    this.filters.push((row) => Date.parse(String(row[column])) >= Date.parse(value));
+    return this;
+  }
+  limit(count: number) {
+    this.maxRows = count;
     return this;
   }
   insert(payload: Row) {
@@ -93,12 +106,19 @@ class FakeQuery {
   private exec(): { data: Row[] | null; error: DbError | null } {
     const failure = this.db.failures.get(this.table);
     if (failure) return { data: null, error: failure };
+    const hook = this.db.beforeExec;
+    if (hook) {
+      const injected = hook({ table: this.table, op: this.op, payload: this.payload });
+      if (injected) return injected;
+    }
     const rows = this.db.tables[this.table] ?? (this.db.tables[this.table] = []);
     const matches = rows.filter((row) => this.filters.every((f) => f(row)));
 
     switch (this.op) {
-      case "select":
-        return { data: matches.map((r) => structuredClone(r)), error: null };
+      case "select": {
+        const limited = this.maxRows === null ? matches : matches.slice(0, this.maxRows);
+        return { data: limited.map((r) => structuredClone(r)), error: null };
+      }
       case "insert": {
         const now = this.db.stamp();
         const row: Row = {

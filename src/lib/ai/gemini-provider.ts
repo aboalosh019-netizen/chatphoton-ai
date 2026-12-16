@@ -522,6 +522,7 @@ export class GeminiProvider implements AIProvider {
             citationByUrl.set(execResult.citation.url, execResult.citation);
           }
 
+          // Only UI-safe fields reach the client; `output` stays model-facing.
           yield {
             type: "tool_result",
             callId,
@@ -529,6 +530,8 @@ export class GeminiProvider implements AIProvider {
             ok: execResult.ok,
             summary: execResult.summary,
             durationMs: execResult.durationMs,
+            ...(execResult.uiPayload ? { data: execResult.uiPayload } : {}),
+            ...(execResult.errorCode ? { errorCode: execResult.errorCode } : {}),
           };
 
           responseParts.push({

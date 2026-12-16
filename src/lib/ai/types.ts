@@ -1,7 +1,7 @@
 import "server-only";
 
 import type { AIProviderId } from "@/config/models";
-import type { ScopedToolSet } from "@/lib/ai/tools/types";
+import type { ScopedToolSet, ToolUiPayload } from "@/lib/ai/tools/types";
 import type { AIToolId, GroundingCitation } from "@/types/chat";
 
 export type AIMessageRole = "user" | "assistant";
@@ -59,6 +59,10 @@ export type StreamEvent =
       readonly ok: boolean;
       readonly summary: string;
       readonly durationMs: number;
+      /** UI-only structured payload (never the raw model-facing output). */
+      readonly data?: ToolUiPayload;
+      /** Stable machine-readable failure code for UI handling. */
+      readonly errorCode?: string;
     }
   | {
       readonly type: "citations";

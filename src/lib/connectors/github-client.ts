@@ -37,12 +37,14 @@ import {
   githubRefSchema,
   githubRepoIdentifierObjectSchema,
   isProtectedBranchName,
+  isSensitiveSecretPath,
   isValidGitBranchName,
   listRepositoriesOptionsSchema,
   listTreeInputSchema,
   proposalTargetBranchSchema,
   readFileInputSchema,
   searchCodeInputSchema,
+  SENSITIVE_SECRET_READ_MESSAGE,
   validateRepoRelativePath,
 } from "@/lib/connectors/validation";
 
@@ -465,6 +467,120 @@ function buildProposalCommitMessage(params: {
     `${PROPOSAL_ID_TRAILER_KEY}: ${params.proposalId}\n${IDEMPOTENCY_TRAILER_KEY}: ${params.idempotencyKey}`,
   );
   return sections.join("\n\n");
+}
+
+/** Appended to every connector-created pull request description. */
+export const PULL_REQUEST_AI_NOTICE =
+  "_This pull request was drafted by ChatPhoton AI and opened after explicit user approval._";
+
+/**
+ * Neutralizes GitHub `@mentions` (users and `@org/team`) so an AI-drafted
+ * description can never ping people, while leaving e-mail addresses intact.
+ */
+export function stripGitHubMentions(text: string): string {
+  return text.replace(
+    /(^|[^A-Za-z0-9_`.@-])@([A-Za-z0-9](?:[A-Za-z0-9-]{0,38})(?:\/[A-Za-z0-9_.-]+)?)/g,
+    (_match, lead: string, handle: string) => `${lead}${handle}`,
+  );
+}
+
+/** Builds the PR body: mention-free description plus a brief AI-generated notice. */
+export function buildPullRequestBody(description: string): string {
+  const cleaned = stripGitHubMentions(description).trim();
+  return cleaned.length > 0
+    ? `${cleaned}\n\n---\n${PULL_REQUEST_AI_NOTICE}`
+    : PULL_REQUEST_AI_NOTICE;
+}
+
+/** Git tree modes the connector is allowed to write. */
+type WritableBlobMode = "100644" | "100755";
+
+interface BaseTreeEntryInfo {
+  readonly mode: string;
+  readonly type: string;
+}
+
+type ProposalTreeEntry =
+  | {
+      readonly path: string;
+      readonly mode: WritableBlobMode;
+      readonly type: "blob";
+      readonly sha: null;
+    }
+  | {
+      readonly path: string;
+      readonly mode: WritableBlobMode;
+      readonly type: "blob";
+      readonly content: string;
+    };
+
+const SYMLINK_MODE = "120000";
+const SUBMODULE_MODE = "160000";
+const DIRECTORY_MODE = "040000";
+
+function describeUnsupportedEntry(info: BaseTreeEntryInfo): string | null {
+  if (info.mode === SYMLINK_MODE) return "a symbolic link";
+  if (info.mode === SUBMODULE_MODE || info.type === "commit") return "a submodule";
+  if (info.mode === DIRECTORY_MODE || info.mode === "40000" || info.type === "tree") {
+    return "a directory";
+  }
+  return null;
+}
+
+/**
+ * Maps approved file changes onto Git tree entries against the base tree:
+ * preserves `100755` executable bits on update/delete, refuses symlinks
+ * (`120000`), submodules (`160000`) and directories (including as ancestors),
+ * and refuses create/update/delete that contradict the base tree.
+ */
+export function buildProposalTreeEntries(
+  files: ApplyProposalInput["files"],
+  baseEntries: ReadonlyMap<string, BaseTreeEntryInfo>,
+  secretToScrub?: string,
+): ProposalTreeEntry[] {
+  const fail = (code: ConnectorErrorCode, status: number, message: string) =>
+    new ConnectorError(code, status, message, { secretToScrub });
+
+  return files.map((file) => {
+    const segments = file.path.split("/");
+    for (let i = 1; i < segments.length; i += 1) {
+      const ancestor = baseEntries.get(segments.slice(0, i).join("/"));
+      if (!ancestor) break;
+      if (ancestor.mode === SYMLINK_MODE || ancestor.mode === SUBMODULE_MODE || ancestor.type === "commit") {
+        throw fail(
+          "CONNECTOR_VALIDATION_ERROR",
+          400,
+          `'${file.path}' is inside a symbolic link or submodule and cannot be changed.`,
+        );
+      }
+      if (ancestor.type !== "tree") {
+        throw fail("CONNECTOR_CONFLICT", 409, `'${file.path}' conflicts with an existing file.`);
+      }
+    }
+
+    const existing = baseEntries.get(file.path) ?? null;
+    if (existing) {
+      const unsupported = describeUnsupportedEntry(existing);
+      if (unsupported) {
+        throw fail(
+          "CONNECTOR_VALIDATION_ERROR",
+          400,
+          `'${file.path}' is ${unsupported} and cannot be changed by a proposal.`,
+        );
+      }
+    }
+    if (file.action === "create" && existing) {
+      throw fail("CONNECTOR_CONFLICT", 409, `'${file.path}' already exists on the base commit.`);
+    }
+    if (file.action !== "create" && !existing) {
+      throw fail("CONNECTOR_CONFLICT", 409, `'${file.path}' does not exist on the base commit.`);
+    }
+
+    const mode: WritableBlobMode = existing?.mode === "100755" ? "100755" : "100644";
+    return file.action === "delete"
+      ? { path: file.path, mode, type: "blob" as const, sha: null }
+      : { path: file.path, mode, type: "blob" as const, content: file.content ?? "" };
+  });
 }
 
 function commitMatchesProposalIdempotency(
@@ -1300,6 +1416,11 @@ export class GitHubConnectorClient implements ConnectorProvider<"github"> {
     }
 
     const { owner, repo, path, startLine, endLine } = parsed.data;
+    if (isSensitiveSecretPath(path)) {
+      throw new ConnectorError("CONNECTOR_FORBIDDEN", 403, SENSITIVE_SECRET_READ_MESSAGE, {
+        secretToScrub: ctx.accessToken,
+      });
+    }
     const effectiveMaxBytes = Math.min(
       parsed.data.maxBytes ?? FILE_READ_MAX_BYTES,
       FILE_READ_MAX_BYTES,
@@ -1456,6 +1577,11 @@ export class GitHubConnectorClient implements ConnectorProvider<"github"> {
       }
 
       if (!validateRepoRelativePath(rawItem.path).valid) {
+        continue;
+      }
+
+      // Never surface fragments of secret-bearing files.
+      if (isSensitiveSecretPath(rawItem.path)) {
         continue;
       }
 
@@ -1894,6 +2020,35 @@ export class GitHubConnectorClient implements ConnectorProvider<"github"> {
       encodedBranchSegments,
     );
 
+    // 4a. When a new commit will be needed, resolve the base tree and the
+    //     existing entry modes BEFORE any write, so symlinks/submodules are
+    //     refused without creating a branch and executable bits are preserved.
+    let baseTreeSha = "";
+    let treeEntries: ProposalTreeEntry[] = [];
+    if (
+      existingRefSha === null ||
+      existingRefSha.toLowerCase() === baseSha.toLowerCase()
+    ) {
+      baseTreeSha = await this.getCommitTreeSha(
+        ctx,
+        encodedOwner,
+        encodedRepo,
+        baseSha,
+      );
+      const baseEntries = await this.resolveBaseTreeEntries(
+        ctx,
+        encodedOwner,
+        encodedRepo,
+        baseTreeSha,
+        input.files.map((file) => file.path),
+      );
+      treeEntries = buildProposalTreeEntries(
+        input.files,
+        baseEntries,
+        ctx.accessToken,
+      );
+    }
+
     if (existingRefSha === null) {
       try {
         const createdRef = await this.requestJson<GitHubRefResponsePayload>(
@@ -1952,39 +2107,15 @@ export class GitHubConnectorClient implements ConnectorProvider<"github"> {
 
     // 5. Build Git tree & commit via Git Data API and fast-forward branch ref (if not already reconciled)
     if (commitSha === null) {
-      const baseCommitResp =
-        await this.requestJson<GitHubCommitResponsePayload>(ctx, {
-          pathname: `/repos/${encodedOwner}/${encodedRepo}/git/commits/${encodeURIComponent(baseSha)}`,
-        });
-      const baseTreeSha =
-        typeof baseCommitResp.data?.tree?.sha === "string"
-          ? baseCommitResp.data.tree.sha
-          : "";
-      if (!baseTreeSha) {
+      if (!baseTreeSha || treeEntries.length !== input.files.length) {
+        // The ref moved between the read above and now; never write blindly.
         throw new ConnectorError(
-          "CONNECTOR_UPSTREAM_ERROR",
-          502,
-          "GitHub base commit response did not include a valid tree SHA.",
+          "CONNECTOR_CONFLICT",
+          409,
+          `Target branch '${targetBranch}' changed during apply. Retry the approval.`,
           { secretToScrub: ctx.accessToken },
         );
       }
-
-      const treeEntries = input.files.map((file) => {
-        if (file.action === "delete") {
-          return {
-            path: file.path,
-            mode: "100644" as const,
-            type: "blob" as const,
-            sha: null,
-          };
-        }
-        return {
-          path: file.path,
-          mode: "100644" as const,
-          type: "blob" as const,
-          content: file.content ?? "",
-        };
-      });
 
       const createdTree = await this.requestJson<{ readonly sha?: unknown }>(
         ctx,
@@ -2112,7 +2243,7 @@ export class GitHubConnectorClient implements ConnectorProvider<"github"> {
         pathname: `/repos/${encodedOwner}/${encodedRepo}/pulls`,
         body: {
           title,
-          body: description,
+          body: buildPullRequestBody(description),
           head: targetBranch,
           base: baseBranch,
         },
@@ -2153,6 +2284,148 @@ export class GitHubConnectorClient implements ConnectorProvider<"github"> {
       }
       throw error;
     }
+  }
+
+  private async getCommitTreeSha(
+    ctx: ConnectorExecutionContext,
+    encodedOwner: string,
+    encodedRepo: string,
+    commitSha: string,
+  ): Promise<string> {
+    const baseCommitResp = await this.requestJson<GitHubCommitResponsePayload>(
+      ctx,
+      {
+        pathname: `/repos/${encodedOwner}/${encodedRepo}/git/commits/${encodeURIComponent(commitSha)}`,
+      },
+    );
+    const treeSha =
+      typeof baseCommitResp.data?.tree?.sha === "string"
+        ? baseCommitResp.data.tree.sha
+        : "";
+    if (!treeSha) {
+      throw new ConnectorError(
+        "CONNECTOR_UPSTREAM_ERROR",
+        502,
+        "GitHub base commit response did not include a valid tree SHA.",
+        { secretToScrub: ctx.accessToken },
+      );
+    }
+    return treeSha;
+  }
+
+  private async fetchTreeListing(
+    ctx: ConnectorExecutionContext,
+    encodedOwner: string,
+    encodedRepo: string,
+    treeSha: string,
+    recursive: boolean,
+  ): Promise<{
+    readonly entries: readonly (BaseTreeEntryInfo & {
+      readonly path: string;
+      readonly sha: string;
+    })[];
+    readonly truncated: boolean;
+  }> {
+    const { data } = await this.requestJson<GitHubTreeResponsePayload>(ctx, {
+      pathname: `/repos/${encodedOwner}/${encodedRepo}/git/trees/${encodeURIComponent(treeSha)}`,
+      query: recursive ? { recursive: 1 } : undefined,
+      maxResponseBytes: TREE_MAX_RESPONSE_BYTES,
+    });
+    if (!Array.isArray(data?.tree)) {
+      throw new ConnectorError(
+        "CONNECTOR_UPSTREAM_ERROR",
+        502,
+        "GitHub git/trees response had an invalid shape.",
+        { secretToScrub: ctx.accessToken },
+      );
+    }
+    const entries: (BaseTreeEntryInfo & { path: string; sha: string })[] = [];
+    for (const raw of data.tree as GitHubTreeItemPayload[]) {
+      if (typeof raw?.path !== "string") continue;
+      entries.push({
+        path: raw.path,
+        mode: typeof raw.mode === "string" ? raw.mode : "",
+        type: typeof raw.type === "string" ? raw.type : "",
+        sha: typeof raw.sha === "string" ? raw.sha : "",
+      });
+    }
+    return { entries, truncated: Boolean(data.truncated) };
+  }
+
+  /**
+   * Resolves the base-tree entry (mode/type) of every proposal path and each
+   * of its ancestor directories. Uses one recursive listing when GitHub returns
+   * it complete, otherwise walks only the needed directories (cached).
+   */
+  private async resolveBaseTreeEntries(
+    ctx: ConnectorExecutionContext,
+    encodedOwner: string,
+    encodedRepo: string,
+    baseTreeSha: string,
+    paths: readonly string[],
+  ): Promise<ReadonlyMap<string, BaseTreeEntryInfo>> {
+    const wanted = new Set<string>();
+    for (const filePath of paths) {
+      const segments = filePath.split("/");
+      for (let i = 1; i <= segments.length; i += 1) {
+        wanted.add(segments.slice(0, i).join("/"));
+      }
+    }
+
+    const resolved = new Map<string, BaseTreeEntryInfo>();
+    let full: Awaited<ReturnType<GitHubConnectorClient["fetchTreeListing"]>> | null = null;
+    try {
+      full = await this.fetchTreeListing(ctx, encodedOwner, encodedRepo, baseTreeSha, true);
+    } catch (error) {
+      if (!(isConnectorError(error) && error.code === "CONNECTOR_PAYLOAD_TOO_LARGE")) {
+        throw error;
+      }
+    }
+    if (full && !full.truncated) {
+      for (const entry of full.entries) {
+        if (wanted.has(entry.path)) {
+          resolved.set(entry.path, { mode: entry.mode, type: entry.type });
+        }
+      }
+      return resolved;
+    }
+
+    const listingCache = new Map<
+      string,
+      Awaited<ReturnType<GitHubConnectorClient["fetchTreeListing"]>>["entries"]
+    >();
+    const listDirectory = async (treeSha: string) => {
+      const cached = listingCache.get(treeSha);
+      if (cached) return cached;
+      const listing = await this.fetchTreeListing(ctx, encodedOwner, encodedRepo, treeSha, false);
+      if (listing.truncated) {
+        throw new ConnectorError(
+          "CONNECTOR_PAYLOAD_TOO_LARGE",
+          413,
+          "A repository directory is too large to update safely.",
+          { secretToScrub: ctx.accessToken },
+        );
+      }
+      listingCache.set(treeSha, listing.entries);
+      return listing.entries;
+    };
+
+    for (const filePath of paths) {
+      const segments = filePath.split("/");
+      let treeSha = baseTreeSha;
+      for (let i = 0; i < segments.length; i += 1) {
+        const entries = await listDirectory(treeSha);
+        const entry = entries.find((e) => e.path === segments[i]);
+        if (!entry) break;
+        const fullPath = segments.slice(0, i + 1).join("/");
+        resolved.set(fullPath, { mode: entry.mode, type: entry.type });
+        if (i < segments.length - 1) {
+          if (entry.type !== "tree" || !entry.sha) break;
+          treeSha = entry.sha;
+        }
+      }
+    }
+    return resolved;
   }
 
   private async getBranchRefShaOrNull(

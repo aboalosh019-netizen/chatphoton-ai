@@ -6,6 +6,7 @@ import {
   GITHUB_API_BASE_URL,
   GITHUB_API_VERSION,
   GitHubConnectorClient,
+  PULL_REQUEST_AI_NOTICE,
   SEARCH_MAX_FRAGMENTS_PER_HIT,
   SEARCH_MAX_FRAGMENT_CHARS,
   TREE_MAX_ENTRIES,
@@ -631,7 +632,26 @@ describe("src/lib/connectors/github-client — GitHubConnectorClient", () => {
         .fn<typeof fetch>()
         // 1. GET /git/ref/heads/photon-ai/... -> 404 (not created yet)
         .mockResolvedValueOnce(jsonResponse({ message: "Not Found" }, 404))
-        // 2. POST /git/refs -> 201 (branch created at BASE_SHA)
+        // 2. GET /git/commits/{BASE_SHA} -> base tree SHA (read BEFORE any write)
+        .mockResolvedValueOnce(
+          jsonResponse({
+            sha: BASE_SHA,
+            tree: { sha: BASE_TREE_SHA },
+          }),
+        )
+        // 3. GET /git/trees/{BASE_TREE_SHA}?recursive=1 -> existing modes
+        .mockResolvedValueOnce(
+          jsonResponse({
+            sha: BASE_TREE_SHA,
+            truncated: false,
+            tree: [
+              { path: "src", mode: "040000", type: "tree", sha: "5".repeat(40) },
+              { path: "src/greeting.ts", mode: "100755", type: "blob", sha: "6".repeat(40) },
+              { path: "src/legacy.ts", mode: "100644", type: "blob", sha: "7".repeat(40) },
+            ],
+          }),
+        )
+        // 4. POST /git/refs -> 201 (branch created at BASE_SHA)
         .mockResolvedValueOnce(
           jsonResponse(
             {
@@ -641,27 +661,20 @@ describe("src/lib/connectors/github-client — GitHubConnectorClient", () => {
             201,
           ),
         )
-        // 3. GET /git/commits/{BASE_SHA} -> base tree SHA
-        .mockResolvedValueOnce(
-          jsonResponse({
-            sha: BASE_SHA,
-            tree: { sha: BASE_TREE_SHA },
-          }),
-        )
-        // 4. POST /git/trees -> NEW_TREE_SHA
+        // 5. POST /git/trees -> NEW_TREE_SHA
         .mockResolvedValueOnce(jsonResponse({ sha: NEW_TREE_SHA }, 201))
-        // 5. POST /git/commits -> NEW_COMMIT_SHA
+        // 6. POST /git/commits -> NEW_COMMIT_SHA
         .mockResolvedValueOnce(jsonResponse({ sha: NEW_COMMIT_SHA }, 201))
-        // 6. PATCH /git/refs/heads/photon-ai/... -> updated ref
+        // 7. PATCH /git/refs/heads/photon-ai/... -> updated ref
         .mockResolvedValueOnce(
           jsonResponse({
             ref: `refs/heads/${expectedBranch}`,
             object: { sha: NEW_COMMIT_SHA },
           }),
         )
-        // 7. GET /pulls?head=octocat:photon-ai/...&base=main&state=open -> []
+        // 8. GET /pulls?head=octocat:photon-ai/...&base=main&state=open -> []
         .mockResolvedValueOnce(jsonResponse([]))
-        // 8. POST /pulls -> 201 PR #42
+        // 9. POST /pulls -> 201 PR #42
         .mockResolvedValueOnce(
           jsonResponse(
             {
@@ -686,8 +699,12 @@ describe("src/lib/connectors/github-client — GitHubConnectorClient", () => {
       });
 
       // Verify POST /git/refs created branch at BASE_SHA (never main/master)
+      expect(String(fetchMock.mock.calls[2]?.[0])).toBe(
+        `${GITHUB_API_BASE_URL}/repos/octocat/photon/git/trees/${BASE_TREE_SHA}?recursive=1`,
+      );
+      expect(fetchMock.mock.calls[2]?.[1]?.method ?? "GET").toBe("GET");
       const postRefBody = JSON.parse(
-        String(fetchMock.mock.calls[1]?.[1]?.body),
+        String(fetchMock.mock.calls[3]?.[1]?.body),
       ) as { ref: string; sha: string };
       expect(postRefBody).toEqual({
         ref: `refs/heads/${expectedBranch}`,
@@ -696,7 +713,7 @@ describe("src/lib/connectors/github-client — GitHubConnectorClient", () => {
 
       // Verify POST /git/trees preserved exact approved file contents and delete sha: null
       const postTreeBody = JSON.parse(
-        String(fetchMock.mock.calls[3]?.[1]?.body),
+        String(fetchMock.mock.calls[4]?.[1]?.body),
       ) as {
         base_tree: string;
         tree: { path: string; sha?: null; content?: string }[];
@@ -705,7 +722,8 @@ describe("src/lib/connectors/github-client — GitHubConnectorClient", () => {
       expect(postTreeBody.tree).toEqual([
         {
           path: "src/greeting.ts",
-          mode: "100644",
+          // Executable bit of the existing base-tree file is preserved.
+          mode: "100755",
           type: "blob",
           content: 'export const greeting = "Hello Photon";\n',
         },
@@ -719,7 +737,7 @@ describe("src/lib/connectors/github-client — GitHubConnectorClient", () => {
 
       // Verify PATCH /git/refs used force: false
       const patchRefBody = JSON.parse(
-        String(fetchMock.mock.calls[5]?.[1]?.body),
+        String(fetchMock.mock.calls[6]?.[1]?.body),
       ) as { sha: string; force: boolean };
       expect(patchRefBody).toEqual({
         sha: NEW_COMMIT_SHA,
@@ -728,10 +746,14 @@ describe("src/lib/connectors/github-client — GitHubConnectorClient", () => {
 
       // Verify POST /pulls opened PR against baseBranch ('main') from expectedBranch
       const postPrBody = JSON.parse(
-        String(fetchMock.mock.calls[7]?.[1]?.body),
-      ) as { head: string; base: string; title: string };
+        String(fetchMock.mock.calls[8]?.[1]?.body),
+      ) as { head: string; base: string; title: string; body: string };
       expect(postPrBody.head).toBe(expectedBranch);
       expect(postPrBody.base).toBe("main");
+      expect(postPrBody.body).toBe(
+        `Applies approved greeting changes.\n\n---\n${PULL_REQUEST_AI_NOTICE}`,
+      );
+      expect(fetchMock).toHaveBeenCalledTimes(9);
     });
 
     it("reconciles existing branch, commit, and PR idempotently on retry after a lost HTTP response", async () => {

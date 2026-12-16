@@ -58,6 +58,10 @@ export interface ToolInvocation {
   readonly status: ToolInvocationStatus;
   readonly summary?: string;
   readonly durationMs?: number;
+  /** UI-only structured payload (e.g. connector proposal card). */
+  readonly data?: Readonly<Record<string, unknown>>;
+  /** Stable machine-readable failure code. */
+  readonly errorCode?: string;
 }
 
 export interface GroundingCitation {

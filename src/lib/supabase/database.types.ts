@@ -23,6 +23,9 @@ export type StoredToolInvocationJson = {
   status: "running" | "success" | "error";
   summary?: string;
   durationMs?: number;
+  /** UI-only structured payload (e.g. connector proposal card); never model output. */
+  data?: { [key: string]: Json | undefined };
+  errorCode?: string;
 };
 
 export type StoredCitationJson = {

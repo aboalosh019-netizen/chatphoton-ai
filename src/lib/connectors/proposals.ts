@@ -32,6 +32,36 @@ const MAX_LCS_CELLS = 4_000_000;
 const NO_EOL_MARKER = "\\ No newline at end of file";
 const TRUNCATION_MARKER = "\\ Diff preview truncated (exceeds 100 KiB).";
 
+/** Proposals older than this can no longer be applied or rejected (and stop counting toward caps). */
+export const PROPOSAL_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** True when `createdAt` is missing/unparseable or older than `PROPOSAL_MAX_AGE_MS`. */
+export function isProposalExpired(createdAt: string | null | undefined, nowMs: number): boolean {
+  const created = typeof createdAt === "string" ? Date.parse(createdAt) : Number.NaN;
+  if (!Number.isFinite(created)) return true;
+  return nowMs - created > PROPOSAL_MAX_AGE_MS;
+}
+
+/** Counts `+`/`-` lines of a unified diff, excluding `---`/`+++` file headers. */
+export function countUnifiedDiffChanges(diff: string): {
+  readonly additions: number;
+  readonly deletions: number;
+} {
+  let additions = 0;
+  let deletions = 0;
+  let inHunk = false;
+  for (const line of diff.split("\n")) {
+    if (line.startsWith("@@")) {
+      inHunk = true;
+      continue;
+    }
+    if (!inHunk) continue;
+    if (line.startsWith("+")) additions += 1;
+    else if (line.startsWith("-")) deletions += 1;
+  }
+  return { additions, deletions };
+}
+
 const INTEGRITY_PURPOSE = "connector-edit-proposal";
 const PROPOSAL_KEY_PATTERN = /^pv1\.([0-9a-f]{16})\.([0-9a-f]{64})$/;
 

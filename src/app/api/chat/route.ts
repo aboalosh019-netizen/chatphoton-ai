@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 
-import { isProModel } from "@/config/models";
+import { isProModel, modelSupportsScopedTools } from "@/config/models";
 import {
   buildQuotaExceededMessage,
   checkModelAccessForPlan,
@@ -12,6 +12,7 @@ import type { AIAttachmentPayload, AIMessage } from "@/lib/ai/types";
 import { deriveConversationTitle } from "@/lib/chat/conversation-utils";
 import { encodeChatSseEvent } from "@/lib/chat/sse";
 import {
+  CONNECTOR_CHAT_RATE_LIMIT,
   prepareConnectorChatSession,
   resolveConnectorActivation,
   type ConnectorChatSession,
@@ -161,6 +162,22 @@ export async function POST(request: NextRequest) {
   // 4. Strict Zod validation (rejects smuggled `user_id`, enforces message/history caps).
   const parsed = chatRequestSchema.safeParse(rawBody);
   if (!parsed.success) {
+    // A malformed attached repository on a normal chat is an explicit connector
+    // error (never a silent fallback to plain chat).
+    const firstIssue = parsed.error.issues[0];
+    const isStudioBody =
+      !!rawBody &&
+      typeof rawBody === "object" &&
+      (rawBody as Record<string, unknown>).projectMode === true;
+    if (firstIssue?.path[0] === "connectorContext" && !isStudioBody) {
+      return NextResponse.json(
+        {
+          error: "CONNECTOR_CONTEXT_INVALID",
+          message: "The attached repository context is invalid.",
+        },
+        { status: 400, headers: rateHeaders },
+      );
+    }
     return NextResponse.json(
       {
         error: "VALIDATION_ERROR",
@@ -220,14 +237,49 @@ export async function POST(request: NextRequest) {
     connectorContext,
     projectMode,
   });
+  if (!connectorActivation.active && connectorActivation.reason === "INVALID_CONTEXT") {
+    return NextResponse.json(
+      {
+        error: "CONNECTOR_CONTEXT_INVALID",
+        message: "The attached repository context is invalid.",
+      },
+      { status: 400, headers: rateHeaders },
+    );
+  }
+  if (!connectorActivation.active && connectorActivation.reason === "UNAUTHENTICATED") {
+    return NextResponse.json(
+      { error: "UNAUTHORIZED", message: "Sign in to use repository tools." },
+      { status: 401, headers: rateHeaders },
+    );
+  }
   if (connectorActivation.active) {
-    if (provider.supportsScopedTools !== true) {
+    if (
+      !modelSupportsScopedTools(verifiedModel) ||
+      provider.supportsScopedTools !== true
+    ) {
       return NextResponse.json(
         {
           error: "CONNECTOR_MODEL_UNSUPPORTED",
           message: "The selected model does not support repository tools. Choose a Gemini model.",
         },
         { status: 400, headers: rateHeaders },
+      );
+    }
+    const connectorRate = await checkDistributedRateLimit(
+      `connector:github:chat:${user.id}`,
+      CONNECTOR_CHAT_RATE_LIMIT,
+    );
+    if (!connectorRate.allowed) {
+      return NextResponse.json(
+        {
+          error: "CONNECTOR_RATE_LIMITED",
+          message: "Too many repository chat turns. Please wait a moment and try again.",
+          retryAfterSeconds: connectorRate.retryAfterSeconds,
+        },
+        {
+          status: 429,
+          headers: { ...rateHeaders, "Retry-After": String(connectorRate.retryAfterSeconds) },
+        },
       );
     }
     const prepared = await prepareConnectorChatSession({
@@ -923,7 +975,10 @@ export async function POST(request: NextRequest) {
                 status: event.ok ? "success" : "error",
                 summary: event.summary,
                 durationMs: event.durationMs,
+                ...(event.data ? { data: event.data } : {}),
+                ...(event.errorCode ? { errorCode: event.errorCode } : {}),
               });
+              // UI-safe fields only: raw model-facing tool output is never forwarded.
               safeEnqueue(
                 encodeChatSseEvent({
                   type: "tool_result",
@@ -932,6 +987,8 @@ export async function POST(request: NextRequest) {
                   ok: event.ok,
                   summary: event.summary,
                   durationMs: event.durationMs,
+                  ...(event.data ? { data: event.data } : {}),
+                  ...(event.errorCode ? { errorCode: event.errorCode } : {}),
                 }),
               );
             } else if (event.type === "citations") {

@@ -9,7 +9,9 @@
 --      proposals (`pending` -> `applying` -> `applied` / `rejected` / `failed`)
 --      with idempotency keys and database-level JSON shape & byte-size checks.
 --   3. Indexes on `(user_id, provider)` and `(user_id, status, created_at desc)`.
---   4. `public.set_updated_at()` triggers on both tables.
+--   4. `public.set_updated_at()` triggers on both tables, plus a BEFORE UPDATE
+--      guard on `connector_edit_proposals` that blocks edits to sealed columns,
+--      reopening `applied`/`rejected` rows, and illegal status transitions.
 --   5. Strict owner-only RLS (`(select auth.uid()) = user_id`) for
 --      SELECT, INSERT, UPDATE, and DELETE on both tables.
 --   6. PostgREST schema cache reload notification.
@@ -72,12 +74,13 @@ begin
       return false;
     end if;
 
-    -- Reject leading/trailing '/', backslashes, empty segments, control chars, or Windows drive paths
+    -- Reject leading/trailing '/', backslashes, empty segments, control chars, or Windows drive paths.
+    -- (NUL can never occur in PostgreSQL text, and '\x00' fails to compile in an ARE bracket.)
     if pg_catalog.left(v_path, 1) = '/'
        or pg_catalog.right(v_path, 1) = '/'
        or pg_catalog.strpos(v_path, '\') > 0
        or pg_catalog.strpos(v_path, '//') > 0
-       or v_path ~ '[\x00-\x1f\x7f]'
+       or v_path ~ '[\x01-\x1f\x7f]'
        or v_path ~ '^[A-Za-z]:' then
       return false;
     end if;
@@ -180,6 +183,9 @@ create table if not exists public.connector_edit_proposals (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   constraint connector_edit_proposals_user_idempotency_key unique (user_id, idempotency_key),
+  constraint connector_edit_proposals_pr_url_github check (
+    pr_url is null or pr_url ~ '^https://github\.com/[^/]+/[^/]+/pull/[0-9]+$'
+  ),
   constraint connector_edit_proposals_safe_target_branch check (
     lower(btrim(target_branch)) not in ('main', 'master')
     and lower(btrim(target_branch)) <> lower(btrim(base_branch))
@@ -209,6 +215,69 @@ create trigger trg_user_connectors_set_updated_at
   before update on public.user_connectors
   for each row
   execute function public.set_updated_at();
+
+-- Owner-writable rows (RLS) must not be tamperable through PostgREST:
+--   * sealed columns (everything covered by the server integrity MAC, plus
+--     identity/timestamps) are immutable after insert;
+--   * `applied` and `rejected` are terminal;
+--   * only server workflow transitions are allowed:
+--       pending|failed -> applying|rejected, applying -> applying|applied|failed;
+--   * PR result columns may only change on the transition into `applied`.
+create or replace function public.guard_connector_edit_proposal_update()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  if new.id is distinct from old.id
+     or new.user_id is distinct from old.user_id
+     or new.provider is distinct from old.provider
+     or new.owner is distinct from old.owner
+     or new.repo is distinct from old.repo
+     or new.base_branch is distinct from old.base_branch
+     or new.base_sha is distinct from old.base_sha
+     or new.target_branch is distinct from old.target_branch
+     or new.title is distinct from old.title
+     or new.description is distinct from old.description
+     or new.files_json is distinct from old.files_json
+     or new.idempotency_key is distinct from old.idempotency_key
+     or new.created_at is distinct from old.created_at then
+    raise exception 'connector_edit_proposals: sealed columns are immutable'
+      using errcode = '42501';
+  end if;
+
+  if old.status in ('applied', 'rejected') then
+    raise exception 'connector_edit_proposals: % proposals are final', old.status
+      using errcode = '42501';
+  end if;
+
+  if not (
+    (old.status in ('pending', 'failed') and new.status in ('applying', 'rejected'))
+    or (old.status = 'applying' and new.status in ('applying', 'applied', 'failed'))
+  ) then
+    raise exception 'connector_edit_proposals: illegal status transition % -> %', old.status, new.status
+      using errcode = '42501';
+  end if;
+
+  if new.status <> 'applied'
+     and (new.pr_url is distinct from old.pr_url
+          or new.pr_number is distinct from old.pr_number
+          or new.commit_sha is distinct from old.commit_sha) then
+    raise exception 'connector_edit_proposals: pull request fields are set only when applied'
+      using errcode = '42501';
+  end if;
+
+  return new;
+end;
+$$;
+
+revoke all on function public.guard_connector_edit_proposal_update() from public, anon, authenticated;
+
+drop trigger if exists trg_connector_edit_proposals_guard_update on public.connector_edit_proposals;
+create trigger trg_connector_edit_proposals_guard_update
+  before update on public.connector_edit_proposals
+  for each row
+  execute function public.guard_connector_edit_proposal_update();
 
 drop trigger if exists trg_connector_edit_proposals_set_updated_at on public.connector_edit_proposals;
 create trigger trg_connector_edit_proposals_set_updated_at

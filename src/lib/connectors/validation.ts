@@ -376,6 +376,79 @@ export function validateRepoRelativePath(
   return { valid: true };
 }
 
+// ---------------------------------------------------------------------------
+// Sensitive path classification
+// ---------------------------------------------------------------------------
+
+function pathBasename(path: string): string {
+  const idx = path.lastIndexOf("/");
+  return (idx >= 0 ? path.slice(idx + 1) : path).toLowerCase();
+}
+
+/**
+ * Secret-bearing files the connector must never read into model context:
+ * `.env`, `.env.*`, `*.pem`, `*.key`, `id_rsa*`, `.npmrc` (any directory, case-insensitive).
+ */
+export function isSensitiveSecretPath(path: string): boolean {
+  if (typeof path !== "string" || path.length === 0) return false;
+  const base = pathBasename(path);
+  return (
+    base === ".env" ||
+    base.startsWith(".env.") ||
+    base.endsWith(".pem") ||
+    base.endsWith(".key") ||
+    base.startsWith("id_rsa") ||
+    base === ".npmrc"
+  );
+}
+
+/** Dependency lockfiles (supply-chain sensitive when edited). */
+export const SENSITIVE_LOCKFILE_NAMES: ReadonlySet<string> = new Set([
+  "package-lock.json",
+  "npm-shrinkwrap.json",
+  "yarn.lock",
+  "pnpm-lock.yaml",
+  "bun.lock",
+  "bun.lockb",
+  "deno.lock",
+  "gemfile.lock",
+  "cargo.lock",
+  "poetry.lock",
+  "pipfile.lock",
+  "uv.lock",
+  "composer.lock",
+  "go.sum",
+  "packages.lock.json",
+]);
+
+/**
+ * Proposal files that deserve an explicit "sensitive" review flag: CI/workflow
+ * config (`.github/**`), dependency lockfiles, registry config (`.npmrc`), and
+ * secret-bearing files.
+ */
+export function isSensitiveProposalPath(path: string): boolean {
+  if (typeof path !== "string" || path.length === 0) return false;
+  const lower = path.toLowerCase();
+  if (lower === ".github" || lower.startsWith(".github/")) return true;
+  if (SENSITIVE_LOCKFILE_NAMES.has(pathBasename(path))) return true;
+  return isSensitiveSecretPath(path);
+}
+
+export const SENSITIVE_SECRET_READ_MESSAGE =
+  "Reading secret files (.env, .env.*, *.pem, *.key, id_rsa*, .npmrc) is not allowed.";
+
+/** Repository file path that may be read into model context (secret files rejected). */
+export const readableRepoFilePathSchema = z.string().superRefine((val, ctx) => {
+  const check = validateRepoRelativePath(val);
+  if (!check.valid) {
+    ctx.addIssue({ code: "custom", message: check.reason });
+    return;
+  }
+  if (isSensitiveSecretPath(val)) {
+    ctx.addIssue({ code: "custom", message: SENSITIVE_SECRET_READ_MESSAGE });
+  }
+});
+
 export const repoFilePathSchema = z
   .string()
   .superRefine((val, ctx) => {

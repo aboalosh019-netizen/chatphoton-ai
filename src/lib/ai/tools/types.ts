@@ -3,7 +3,36 @@ import "server-only";
 import type { FunctionDeclaration } from "@google/genai";
 import type { z } from "zod";
 
+import type { Json } from "@/lib/supabase/database.types";
 import type { AIToolId, GroundingCitation } from "@/types/chat";
+
+/** One file row of a connector proposal card (no file contents, no diff). */
+export type ConnectorProposalUiFile = {
+  path: string;
+  action: "create" | "update" | "delete";
+  additions: number;
+  deletions: number;
+  sensitive: boolean;
+};
+
+/** UI-only payload describing a freshly drafted connector edit proposal. */
+export type ConnectorProposalUiPayload = {
+  kind: "connector_proposal";
+  proposalId: string;
+  title: string;
+  baseBranch: string;
+  targetBranch: string;
+  files: ConnectorProposalUiFile[];
+};
+
+/**
+ * JSON-safe UI payload forwarded to SSE `tool_result.data` and persisted
+ * metadata (type aliases keep implicit index signatures, so it is `Json`).
+ */
+export type ToolUiPayload = ConnectorProposalUiPayload;
+
+/** Compile-time guard: every UI payload must be assignable to a JSON object. */
+export type ToolUiPayloadIsJson = ToolUiPayload extends Record<string, Json> ? true : never;
 
 export interface ToolExecutionContext {
   readonly signal?: AbortSignal;
@@ -18,6 +47,13 @@ export interface ToolExecutionResult {
   readonly summary: string;
   /** Optional verified external web citation surfaced in the assistant response. */
   readonly citation?: GroundingCitation;
+  /**
+   * Optional UI-only structured payload. Streamed to the client as
+   * `tool_result.data` and persisted in `toolInvocations`; NEVER sent to the model.
+   */
+  readonly uiPayload?: ToolUiPayload;
+  /** Optional stable failure code surfaced to the UI as `tool_result.errorCode`. */
+  readonly errorCode?: string;
 }
 
 export interface ServerFunctionTool<TArgs = unknown> {
