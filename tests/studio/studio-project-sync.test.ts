@@ -2,12 +2,15 @@ import { describe, expect, it } from "vitest";
 
 import { extractStudioProject } from "@/components/studio/studio-code-extractor";
 import {
+  createStudioSaveQueue,
   restoreProject,
   restoreTimelineMessages,
   restoreVersionContext,
   serializeTimeline,
   serializeVersionTimeline,
   timelineUserTurns,
+  type SaveJobOutcome,
+  type StudioSaveState,
   type SyncMessage,
 } from "@/components/studio/studio-project-sync";
 import { keyFor } from "@/components/studio/studio-projects-api";
@@ -166,5 +169,85 @@ describe("idempotency key reuse", () => {
     expect(keyFor(store, "version-a")).toBe(first);
     expect(keyFor(store, "version-b")).not.toBe(first);
     expect(first).toMatch(/^[A-Za-z0-9_-]{8,128}$/);
+  });
+});
+
+describe("createStudioSaveQueue", () => {
+  it("awaits in-flight and queued saves on flush without dropping them", async () => {
+    const saved: string[] = [];
+    const states: StudioSaveState[] = [];
+    let releaseFirst!: () => void;
+    const firstGate = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+
+    const queue = createStudioSaveQueue<string>({
+      onStateChange: (s) => states.push(s),
+      run: async (job) => {
+        if (job === "v1") await firstGate;
+        saved.push(job);
+        return "saved";
+      },
+    });
+
+    queue.enqueue("v1");
+    queue.enqueue("v2");
+    expect(queue.hasPending()).toBe(true);
+
+    const flushPromise = queue.flush();
+    releaseFirst();
+    await expect(flushPromise).resolves.toBe(true);
+    expect(saved).toEqual(["v1", "v2"]);
+    expect(queue.hasPending()).toBe(false);
+    expect(states[states.length - 1]).toBe("saved");
+  });
+
+  it("preserves unsaved jobs on failure so retry succeeds with the same idempotency key", async () => {
+    const store = new Map<string, string>();
+    const seenKeys: string[] = [];
+    let shouldFail = true;
+
+    const queue = createStudioSaveQueue<{ id: string }>({
+      maxAutoRetries: 1,
+      schedule: (fn) => setTimeout(fn, 60_000),
+      run: async (job): Promise<SaveJobOutcome> => {
+        seenKeys.push(keyFor(store, job.id));
+        if (shouldFail) return "retry";
+        return "saved";
+      },
+    });
+
+    queue.enqueue({ id: "ver-1" });
+    await expect(queue.flush()).resolves.toBe(false);
+    expect(queue.hasPending()).toBe(true);
+
+    shouldFail = false;
+    await expect(queue.flush({ forceRetry: true })).resolves.toBe(true);
+    expect(queue.hasPending()).toBe(false);
+    expect(seenKeys).toHaveLength(2);
+    expect(seenKeys[0]).toBe(seenKeys[1]);
+  });
+
+  it("stops blocking navigation on 503 unavailable and supports explicit discard", async () => {
+    const states: StudioSaveState[] = [];
+    const queue = createStudioSaveQueue<string>({
+      onStateChange: (s) => states.push(s),
+      run: async () => "unavailable",
+    });
+
+    queue.enqueue("v1");
+    await expect(queue.flush()).resolves.toBe(true);
+    expect(queue.isUnavailable()).toBe(true);
+    expect(queue.hasPending()).toBe(false);
+    expect(states[states.length - 1]).toBe("unavailable");
+
+    const queue2 = createStudioSaveQueue<string>({
+      run: async () => "fatal",
+    });
+    queue2.enqueue("v2");
+    await expect(queue2.flush()).resolves.toBe(false);
+    expect(queue2.hasPending()).toBe(true);
+    queue2.discard();
+    expect(queue2.hasPending()).toBe(false);
   });
 });

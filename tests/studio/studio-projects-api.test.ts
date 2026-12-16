@@ -3,6 +3,10 @@ import { NextResponse } from "next/server";
 import { describe, expect, it } from "vitest";
 
 import {
+  appendVersion,
+  listProjects,
+} from "@/components/studio/studio-projects-api";
+import {
   appendStudioProjectVersion,
   createStudioProject,
   deleteStudioProject,
@@ -99,7 +103,7 @@ const versionBody = {
   code: "<!DOCTYPE html><html><body>blue</body></html>",
   lineCount: 1,
   sessionNumber: 2,
-  timeline: [{ type: "user", text: "Make it blue" }],
+  timeline: [{ type: "user" as const, text: "Make it blue" }],
 };
 
 /** In-memory emulation of `append_studio_project_version` semantics. */
@@ -284,7 +288,7 @@ describe("studio projects API — create & append", () => {
 });
 
 describe("studio projects API — read, update, delete", () => {
-  it("returns the project with versions in ascending order including timeline + session", async () => {
+  it("returns the latest 50 versions in ascending order including timeline + session", async () => {
     const versionRow = (n: number) => ({
       id: `v-${n}`,
       version_number: n,
@@ -295,17 +299,19 @@ describe("studio projects API — read, update, delete", () => {
       timeline_json: [{ type: "user", text: `p${n}` }],
       created_at: NOW,
     });
-    const { supabase } = makeSupabase({
+    const { supabase, calls } = makeSupabase({
       from: (table) =>
         table === "studio_projects"
-          ? { data: projectRow({ latest_version_number: 2 }), error: null }
-          : { data: [versionRow(2), versionRow(1)], error: null },
+          ? { data: projectRow({ latest_version_number: 60 }), error: null }
+          : { data: [versionRow(60), versionRow(59), versionRow(11)], error: null },
     });
     const res = await getStudioProject(PROJECT_ID, authed(supabase));
     expect(res.status).toBe(200);
     const body = await res.json();
-    expect(body.versions.map((v: { versionNumber: number }) => v.versionNumber)).toEqual([1, 2]);
-    expect(body.versions[1]).toMatchObject({ sessionNumber: 2, timeline: [{ type: "user", text: "p2" }] });
+    expect(body.versions.map((v: { versionNumber: number }) => v.versionNumber)).toEqual([11, 59, 60]);
+    expect(body.versions[2]).toMatchObject({ sessionNumber: 60, timeline: [{ type: "user", text: "p60" }] });
+    expect(calls).toContainEqual(["order", "version_number", { ascending: false }]);
+    expect(calls).toContainEqual(["limit", 50]);
   });
 
   it("patches only provided fields scoped to the session user", async () => {
@@ -343,5 +349,31 @@ describe("studio projects API — missing migration", () => {
     const res = await appendStudioProjectVersion(post(versionBody), PROJECT_ID, authed(supabase));
     expect(res.status).toBe(503);
     expect((await res.json()).error).toBe("STUDIO_PROJECTS_UNAVAILABLE");
+  });
+
+  it("classifies 401, 404, 409 CONFLICT vs VERSION_LIMIT, and 503 cleanly on the client", async () => {
+    const mockFetch = (status: number, body: unknown): typeof fetch =>
+      (async () =>
+        new Response(JSON.stringify(body), {
+          status,
+          headers: { "Content-Type": "application/json" },
+        })) as typeof fetch;
+
+    expect(await listProjects(mockFetch(503, { error: "STUDIO_PROJECTS_UNAVAILABLE" }))).toMatchObject({
+      ok: false,
+      kind: "unavailable",
+      status: 503,
+    });
+    expect(await listProjects(mockFetch(401, { error: "UNAUTHORIZED" }))).toMatchObject({
+      ok: false,
+      kind: "unauthorized",
+      status: 401,
+    });
+    expect(
+      await appendVersion(PROJECT_ID, versionBody, mockFetch(409, { error: "CONFLICT" })),
+    ).toMatchObject({ ok: false, kind: "conflict", status: 409 });
+    expect(
+      await appendVersion(PROJECT_ID, versionBody, mockFetch(409, { error: "VERSION_LIMIT" })),
+    ).toMatchObject({ ok: false, kind: "invalid", status: 409 });
   });
 });

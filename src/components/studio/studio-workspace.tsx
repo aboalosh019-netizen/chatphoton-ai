@@ -57,11 +57,15 @@ import {
   type StudioSessionState,
 } from "@/components/studio/studio-handoff";
 import {
+  createStudioSaveQueue,
   restoreProject,
   restoreVersionContext,
   serializeVersionTimeline,
   timelineUserTurns,
   toPromptSummary,
+  type SaveJobOutcome,
+  type StudioSaveQueue,
+  type StudioSaveState,
 } from "@/components/studio/studio-project-sync";
 import {
   appendVersion,
@@ -134,7 +138,7 @@ interface PendingContinue {
   readonly prompt: string;
 }
 
-type SaveState = "idle" | "saving" | "saved" | "error" | "unavailable";
+type SaveState = StudioSaveState;
 
 /** Automatic retries (same idempotency key) before showing "Save failed". */
 const MAX_AUTO_SAVE_RETRIES = 2;
@@ -145,8 +149,11 @@ interface SaveJob {
   readonly model: string;
   readonly conversationId: string | null;
   readonly epoch: number;
-  attempts: number;
 }
+
+type PendingNavigation =
+  | { readonly kind: "new" }
+  | { readonly kind: "open"; readonly projectId: string };
 
 interface ApiErrorPayload {
   readonly error?: string;
@@ -328,8 +335,12 @@ function AssistantTurn({
             <span className="min-w-0 flex-1">
               <span className="block text-xs font-medium text-white/85">{labels.projectFile}</span>
               <span className="block text-[11px] text-white/40">
-                {version ? `v${version.versionNumber} · ` : ""}HTML · {lineCount.toLocaleString()}{" "}
-                {lineCount === 1 ? labels.line : labels.lines}
+                {version ? (
+                  <>
+                    <span dir="ltr">v{version.versionNumber}</span> ·{" "}
+                  </>
+                ) : null}
+                HTML · {lineCount.toLocaleString()} {lineCount === 1 ? labels.line : labels.lines}
               </span>
             </span>
             {streaming ? (
@@ -387,10 +398,11 @@ function SaveIndicator({
       <button
         type="button"
         onClick={onRetry}
-        title={labels.saveRetry}
-        className="inline-flex h-8 items-center gap-1 rounded-lg px-2 text-[11px] font-medium text-rose-200 hover:bg-rose-500/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/60"
+        aria-label={`${labels.saveFailed}: ${labels.saveRetry}`}
+        title={`${labels.saveFailed} — ${labels.saveRetry}`}
+        className="inline-flex h-9 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-2 text-[11px] font-medium text-rose-200 hover:bg-rose-500/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/60"
       >
-        <TriangleAlert className="size-3.5" aria-hidden="true" />
+        <TriangleAlert className="size-3.5 shrink-0" aria-hidden="true" />
         <span className="hidden sm:inline">{labels.saveFailed} ·</span>
         <span>{labels.saveRetry}</span>
       </button>
@@ -401,12 +413,16 @@ function SaveIndicator({
       ? { Icon: Loader2, text: labels.saving, cls: "text-white/45", spin: true }
       : state === "saved"
         ? { Icon: Check, text: labels.saved, cls: "text-emerald-300/70", spin: false }
-        : { Icon: CloudOff, text: labels.historyUnavailable, cls: "text-amber-200/60", spin: false };
+        : { Icon: CloudOff, text: labels.historyUnavailable, cls: "text-amber-200/70", spin: false };
   return (
     <span
       role="status"
+      aria-label={content.text}
       title={content.text}
-      className={cn("inline-flex h-8 min-w-0 items-center gap-1 px-1 text-[11px] font-medium", content.cls)}
+      className={cn(
+        "inline-flex h-9 shrink-0 items-center gap-1 px-1.5 text-[11px] font-medium",
+        content.cls,
+      )}
     >
       <content.Icon className={cn("size-3.5 shrink-0", content.spin && "animate-spin")} aria-hidden="true" />
       <span className={cn("truncate", state === "unavailable" ? "hidden xl:inline" : "hidden sm:inline")}>
@@ -438,6 +454,8 @@ export function StudioWorkspace() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [loadingProject, setLoadingProject] = useState(false);
   const [loadError, setLoadError] = useState(false);
+  const [pendingNav, setPendingNav] = useState<PendingNavigation | null>(null);
+  const [flushingNav, setFlushingNav] = useState(false);
 
   const conversationIdRef = useRef<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
@@ -450,12 +468,11 @@ export function StudioWorkspace() {
   const versionsRef = useRef<StudioVersion[]>([]);
   const sessionRef = useRef<StudioSessionState>(INITIAL_SESSION_STATE);
   const projectIdRef = useRef<string | null>(null);
+  const historyUnavailableRef = useRef(false);
   const epochRef = useRef(0);
-  const saveQueueRef = useRef<SaveJob[]>([]);
-  const savingRef = useRef(false);
+  const saveQueueRef = useRef<StudioSaveQueue<SaveJob> | null>(null);
   /** versionId -> idempotency key, reused by every retry of that save. */
   const saveKeysRef = useRef(new Map<string, string>());
-  const retryTimerRef = useRef<number | null>(null);
 
   const hasStarted = messages.length > 0;
 
@@ -463,9 +480,21 @@ export function StudioWorkspace() {
     () => () => {
       abortRef.current?.abort();
       if (flushTimerRef.current) window.clearTimeout(flushTimerRef.current);
+      saveQueueRef.current?.dispose();
     },
     [],
   );
+
+  useEffect(() => {
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      if (saveQueueRef.current?.hasPending()) {
+        event.preventDefault();
+        event.returnValue = "";
+      }
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, []);
 
   useEffect(() => {
     const node = transcriptRef.current;
@@ -481,6 +510,14 @@ export function StudioWorkspace() {
     versionsRef.current = versions;
   }, [versions]);
 
+  const markHistoryUnavailable = useCallback(() => {
+    historyUnavailableRef.current = true;
+    saveQueueRef.current?.setUnavailable(true);
+    setHistoryUnavailable(true);
+    setSaveState("unavailable");
+    setPendingNav(null);
+  }, []);
+
   const upsertProjectSummary = useCallback((summary: StudioProjectSummary) => {
     setProjects((prev) =>
       [summary, ...prev.filter((p) => p.id !== summary.id)].sort((a, b) =>
@@ -495,11 +532,16 @@ export function StudioWorkspace() {
     setProjectsLoading(false);
     if (res.ok) {
       setProjects(res.data.projects);
+      if (historyUnavailableRef.current) {
+        historyUnavailableRef.current = false;
+        saveQueueRef.current?.setUnavailable(false);
+        setHistoryUnavailable(false);
+        setSaveState((prev) => (prev === "unavailable" ? "idle" : prev));
+      }
     } else if (res.kind === "unavailable") {
-      setHistoryUnavailable(true);
-      setSaveState("unavailable");
+      markHistoryUnavailable();
     }
-  }, []);
+  }, [markHistoryUnavailable]);
 
   const attachProject = useCallback((id: string | null) => {
     projectIdRef.current = id;
@@ -507,104 +549,99 @@ export function StudioWorkspace() {
     writeProjectIdToUrl(id);
   }, []);
 
-  /** Processes queued version saves one at a time (create first, then appends). */
-  const processSaves = async (): Promise<void> => {
-    if (savingRef.current) return;
-    const job = saveQueueRef.current[0];
-    if (!job) return;
-    if (job.epoch !== epochRef.current) {
-      saveQueueRef.current = [];
-      return;
-    }
+  const getSaveQueue = useCallback((): StudioSaveQueue<SaveJob> => {
+    if (!saveQueueRef.current) {
+      saveQueueRef.current = createStudioSaveQueue<SaveJob>({
+        maxAutoRetries: MAX_AUTO_SAVE_RETRIES,
+        onStateChange: (next) => {
+          if (next === "unavailable") {
+            historyUnavailableRef.current = true;
+            setHistoryUnavailable(true);
+            setPendingNav(null);
+          } else if (next === "saved") {
+            setPendingNav(null);
+          }
+          setSaveState(next);
+        },
+        run: async (job): Promise<SaveJobOutcome> => {
+          if (job.epoch !== epochRef.current) return "saved";
+          const key = keyFor(saveKeysRef.current, job.version.id);
+          const pid = projectIdRef.current;
+          const versionPayload = {
+            promptSummary: job.version.promptSummary,
+            code: job.version.code,
+            lineCount: job.version.lineCount,
+            sessionNumber: job.version.sessionNumber ?? 1,
+            timeline: [...(job.version.timeline ?? [])],
+          };
+          const result = pid
+            ? await appendVersion(pid, {
+                ...versionPayload,
+                idempotencyKey: key,
+                activeConversationId: job.conversationId,
+              })
+            : await createProject({
+                title: job.title,
+                model: job.model,
+                idempotencyKey: key,
+                activeConversationId: job.conversationId,
+                sessionNumber: versionPayload.sessionNumber,
+                timeline: versionPayload.timeline,
+                version: versionPayload,
+              });
 
-    savingRef.current = true;
-    setSaveState("saving");
-    const key = keyFor(saveKeysRef.current, job.version.id);
-    const pid = projectIdRef.current;
-    const versionPayload = {
-      promptSummary: job.version.promptSummary,
-      code: job.version.code,
-      lineCount: job.version.lineCount,
-      sessionNumber: job.version.sessionNumber ?? 1,
-      timeline: [...(job.version.timeline ?? [])],
-    };
-    const result = pid
-      ? await appendVersion(pid, {
-          ...versionPayload,
-          idempotencyKey: key,
-          activeConversationId: job.conversationId,
-        })
-      : await createProject({
-          title: job.title,
-          model: job.model,
-          idempotencyKey: key,
-          activeConversationId: job.conversationId,
-          sessionNumber: versionPayload.sessionNumber,
-          timeline: versionPayload.timeline,
-          version: versionPayload,
-        });
-    savingRef.current = false;
-    // Workspace was reset or another project opened meanwhile: drop the result.
-    if (job.epoch !== epochRef.current) return;
+          // Workspace was reset or another project opened meanwhile: drop the result.
+          if (job.epoch !== epochRef.current) return "saved";
 
-    if (result.ok) {
-      saveQueueRef.current.shift();
-      const { project, version } = result.data;
-      if (!pid) attachProject(project.id);
-      const saved: StudioProjectVersionDto | null = version;
-      if (saved && saved.versionNumber !== job.version.versionNumber) {
-        // The server allocates version numbers; adopt its value.
-        setVersions((prev) =>
-          prev.map((v) => (v.id === job.version.id ? { ...v, versionNumber: saved.versionNumber } : v)),
-        );
-      }
-      upsertProjectSummary(project);
-      setSaveState(saveQueueRef.current.length > 0 ? "saving" : "saved");
-      void processSaves();
-      return;
-    }
+          if (result.ok) {
+            const { project, version } = result.data;
+            if (!pid) attachProject(project.id);
+            const saved: StudioProjectVersionDto | null = version;
+            if (saved && saved.versionNumber !== job.version.versionNumber) {
+              // The server allocates version numbers; adopt its value.
+              setVersions((prev) =>
+                prev.map((v) =>
+                  v.id === job.version.id ? { ...v, versionNumber: saved.versionNumber } : v,
+                ),
+              );
+            }
+            upsertProjectSummary(project);
+            return "saved";
+          }
 
-    if (result.kind === "unavailable") {
-      saveQueueRef.current = [];
-      setHistoryUnavailable(true);
-      setSaveState("unavailable");
-      return;
+          if (result.kind === "unavailable") {
+            return "unavailable";
+          }
+          if (result.kind === "not_found" && pid) {
+            // Project deleted elsewhere: re-create it from this build on the next try.
+            attachProject(null);
+            return "retry";
+          }
+          if (result.kind === "invalid" || result.kind === "unauthorized") {
+            return "fatal";
+          }
+          return "retry";
+        },
+      });
     }
-    if (result.kind === "not_found" && pid) {
-      // Project deleted elsewhere: re-create it from this build on the next try.
-      attachProject(null);
-    }
-    if (result.kind !== "invalid" && result.kind !== "unauthorized" && job.attempts < MAX_AUTO_SAVE_RETRIES) {
-      job.attempts += 1;
-      retryTimerRef.current = window.setTimeout(() => {
-        retryTimerRef.current = null;
-        void processSaves();
-      }, 1500 * job.attempts);
-      return;
-    }
-    setSaveState("error");
-  };
+    return saveQueueRef.current;
+  }, [attachProject, upsertProjectSummary]);
 
   /** Manual retry: reuses the same idempotency key for the pending save. */
   const retrySave = () => {
-    const job = saveQueueRef.current[0];
-    if (!job || savingRef.current) return;
-    job.attempts = 0;
-    void processSaves();
+    getSaveQueue().retry();
   };
 
   const queueVersionSave = (version: StudioVersion) => {
-    if (historyUnavailable) return;
+    if (historyUnavailableRef.current) return;
     const firstPrompt = messagesRef.current.find((m) => m.role === "user")?.content ?? "";
-    saveQueueRef.current.push({
+    getSaveQueue().enqueue({
       version,
       title: deriveStudioProjectTitle(firstPrompt, labels.untitledProject),
       model: modelId,
       conversationId: conversationIdRef.current,
       epoch: epochRef.current,
-      attempts: 0,
     });
-    void processSaves();
   };
 
   const patchMessage = useCallback(
@@ -872,6 +909,7 @@ export function StudioWorkspace() {
         segmentStartIndex: messages.length,
       });
       conversationIdRef.current = null;
+      sessionRef.current = plan.state;
       setSession(plan.state);
       const divider: StudioMessage = {
         id: createId(),
@@ -958,14 +996,11 @@ export function StudioWorkspace() {
 
   const resetProject = () => {
     epochRef.current += 1;
-    saveQueueRef.current = [];
-    savingRef.current = false;
-    if (retryTimerRef.current) {
-      window.clearTimeout(retryTimerRef.current);
-      retryTimerRef.current = null;
-    }
+    saveQueueRef.current?.discard();
+    setPendingNav(null);
+    setFlushingNav(false);
     attachProject(null);
-    setSaveState(historyUnavailable ? "unavailable" : "idle");
+    setSaveState(historyUnavailableRef.current ? "unavailable" : "idle");
     setLoadError(false);
     abortRef.current?.abort();
     abortRef.current = null;
@@ -973,6 +1008,9 @@ export function StudioWorkspace() {
     cancelFlush();
     bufferRef.current = "";
     conversationIdRef.current = null;
+    messagesRef.current = [];
+    versionsRef.current = [];
+    sessionRef.current = INITIAL_SESSION_STATE;
     setMessages([]);
     setIsStreaming(false);
     setDraft("");
@@ -984,13 +1022,13 @@ export function StudioWorkspace() {
     setMobileTab("chat");
   };
 
-  const startNewProject = () => {
+  const executeNewProject = () => {
     resetProject();
     void refreshProjects();
   };
 
   /** Loads a cloud project at its latest version and lets the user keep iterating. */
-  const openProject = async (id: string) => {
+  const executeOpenProject = async (id: string) => {
     setDrawerOpen(false);
     resetProject();
     const epoch = epochRef.current;
@@ -1000,8 +1038,7 @@ export function StudioWorkspace() {
     setLoadingProject(false);
     if (!res.ok) {
       if (res.kind === "unavailable") {
-        setHistoryUnavailable(true);
-        setSaveState("unavailable");
+        markHistoryUnavailable();
       } else {
         setLoadError(true);
         if (res.kind === "not_found") void refreshProjects();
@@ -1010,8 +1047,12 @@ export function StudioWorkspace() {
       return;
     }
     const restored = restoreProject(res.data.project, res.data.versions, createId);
+    const restoredMessages = restored.messages as StudioMessage[];
     conversationIdRef.current = restored.conversationId;
-    setMessages(restored.messages as StudioMessage[]);
+    messagesRef.current = restoredMessages;
+    versionsRef.current = restored.versions;
+    sessionRef.current = restored.session;
+    setMessages(restoredMessages);
     setVersions(restored.versions);
     setSession(restored.session);
     if (isAllowedModelId(res.data.project.model)) setModelId(res.data.project.model);
@@ -1021,16 +1062,89 @@ export function StudioWorkspace() {
     if (restored.versions.length > 0) setMobileTab("preview");
   };
 
+  const runNavigation = (nav: PendingNavigation) => {
+    if (nav.kind === "new") executeNewProject();
+    else void executeOpenProject(nav.projectId);
+  };
+
+  /**
+   * Guards New Project and project switching against dropping pending saves:
+   * awaits/flushes in-flight saves first; if saving fails, warns the user so
+   * unsaved versions are never silently lost.
+   */
+  const guardNavigation = async (nav: PendingNavigation) => {
+    if (flushingNav) return;
+    if (nav.kind === "open" && nav.projectId === projectIdRef.current && hasStarted && !loadingProject) {
+      setDrawerOpen(false);
+      return;
+    }
+    setDrawerOpen(false);
+
+    const queue = saveQueueRef.current;
+    if (!queue || !queue.hasPending()) {
+      setPendingNav(null);
+      runNavigation(nav);
+      return;
+    }
+    if (saveState === "error") {
+      setPendingNav(nav);
+      return;
+    }
+
+    setFlushingNav(true);
+    const flushed = await queue.flush();
+    setFlushingNav(false);
+    if (flushed) {
+      setPendingNav(null);
+      runNavigation(nav);
+    } else {
+      setPendingNav(nav);
+    }
+  };
+
+  const startNewProject = () => {
+    void guardNavigation({ kind: "new" });
+  };
+
+  const openProject = (id: string) => {
+    void guardNavigation({ kind: "open", projectId: id });
+  };
+
+  const retryPendingNavigation = async () => {
+    const nav = pendingNav;
+    if (!nav || flushingNav) return;
+    setFlushingNav(true);
+    const flushed = await getSaveQueue().flush({ forceRetry: true });
+    setFlushingNav(false);
+    if (flushed) {
+      setPendingNav(null);
+      runNavigation(nav);
+    }
+  };
+
+  const discardPendingNavigation = () => {
+    const nav = pendingNav;
+    if (!nav || flushingNav) return;
+    setPendingNav(null);
+    runNavigation(nav);
+  };
+
   const renameProject = async (id: string, title: string): Promise<boolean> => {
     const res = await updateProject(id, { title });
-    if (!res.ok) return false;
+    if (!res.ok) {
+      if (res.kind === "unavailable") markHistoryUnavailable();
+      return false;
+    }
     upsertProjectSummary(res.data.project);
     return true;
   };
 
   const removeProject = async (id: string): Promise<boolean> => {
     const res = await deleteProject(id);
-    if (!res.ok && res.kind !== "not_found") return false;
+    if (!res.ok && res.kind !== "not_found") {
+      if (res.kind === "unavailable") markHistoryUnavailable();
+      return false;
+    }
     setProjects((prev) => prev.filter((p) => p.id !== id));
     if (projectIdRef.current === id) resetProject();
     return true;
@@ -1049,7 +1163,7 @@ export function StudioWorkspace() {
     const id = readProjectIdFromUrl();
     queueMicrotask(() => {
       void refreshProjects();
-      if (id) void openProject(id);
+      if (id) void executeOpenProject(id);
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- run once on mount
   }, []);
@@ -1066,7 +1180,12 @@ export function StudioWorkspace() {
     return null;
   }, [messages]);
 
+  const latestVersion = versions[versions.length - 1] ?? null;
   const viewedVersion = resolveViewedVersion(versions, activeVersionId);
+  const viewingOlder =
+    viewedVersion !== null && latestVersion !== null && viewedVersion.id !== latestVersion.id;
+  const activeSessionNumber =
+    (viewingOlder && viewedVersion?.sessionNumber) || session.sessionNumber;
   // Live (streaming / unfinished) code wins; otherwise show the viewed snapshot.
   const showLive =
     isStreaming || !viewedVersion || (pendingContinue !== null && activeVersionId === null);
@@ -1093,34 +1212,42 @@ export function StudioWorkspace() {
   return (
     <div className="dark flex h-dvh min-h-0 flex-col overflow-hidden bg-[#050608] text-white antialiased">
       {/* Header */}
-      <header className="relative z-20 flex h-14 shrink-0 items-center justify-between gap-2 border-b border-white/[0.06] bg-[#050608]/80 px-3 backdrop-blur-xl sm:px-4">
+      <header className="relative z-20 flex h-14 shrink-0 items-center justify-between gap-2 overflow-x-hidden border-b border-white/[0.06] bg-[#050608]/80 px-3 backdrop-blur-xl sm:px-4">
         <div className="flex min-w-0 items-center gap-2">
           <Link
             href="/"
-            className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-xs font-medium text-white/60 transition-colors hover:bg-white/[0.06] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400/60"
+            aria-label={labels.backToChat}
+            className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg px-2 text-xs font-medium text-white/60 transition-colors hover:bg-white/[0.06] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400/60"
           >
-            <ArrowLeft className="size-4 rtl:rotate-180" aria-hidden="true" />
+            <ArrowLeft className="size-4 shrink-0 rtl:rotate-180" aria-hidden="true" />
             <span className="hidden sm:inline">{labels.backToChat}</span>
           </Link>
-          <span className="h-5 w-px bg-white/10" aria-hidden="true" />
+          <span className="h-5 w-px shrink-0 bg-white/10" aria-hidden="true" />
           <div className="flex min-w-0 items-center gap-2">
-            <span className="flex size-7 items-center justify-center rounded-lg bg-gradient-to-br from-violet-500 to-fuchsia-600 shadow-[0_0_18px_-2px_rgba(139,92,246,0.7)]">
+            <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-violet-500 to-fuchsia-600 shadow-[0_0_18px_-2px_rgba(139,92,246,0.7)]">
               <Hammer className="size-3.5 text-white" aria-hidden="true" />
             </span>
-            <span className="truncate text-sm font-semibold tracking-tight">{labels.title}</span>
+            <span
+              className={cn(
+                "truncate text-sm font-semibold",
+                locale !== "ar" && "tracking-tight",
+              )}
+            >
+              {labels.title}
+            </span>
           </div>
         </div>
 
-        <div className="flex min-w-0 items-center gap-1.5">
+        <div className="flex shrink-0 items-center gap-1">
           <SaveIndicator state={saveState} labels={labels} onRetry={retrySave} />
           <button
             type="button"
             onClick={openDrawer}
             aria-label={labels.myProjects}
             title={labels.myProjects}
-            className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-xs font-medium text-white/55 transition-colors hover:bg-white/[0.06] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400/60"
+            className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg px-2 text-xs font-medium text-white/55 transition-colors hover:bg-white/[0.06] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400/60"
           >
-            <FolderOpen className="size-4" aria-hidden="true" />
+            <FolderOpen className="size-4 shrink-0" aria-hidden="true" />
             <span className="hidden md:inline">{labels.myProjects}</span>
           </button>
           <button
@@ -1128,24 +1255,69 @@ export function StudioWorkspace() {
             onClick={toggleLocale}
             aria-label={t.switchLanguageLabel}
             title={t.switchLanguageLabel}
-            className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-xs font-medium text-white/55 transition-colors hover:bg-white/[0.06] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400/60"
+            className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg px-2 text-xs font-medium text-white/55 transition-colors hover:bg-white/[0.06] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400/60"
           >
-            <Languages className="size-4" aria-hidden="true" />
+            <Languages className="size-4 shrink-0" aria-hidden="true" />
             <span className="hidden md:inline">{t.switchLanguageLabel}</span>
           </button>
           {hasStarted ? (
             <button
               type="button"
               onClick={startNewProject}
+              disabled={flushingNav}
               aria-label={labels.newProject}
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.04] px-2.5 text-xs font-medium text-white/85 transition-colors hover:bg-white/[0.08] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400/60"
+              title={labels.newProject}
+              className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.04] px-2.5 text-xs font-medium text-white/85 transition-colors hover:bg-white/[0.08] disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400/60"
             >
-              <Plus className="size-3.5" aria-hidden="true" />
+              {flushingNav ? (
+                <Loader2 className="size-3.5 shrink-0 animate-spin" aria-hidden="true" />
+              ) : (
+                <Plus className="size-3.5 shrink-0" aria-hidden="true" />
+              )}
               <span className="hidden sm:inline">{labels.newProject}</span>
             </button>
           ) : null}
         </div>
       </header>
+
+      {pendingNav ? (
+        <div
+          role="alert"
+          className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-amber-400/25 bg-amber-500/10 px-3 py-2 text-xs text-amber-100 sm:px-4"
+        >
+          <span className="inline-flex min-w-0 items-center gap-2">
+            <TriangleAlert className="size-3.5 shrink-0 text-amber-300" aria-hidden="true" />
+            <span className="min-w-0">{labels.unsavedPrompt}</span>
+          </span>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              disabled={flushingNav}
+              onClick={() => void retryPendingNavigation()}
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-amber-400/20 px-2.5 text-xs font-medium text-amber-50 hover:bg-amber-400/30 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300/60"
+            >
+              {flushingNav ? <Loader2 className="size-3 animate-spin" aria-hidden="true" /> : null}
+              {labels.saveRetry}
+            </button>
+            <button
+              type="button"
+              disabled={flushingNav}
+              onClick={discardPendingNavigation}
+              className="inline-flex h-8 items-center rounded-lg border border-rose-400/30 bg-rose-500/15 px-2.5 text-xs font-medium text-rose-100 hover:bg-rose-500/25 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-300/60"
+            >
+              {labels.unsavedDiscard}
+            </button>
+            <button
+              type="button"
+              disabled={flushingNav}
+              onClick={() => setPendingNav(null)}
+              className="inline-flex h-8 items-center rounded-lg px-2.5 text-xs text-white/70 hover:bg-white/[0.08] disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
+            >
+              {labels.projectsCancel}
+            </button>
+          </div>
+        </div>
+      ) : null}
 
       <StudioProjectsDrawer
         open={drawerOpen}
@@ -1156,7 +1328,7 @@ export function StudioWorkspace() {
         unavailable={historyUnavailable}
         currentProjectId={projectId}
         onClose={closeDrawer}
-        onOpenProject={(id) => void openProject(id)}
+        onOpenProject={openProject}
         onRename={renameProject}
         onDelete={removeProject}
       />
@@ -1180,7 +1352,7 @@ export function StudioWorkspace() {
             onModelChange={setModelId}
             onSubmit={(prompt) => void sendPrompt(prompt)}
             recentProjects={projects}
-            onOpenProject={(id) => void openProject(id)}
+            onOpenProject={openProject}
             onOpenAllProjects={openDrawer}
           />
         </>
@@ -1230,13 +1402,25 @@ export function StudioWorkspace() {
               )}
             >
               <div className="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-white/[0.06] px-4">
-                <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-white/45">
-                  <MessageSquare className="size-3" aria-hidden="true" />
-                  {formatSessionLabel(
-                    labels.sessionLabel,
-                    (activeVersionId && viewedVersion?.sessionNumber) || session.sessionNumber,
-                  )}
-                </span>
+                <div className="flex min-w-0 items-center gap-1.5 text-[11px] font-medium text-white/45">
+                  <MessageSquare className="size-3 shrink-0" aria-hidden="true" />
+                  <span className="truncate">
+                    {formatSessionLabel(labels.sessionLabel, activeSessionNumber)}
+                  </span>
+                  {viewedVersion ? (
+                    <span
+                      dir="ltr"
+                      className={cn(
+                        "shrink-0 rounded-full px-1.5 py-px text-[10px] font-semibold",
+                        viewingOlder
+                          ? "bg-amber-500/20 text-amber-200 ring-1 ring-amber-400/30"
+                          : "bg-violet-500/15 text-violet-200",
+                      )}
+                    >
+                      v{viewedVersion.versionNumber}
+                    </span>
+                  ) : null}
+                </div>
                 {versions.length >= 2 && !isStreaming ? (
                   <button
                     type="button"
@@ -1244,17 +1428,40 @@ export function StudioWorkspace() {
                     aria-pressed={session.handoffQueued}
                     title={labels.freshMemoryHint}
                     className={cn(
-                      "inline-flex h-6 items-center gap-1 rounded-full border px-2.5 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400/60",
+                      "inline-flex h-6 shrink-0 items-center gap-1 rounded-full border px-2.5 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400/60",
                       session.handoffQueued
                         ? "border-violet-400/40 bg-violet-500/20 text-violet-100"
                         : "border-white/[0.09] bg-white/[0.04] text-white/60 hover:border-violet-400/40 hover:text-white",
                     )}
                   >
-                    <Sparkles className="size-3" aria-hidden="true" />
-                    {session.handoffQueued ? labels.freshMemoryQueued : labels.freshMemory}
+                    <Sparkles className="size-3 shrink-0" aria-hidden="true" />
+                    <span className="truncate">
+                      {session.handoffQueued ? labels.freshMemoryQueued : labels.freshMemory}
+                    </span>
                   </button>
                 ) : null}
               </div>
+              {viewingOlder && viewedVersion && latestVersion ? (
+                <div
+                  role="status"
+                  className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-amber-400/20 bg-amber-500/[0.08] px-4 py-1.5 text-[11px] text-amber-100/90"
+                >
+                  <span className="min-w-0 flex-1">
+                    {labels.viewingVersion.replace(
+                      "{version}",
+                      `v${viewedVersion.versionNumber} (${formatSessionLabel(labels.sessionLabel, activeSessionNumber)})`,
+                    )}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={isStreaming}
+                    onClick={() => selectVersion(latestVersion.id)}
+                    className="inline-flex h-7 shrink-0 items-center rounded-md border border-amber-300/30 bg-amber-400/15 px-2 text-[11px] font-medium text-amber-100 transition-colors hover:bg-amber-400/25 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300/60"
+                  >
+                    {labels.backToLatest.replace("{version}", `v${latestVersion.versionNumber}`)}
+                  </button>
+                </div>
+              ) : null}
               <div ref={transcriptRef} className="min-h-0 flex-1 space-y-5 overflow-y-auto px-4 py-5">
                 {messages.map((message) =>
                   message.role === "handoff" ? (

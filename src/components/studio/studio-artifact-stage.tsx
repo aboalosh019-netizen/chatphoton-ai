@@ -35,6 +35,7 @@ import {
   previewErrorKey,
   type StudioPreviewError,
 } from "@/components/studio/studio-preview-bridge";
+import { formatSessionLabel } from "@/components/studio/studio-handoff";
 import { injectStudioDownloadLibs } from "@/components/studio/studio-libs";
 import type { StudioVersion } from "@/components/studio/studio-versions";
 import type { Dictionary } from "@/config/i18n";
@@ -298,7 +299,8 @@ export function StudioArtifactStage({
         : "",
     [previewHtml],
   );
-  const latestVersionId = versions[versions.length - 1]?.id ?? null;
+  const latestVersion = versions[versions.length - 1] ?? null;
+  const latestVersionId = latestVersion?.id ?? null;
   const expanded = isFullscreen || overlayFullscreen;
 
   useEffect(() => {
@@ -395,9 +397,9 @@ export function StudioArtifactStage({
     onFixWithAI(prompt);
   }, [labels.fixPromptIntro, onFixWithAI, runtimeErrors]);
 
+  const viewedVersion = versions.find((v) => v.id === viewedVersionId) ?? null;
   const viewingOlder =
-    viewedVersionId !== null && latestVersionId !== null && viewedVersionId !== latestVersionId;
-  const viewedNumber = versions.find((v) => v.id === viewedVersionId)?.versionNumber;
+    viewedVersion !== null && latestVersionId !== null && viewedVersion.id !== latestVersionId;
   const deviceWidth = DEVICE_WIDTHS[device];
   const framed = device !== "desktop";
 
@@ -527,7 +529,7 @@ export function StudioArtifactStage({
                   selected ? "bg-violet-500/20 text-violet-100" : "text-white/45 hover:bg-white/[0.06] hover:text-white/80",
                 )}
               >
-                v{version.versionNumber}
+                <span dir="ltr">v{version.versionNumber}</span>
                 {version.id === latestVersionId ? (
                   <span className="rounded bg-emerald-500/15 px-1 text-[9px] font-semibold uppercase text-emerald-300">
                     {labels.latest}
@@ -538,9 +540,27 @@ export function StudioArtifactStage({
           })}
         </div>
       ) : null}
-      {viewingOlder && viewedNumber ? (
-        <div className="shrink-0 border-b border-amber-400/15 bg-amber-500/[0.07] px-3 py-1 text-[11px] text-amber-200/80">
-          {labels.viewingVersion.replace("{version}", `v${viewedNumber}`)}
+      {viewingOlder && viewedVersion && latestVersion ? (
+        <div
+          role="status"
+          className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-amber-400/20 bg-amber-500/[0.08] px-3 py-1.5 text-[11px] text-amber-100/90"
+        >
+          <span className="min-w-0 flex-1">
+            {labels.viewingVersion.replace(
+              "{version}",
+              viewedVersion.sessionNumber
+                ? `v${viewedVersion.versionNumber} (${formatSessionLabel(labels.sessionLabel, viewedVersion.sessionNumber)})`
+                : `v${viewedVersion.versionNumber}`,
+            )}
+          </span>
+          <button
+            type="button"
+            disabled={isStreaming}
+            onClick={() => onSelectVersion(latestVersion.id)}
+            className="inline-flex h-7 shrink-0 items-center rounded-md border border-amber-300/30 bg-amber-400/15 px-2 text-[11px] font-medium text-amber-100 transition-colors hover:bg-amber-400/25 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300/60"
+          >
+            {labels.backToLatest.replace("{version}", `v${latestVersion.versionNumber}`)}
+          </button>
         </div>
       ) : null}
 

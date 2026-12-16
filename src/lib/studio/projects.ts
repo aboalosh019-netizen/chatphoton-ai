@@ -13,8 +13,9 @@ export const MAX_STUDIO_SESSION_NUMBER = 10_000;
 export const MAX_STUDIO_VERSION_NUMBER = 10_000;
 export const MAX_TIMELINE_ENTRIES = 200;
 export const MAX_TIMELINE_TEXT_CHARS = 2_000;
-/** Serialized timeline budget (DB check allows 256 KiB; keep well below). */
+/** Serialized timeline budget (DB check allows 256 KiB UTF-8; keep well below). */
 export const MAX_TIMELINE_JSON_CHARS = 120_000;
+export const MAX_TIMELINE_JSON_BYTES = 240_000;
 export const STUDIO_PROJECTS_LIST_LIMIT = 50;
 export const STUDIO_PROJECT_VERSIONS_LIMIT = 50;
 export const AUTO_TITLE_MAX_CHARS = 60;
@@ -29,8 +30,16 @@ export type StudioTimelineEntry =
 export const TIMELINE_ENTRY_TYPES = ["user", "assistant", "handoff"] as const;
 
 const OPEN_FENCE = /^[ \t]*(`{3,}|~{3,})/;
-const HTML_DOCUMENT = /<!doctype\s+html[\s\S]*?(?:<\/html\s*>|$)|<html\b[\s\S]*?(?:<\/html\s*>|$)/gi;
-const SCRIPT_OR_STYLE = /<(script|style)\b[\s\S]*?(?:<\/\1\s*>|$)/gi;
+const INLINE_FENCE =
+  /^([ \t]*\S[^\n]*?)(`{3,}|~{3,})[ \t]*[A-Za-z0-9_+-]*\n[\s\S]*?(?:\n[ \t]*\2[ \t]*(?=\n|$)|$)/gm;
+const HTML_DOCUMENT =
+  /<!doctype\s+html[\s\S]*?(?:<\/html\s*>|$)|<html\b[\s\S]*?(?:<\/html\s*>|$)/gi;
+const RAW_HTML_SECTION = /<(head|body|script|style)\b[\s\S]*?(?:<\/\1\s*>|$)/gi;
+const UTF8_ENCODER = new TextEncoder();
+
+export function utf8ByteLength(text: string): number {
+  return UTF8_ENCODER.encode(text).length;
+}
 
 /** Drops fenced code blocks line by line (an unterminated fence runs to the end). */
 function stripFencedBlocks(text: string): string {
@@ -41,8 +50,12 @@ function stripFencedBlocks(text: string): string {
       const match = OPEN_FENCE.exec(line);
       if (match) fence = match[1] ?? "```";
       else out.push(line);
-    } else if (line.trim().startsWith(fence) && line.trim().replace(/[`~]/g, "") === "") {
-      fence = null;
+    } else {
+      const trimmed = line.trim();
+      const char = fence[0]!;
+      if (trimmed.length >= fence.length && trimmed.split("").every((c) => c === char)) {
+        fence = null;
+      }
     }
   }
   return out.join("\n");
@@ -50,16 +63,26 @@ function stripFencedBlocks(text: string): string {
 
 /**
  * Removes raw HTML/CSS/JS blobs (fenced code blocks, full documents, inline
- * `<script>`/`<style>` blocks) and clamps the result, keeping prose intact.
+ * `<head>`/`<body>`/`<script>`/`<style>` blocks) and clamps the result,
+ * keeping prose intact.
  */
 export function sanitizeTimelineText(text: string, max = MAX_TIMELINE_TEXT_CHARS): string {
-  const cleaned = stripFencedBlocks(text.replace(/\r\n?/g, "\n"))
+  const withoutInlineFences = text.replace(/\r\n?/g, "\n").replace(INLINE_FENCE, "$1");
+  const cleaned = stripFencedBlocks(withoutInlineFences)
     .replace(HTML_DOCUMENT, "")
-    .replace(SCRIPT_OR_STYLE, "")
+    .replace(RAW_HTML_SECTION, "")
     .replace(/[ \t]+\n/g, "\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
   return cleaned.length <= max ? cleaned : `${cleaned.slice(0, max - 1)}…`;
+}
+
+export function isTimelineWithinBudget(entries: readonly StudioTimelineEntry[]): boolean {
+  const serialized = JSON.stringify(entries);
+  return (
+    serialized.length <= MAX_TIMELINE_JSON_CHARS &&
+    utf8ByteLength(serialized) <= MAX_TIMELINE_JSON_BYTES
+  );
 }
 
 /** Keeps the first entry (original goal) and the newest ones within budget. */
@@ -67,7 +90,7 @@ export function capTimeline(entries: readonly StudioTimelineEntry[]): StudioTime
   let out = entries.length > MAX_TIMELINE_ENTRIES
     ? [entries[0]!, ...entries.slice(-(MAX_TIMELINE_ENTRIES - 1))]
     : [...entries];
-  while (out.length > 1 && JSON.stringify(out).length > MAX_TIMELINE_JSON_CHARS) {
+  while (out.length > 1 && !isTimelineWithinBudget(out)) {
     out = [out[0]!, ...out.slice(2)];
   }
   return out;

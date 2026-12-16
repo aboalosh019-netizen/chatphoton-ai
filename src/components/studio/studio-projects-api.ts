@@ -40,7 +40,14 @@ export type ProjectsApiResult<T> =
   | {
       readonly ok: false;
       /** `unavailable` = migration not applied (503); keep Studio in memory. */
-      readonly kind: "unavailable" | "unauthorized" | "not_found" | "invalid" | "network" | "server";
+      readonly kind:
+        | "unavailable"
+        | "unauthorized"
+        | "not_found"
+        | "conflict"
+        | "invalid"
+        | "network"
+        | "server";
       readonly status: number;
       readonly message?: string;
     };
@@ -73,6 +80,7 @@ function classify(status: number, code?: string): Exclude<ProjectsApiResult<neve
   }
   if (status === 401) return "unauthorized";
   if (status === 404) return "not_found";
+  if (status === 409 && code === "CONFLICT") return "conflict";
   if (status === 400 || status === 409) return "invalid";
   return "server";
 }

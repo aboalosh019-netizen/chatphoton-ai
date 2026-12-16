@@ -66,11 +66,21 @@ export function StudioProjectsDrawer({
     if (!open) return;
     searchRef.current?.focus();
     const onKey = (event: globalThis.KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape") {
+        setEditingId(null);
+        setConfirmId(null);
+        onClose();
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [open, onClose]);
+
+  const handleClose = () => {
+    setEditingId(null);
+    setConfirmId(null);
+    onClose();
+  };
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -100,20 +110,20 @@ export function StudioProjectsDrawer({
       <button
         type="button"
         aria-label={labels.projectsClose}
-        onClick={onClose}
+        onClick={handleClose}
         className="absolute inset-0 bg-black/60 backdrop-blur-sm"
       />
-      <aside className="studio-enter relative ms-auto flex h-dvh w-full max-w-sm flex-col border-s border-white/[0.08] bg-[#0a0b0f] text-white shadow-2xl">
+      <aside className="studio-enter relative ms-auto flex h-dvh w-full max-w-sm flex-col overflow-x-hidden border-s border-white/[0.08] bg-[#0a0b0f] text-white shadow-2xl">
         <div className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-white/[0.06] px-4">
-          <span className="inline-flex items-center gap-2 text-sm font-semibold">
-            <FolderOpen className="size-4 text-violet-300" aria-hidden="true" />
-            {labels.myProjects}
+          <span className="inline-flex min-w-0 items-center gap-2 text-sm font-semibold">
+            <FolderOpen className="size-4 shrink-0 text-violet-300" aria-hidden="true" />
+            <span className="truncate">{labels.myProjects}</span>
           </span>
           <button
             type="button"
-            onClick={onClose}
+            onClick={handleClose}
             aria-label={labels.projectsClose}
-            className="inline-flex size-9 items-center justify-center rounded-lg text-white/55 hover:bg-white/[0.06] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400/60"
+            className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg text-white/55 hover:bg-white/[0.06] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400/60"
           >
             <X className="size-4" aria-hidden="true" />
           </button>
@@ -174,13 +184,13 @@ export function StudioProjectsDrawer({
                           autoFocus
                           dir="auto"
                           aria-label={labels.renameProject}
-                          className="h-8 min-w-0 flex-1 rounded-lg border border-white/10 bg-black/30 px-2 text-xs text-white focus:border-violet-400/50 focus:outline-none"
+                          className="h-9 min-w-0 flex-1 rounded-lg border border-white/10 bg-black/30 px-2.5 text-xs text-white focus:border-violet-400/50 focus:outline-none"
                         />
                         <button
                           type="submit"
                           disabled={busy || !editTitle.trim()}
                           aria-label={labels.projectsSave}
-                          className="inline-flex size-8 items-center justify-center rounded-lg bg-violet-500/20 text-violet-100 disabled:opacity-40"
+                          className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg bg-violet-500/20 text-violet-100 disabled:opacity-40"
                         >
                           {busy ? <Loader2 className="size-3.5 animate-spin" /> : <Check className="size-3.5" />}
                         </button>
@@ -188,21 +198,21 @@ export function StudioProjectsDrawer({
                           type="button"
                           onClick={() => setEditingId(null)}
                           aria-label={labels.projectsCancel}
-                          className="inline-flex size-8 items-center justify-center rounded-lg text-white/50 hover:bg-white/[0.06]"
+                          className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg text-white/50 hover:bg-white/[0.06]"
                         >
                           <X className="size-3.5" />
                         </button>
                       </form>
                     ) : confirming ? (
                       <div className="space-y-2">
-                        <p dir="auto" className="text-xs text-white/75">
+                        <p dir="auto" className="break-words text-xs text-white/75">
                           {labels.deleteProjectConfirm.replace("{title}", project.title)}
                         </p>
-                        <div className="flex justify-end gap-1.5">
+                        <div className="flex flex-wrap justify-end gap-1.5">
                           <button
                             type="button"
                             onClick={() => setConfirmId(null)}
-                            className="h-8 rounded-lg px-3 text-xs text-white/60 hover:bg-white/[0.06]"
+                            className="h-9 rounded-lg px-3 text-xs text-white/60 hover:bg-white/[0.06]"
                           >
                             {labels.projectsCancel}
                           </button>
@@ -210,7 +220,7 @@ export function StudioProjectsDrawer({
                             type="button"
                             disabled={busy}
                             onClick={() => void confirmDelete(project.id)}
-                            className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-rose-500/20 px-3 text-xs font-medium text-rose-100 hover:bg-rose-500/30 disabled:opacity-50"
+                            className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-rose-500/20 px-3 text-xs font-medium text-rose-100 hover:bg-rose-500/30 disabled:opacity-50"
                           >
                             {busy ? <Loader2 className="size-3 animate-spin" /> : <Trash2 className="size-3" />}
                             {labels.deleteProject}
@@ -218,17 +228,24 @@ export function StudioProjectsDrawer({
                         </div>
                       </div>
                     ) : (
-                      <div className="flex items-center gap-2">
+                      <div className="flex min-w-0 items-center gap-2">
                         <button
                           type="button"
-                          onClick={() => onOpenProject(project.id)}
-                          className="min-w-0 flex-1 rounded-lg text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400/60"
+                          onClick={() => {
+                            setEditingId(null);
+                            setConfirmId(null);
+                            onOpenProject(project.id);
+                          }}
+                          className="min-w-0 flex-1 rounded-lg py-0.5 text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400/60"
                         >
                           <span dir="auto" className="block truncate text-xs font-medium text-white/90">
                             {project.title}
                           </span>
-                          <span className="mt-0.5 flex items-center gap-1.5 text-[11px] text-white/40">
-                            <span className="rounded-full bg-violet-500/15 px-1.5 py-px font-medium text-violet-200">
+                          <span className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[11px] text-white/40">
+                            <span
+                              dir="ltr"
+                              className="shrink-0 rounded-full bg-violet-500/15 px-1.5 py-px font-medium text-violet-200"
+                            >
                               v{project.latestVersionNumber}
                             </span>
                             <span className="truncate">{formatRelativeTime(project.updatedAt, locale)}</span>

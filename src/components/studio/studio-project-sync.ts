@@ -202,3 +202,179 @@ export function timelineUserTurns(
     .filter((e): e is Extract<StudioTimelineEntry, { type: "user" }> => e.type === "user")
     .map((e) => ({ role: "user", content: e.text }));
 }
+
+export type StudioSaveState = "idle" | "saving" | "saved" | "error" | "unavailable";
+export type SaveJobOutcome = "saved" | "retry" | "fatal" | "unavailable";
+
+export interface StudioSaveQueueOptions<TJob> {
+  readonly maxAutoRetries?: number;
+  readonly retryDelayMs?: (attempt: number) => number;
+  readonly run: (job: TJob) => Promise<SaveJobOutcome>;
+  readonly onStateChange?: (state: StudioSaveState) => void;
+  readonly schedule?: (fn: () => void, ms: number) => ReturnType<typeof setTimeout>;
+  readonly cancel?: (id: ReturnType<typeof setTimeout>) => void;
+}
+
+export interface StudioSaveQueue<TJob> {
+  readonly enqueue: (job: TJob) => void;
+  readonly retry: () => void;
+  readonly flush: (options?: { readonly forceRetry?: boolean }) => Promise<boolean>;
+  readonly discard: () => void;
+  readonly dispose: () => void;
+  readonly hasPending: () => boolean;
+  readonly isUnavailable: () => boolean;
+  readonly setUnavailable: (unavailable: boolean) => void;
+}
+
+/**
+ * Serialized save queue for Studio version persistence. Ensures queued/in-flight
+ * saves can be awaited and flushed before switching projects, and preserves
+ * unsaved jobs on failure instead of silently dropping them.
+ */
+export function createStudioSaveQueue<TJob>(
+  options: StudioSaveQueueOptions<TJob>,
+): StudioSaveQueue<TJob> {
+  const maxAutoRetries = options.maxAutoRetries ?? 2;
+  const retryDelayMs = options.retryDelayMs ?? ((attempt: number) => 1500 * attempt);
+  const schedule = options.schedule ?? ((fn, ms) => setTimeout(fn, ms));
+  const cancel = options.cancel ?? ((id) => clearTimeout(id));
+
+  const queue: { job: TJob; epoch: number; attempts: number }[] = [];
+  let epoch = 0;
+  let unavailable = false;
+  let flushing = false;
+  let inFlight: Promise<void> | null = null;
+  let inFlightToken: object | null = null;
+  let retryTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const clearRetryTimer = () => {
+    if (retryTimer !== null) {
+      cancel(retryTimer);
+      retryTimer = null;
+    }
+  };
+
+  const startDrain = (): Promise<void> => {
+    if (inFlight) return inFlight;
+    const token = {};
+    inFlightToken = token;
+    const current = (async () => {
+      try {
+        while (queue.length > 0) {
+          const entry = queue[0]!;
+          if (entry.epoch !== epoch) {
+            queue.length = 0;
+            return;
+          }
+          options.onStateChange?.("saving");
+          const outcome = await options.run(entry.job);
+          if (entry.epoch !== epoch) return;
+
+          if (outcome === "saved") {
+            queue.shift();
+            options.onStateChange?.(queue.length > 0 ? "saving" : "saved");
+            continue;
+          }
+          if (outcome === "unavailable") {
+            clearRetryTimer();
+            queue.length = 0;
+            unavailable = true;
+            options.onStateChange?.("unavailable");
+            return;
+          }
+          if (outcome === "retry" && !flushing && entry.attempts < maxAutoRetries) {
+            entry.attempts += 1;
+            retryTimer = schedule(() => {
+              retryTimer = null;
+              void startDrain();
+            }, retryDelayMs(entry.attempts));
+            return;
+          }
+          options.onStateChange?.("error");
+          return;
+        }
+      } finally {
+        if (inFlightToken === token) {
+          inFlight = null;
+          inFlightToken = null;
+        }
+      }
+    })();
+    inFlight = current;
+    return current;
+  };
+
+  return {
+    enqueue(job) {
+      if (unavailable) return;
+      queue.push({ job, epoch, attempts: 0 });
+      void startDrain();
+    },
+
+    retry() {
+      const head = queue[0];
+      if (!head || inFlight || unavailable) return;
+      clearRetryTimer();
+      head.attempts = 0;
+      void startDrain();
+    },
+
+    async flush(flushOptions) {
+      if (unavailable || queue.length === 0) return true;
+      const startEpoch = epoch;
+      const hadRetryTimer = retryTimer !== null;
+      const wasInFlight = inFlight !== null;
+      flushing = true;
+      try {
+        clearRetryTimer();
+        if (inFlight) {
+          await inFlight;
+        }
+        if (epoch !== startEpoch) return false;
+        if (unavailable || queue.length === 0) return true;
+
+        if (hadRetryTimer || !wasInFlight || flushOptions?.forceRetry) {
+          clearRetryTimer();
+          queue[0]!.attempts = 0;
+          await startDrain();
+        }
+        if (epoch !== startEpoch) return false;
+        return unavailable || queue.length === 0;
+      } finally {
+        flushing = false;
+      }
+    },
+
+    discard() {
+      epoch += 1;
+      clearRetryTimer();
+      queue.length = 0;
+      inFlight = null;
+      inFlightToken = null;
+    },
+
+    dispose() {
+      epoch += 1;
+      clearRetryTimer();
+      queue.length = 0;
+      inFlight = null;
+      inFlightToken = null;
+    },
+
+    hasPending() {
+      return !unavailable && queue.length > 0;
+    },
+
+    isUnavailable() {
+      return unavailable;
+    },
+
+    setUnavailable(next) {
+      unavailable = next;
+      if (next) {
+        clearRetryTimer();
+        queue.length = 0;
+      }
+    },
+  };
+}

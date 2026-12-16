@@ -97,21 +97,14 @@ create trigger trg_studio_projects_set_updated_at
   for each row
   execute function public.set_updated_at();
 
--- Versions are immutable snapshots: never silently overwrite one.
+-- Versions are immutable snapshots: reject any rewrite of an existing row.
 create or replace function public.prevent_studio_version_rewrite()
 returns trigger
 language plpgsql
 set search_path = ''
 as $$
 begin
-  if new.project_id is distinct from old.project_id
-     or new.user_id is distinct from old.user_id
-     or new.version_number is distinct from old.version_number
-     or new.code is distinct from old.code
-     or new.idempotency_key is distinct from old.idempotency_key then
-    raise exception 'STUDIO_VERSION_IMMUTABLE' using errcode = '23514';
-  end if;
-  return new;
+  raise exception 'STUDIO_VERSION_IMMUTABLE' using errcode = '23514';
 end;
 $$;
 
@@ -171,13 +164,8 @@ create policy "studio_project_versions_insert_own"
   to authenticated
   with check ((select auth.uid()) = user_id);
 
+-- Versions are immutable: do not grant an authenticated UPDATE policy.
 drop policy if exists "studio_project_versions_update_own" on public.studio_project_versions;
-create policy "studio_project_versions_update_own"
-  on public.studio_project_versions
-  for update
-  to authenticated
-  using ((select auth.uid()) = user_id)
-  with check ((select auth.uid()) = user_id);
 
 drop policy if exists "studio_project_versions_delete_own" on public.studio_project_versions;
 create policy "studio_project_versions_delete_own"
@@ -212,6 +200,7 @@ declare
   v_project public.studio_projects%rowtype;
   v_version public.studio_project_versions%rowtype;
   v_replayed boolean := false;
+  v_constraint text;
 begin
   if v_uid is null then
     return jsonb_build_object('ok', false, 'error', 'UNAUTHENTICATED');
@@ -221,63 +210,90 @@ begin
     return jsonb_build_object('ok', false, 'error', 'INVALID_INPUT');
   end if;
 
-  insert into public.studio_projects as p (
-    user_id, title, model, latest_version_number, session_number,
-    active_conversation_id, timeline_json, idempotency_key
-  )
-  values (
-    v_uid,
-    p_title,
-    p_model,
-    0,
-    coalesce(p_session_number, 1),
-    p_active_conversation_id,
-    coalesce(p_timeline, '[]'::jsonb),
-    p_idempotency_key
-  )
-  on conflict (user_id, idempotency_key) where idempotency_key is not null do nothing
-  returning p.* into v_project;
-
-  if v_project.id is null then
-    -- Retry (or concurrent duplicate): return the original project unchanged.
-    v_replayed := true;
-    select p.* into v_project
-    from public.studio_projects as p
-    where p.user_id = v_uid
-      and p.idempotency_key = p_idempotency_key;
-
-    if v_project.id is null then
-      return jsonb_build_object('ok', false, 'error', 'NOT_FOUND');
-    end if;
-
-    select v.* into v_version
-    from public.studio_project_versions as v
-    where v.project_id = v_project.id
-      and v.idempotency_key = p_idempotency_key;
-  elsif p_version is not null then
-    insert into public.studio_project_versions as v (
-      project_id, user_id, version_number, prompt_summary, code, line_count,
-      session_number, timeline_json, idempotency_key
+  begin
+    insert into public.studio_projects as p (
+      user_id, title, model, latest_version_number, session_number,
+      active_conversation_id, timeline_json, idempotency_key
     )
     values (
-      v_project.id,
       v_uid,
-      1,
-      coalesce(p_version->>'prompt_summary', ''),
-      p_version->>'code',
-      (p_version->>'line_count')::integer,
-      coalesce((p_version->>'session_number')::integer, v_project.session_number),
-      coalesce(p_version->'timeline', '[]'::jsonb),
+      p_title,
+      p_model,
+      0,
+      coalesce(p_session_number, 1),
+      p_active_conversation_id,
+      coalesce(nullif(p_timeline, 'null'::jsonb), '[]'::jsonb),
       p_idempotency_key
     )
-    returning v.* into v_version;
-
-    update public.studio_projects as p
-       set latest_version_number = 1,
-           updated_at = pg_catalog.now()
-     where p.id = v_project.id
+    on conflict (user_id, idempotency_key) where idempotency_key is not null do nothing
     returning p.* into v_project;
-  end if;
+
+    if v_project.id is null then
+      -- Retry (or concurrent duplicate): return the original project unchanged.
+      v_replayed := true;
+      select p.* into v_project
+      from public.studio_projects as p
+      where p.user_id = v_uid
+        and p.idempotency_key = p_idempotency_key;
+
+      if v_project.id is null then
+        return jsonb_build_object('ok', false, 'error', 'NOT_FOUND');
+      end if;
+
+      select v.* into v_version
+      from public.studio_project_versions as v
+      where v.project_id = v_project.id
+        and v.idempotency_key = p_idempotency_key;
+    elsif p_version is not null then
+      insert into public.studio_project_versions as v (
+        project_id, user_id, version_number, prompt_summary, code, line_count,
+        session_number, timeline_json, idempotency_key
+      )
+      values (
+        v_project.id,
+        v_uid,
+        1,
+        coalesce(p_version->>'prompt_summary', ''),
+        p_version->>'code',
+        (p_version->>'line_count')::integer,
+        coalesce((p_version->>'session_number')::integer, v_project.session_number),
+        coalesce(nullif(p_version->'timeline', 'null'::jsonb), '[]'::jsonb),
+        p_idempotency_key
+      )
+      returning v.* into v_version;
+
+      update public.studio_projects as p
+         set latest_version_number = 1,
+             updated_at = pg_catalog.now()
+       where p.id = v_project.id
+         and p.user_id = v_uid
+      returning p.* into v_project;
+    end if;
+  exception
+    when unique_violation then
+      get stacked diagnostics v_constraint = constraint_name;
+      if v_constraint in (
+        'idx_studio_projects_user_idempotency',
+        'studio_project_versions_project_idempotency_key'
+      ) then
+        v_replayed := true;
+        select p.* into v_project
+        from public.studio_projects as p
+        where p.user_id = v_uid
+          and p.idempotency_key = p_idempotency_key;
+
+        if v_project.id is null then
+          return jsonb_build_object('ok', false, 'error', 'NOT_FOUND');
+        end if;
+
+        select v.* into v_version
+        from public.studio_project_versions as v
+        where v.project_id = v_project.id
+          and v.idempotency_key = p_idempotency_key;
+      else
+        raise;
+      end if;
+  end;
 
   return jsonb_build_object(
     'ok', true,
@@ -311,6 +327,7 @@ declare
   v_project public.studio_projects%rowtype;
   v_version public.studio_project_versions%rowtype;
   v_next integer;
+  v_constraint text;
 begin
   if v_uid is null then
     return jsonb_build_object('ok', false, 'error', 'UNAUTHENTICATED');
@@ -351,32 +368,58 @@ begin
     return jsonb_build_object('ok', false, 'error', 'VERSION_LIMIT');
   end if;
 
-  -- Plain insert: a (project_id, version_number) collision raises instead of
-  -- overwriting an existing version.
-  insert into public.studio_project_versions as v (
-    project_id, user_id, version_number, prompt_summary, code, line_count,
-    session_number, timeline_json, idempotency_key
-  )
-  values (
-    v_project.id,
-    v_uid,
-    v_next,
-    coalesce(p_prompt_summary, ''),
-    p_code,
-    p_line_count,
-    coalesce(p_session_number, v_project.session_number),
-    coalesce(p_timeline, '[]'::jsonb),
-    p_idempotency_key
-  )
-  returning v.* into v_version;
+  -- Catch concurrent idempotency_key unique_violation so parallel retries
+  -- return the original record; a (project_id, version_number) collision still
+  -- re-raises as 23505 instead of overwriting an existing version.
+  begin
+    insert into public.studio_project_versions as v (
+      project_id, user_id, version_number, prompt_summary, code, line_count,
+      session_number, timeline_json, idempotency_key
+    )
+    values (
+      v_project.id,
+      v_uid,
+      v_next,
+      coalesce(p_prompt_summary, ''),
+      p_code,
+      p_line_count,
+      coalesce(p_session_number, v_project.session_number),
+      coalesce(nullif(p_timeline, 'null'::jsonb), '[]'::jsonb),
+      p_idempotency_key
+    )
+    returning v.* into v_version;
+  exception
+    when unique_violation then
+      get stacked diagnostics v_constraint = constraint_name;
+      if v_constraint = 'studio_project_versions_project_idempotency_key' then
+        select v.* into v_version
+        from public.studio_project_versions as v
+        where v.project_id = v_project.id
+          and v.idempotency_key = p_idempotency_key;
+        if v_version.id is not null then
+          select p.* into v_project
+          from public.studio_projects as p
+          where p.id = v_project.id
+            and p.user_id = v_uid;
+          return jsonb_build_object(
+            'ok', true,
+            'replayed', true,
+            'project', to_jsonb(v_project),
+            'version', to_jsonb(v_version)
+          );
+        end if;
+      end if;
+      raise;
+  end;
 
   update public.studio_projects as p
      set latest_version_number = v_next,
          session_number = coalesce(p_session_number, p.session_number),
          active_conversation_id = p_active_conversation_id,
-         timeline_json = coalesce(p_timeline, p.timeline_json),
+         timeline_json = coalesce(nullif(p_timeline, 'null'::jsonb), p.timeline_json),
          updated_at = pg_catalog.now()
    where p.id = v_project.id
+     and p.user_id = v_uid
   returning p.* into v_project;
 
   return jsonb_build_object(

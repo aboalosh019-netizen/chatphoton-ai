@@ -10,8 +10,8 @@ import {
   MAX_STUDIO_TITLE_CHARS,
   MAX_STUDIO_VERSION_NUMBER,
   MAX_TIMELINE_ENTRIES,
-  MAX_TIMELINE_JSON_CHARS,
   MAX_TIMELINE_TEXT_CHARS,
+  isTimelineWithinBudget,
   normalizeTimeline,
   type StudioTimelineEntry,
 } from "@/lib/studio/projects";
@@ -62,7 +62,7 @@ export const studioTimelineSchema = z
   .array(timelineEntrySchema)
   .max(MAX_TIMELINE_ENTRIES)
   .transform((entries): StudioTimelineEntry[] => normalizeTimeline(entries))
-  .refine((entries) => JSON.stringify(entries).length <= MAX_TIMELINE_JSON_CHARS, {
+  .refine((entries) => isTimelineWithinBudget(entries), {
     message: "Timeline is too large.",
   });
 

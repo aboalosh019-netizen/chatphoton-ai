@@ -499,6 +499,9 @@ export interface Dictionary {
     readonly loadingProject: string;
     readonly projectLoadFailed: string;
     readonly untitledProject: string;
+    readonly unsavedPrompt: string;
+    readonly unsavedDiscard: string;
+    readonly backToLatest: string;
     readonly quickRefineLabel: string;
     readonly quickRefine: readonly StudioQuickRefineItem[];
   };
@@ -1119,6 +1122,9 @@ export const dictionaries: Record<Locale, Dictionary> = {
       loadingProject: "Loading project…",
       projectLoadFailed: "Couldn’t open this project.",
       untitledProject: "Untitled project",
+      unsavedPrompt: "This version hasn’t been saved to the cloud yet.",
+      unsavedDiscard: "Discard",
+      backToLatest: "Back to {version}",
       quickRefineLabel: "Quick refine",
       quickRefine: [
         { id: "mobile", label: "Mobile polish", prompt: "Polish the layout for mobile screens: touch-friendly sizes, no horizontal overflow, readable text." },
@@ -1748,6 +1754,9 @@ export const dictionaries: Record<Locale, Dictionary> = {
       loadingProject: "جارٍ تحميل المشروع…",
       projectLoadFailed: "تعذّر فتح هذا المشروع.",
       untitledProject: "مشروع بدون عنوان",
+      unsavedPrompt: "لم تُحفظ هذه النسخة في السحابة بعد.",
+      unsavedDiscard: "تجاهل",
+      backToLatest: "العودة إلى {version}",
       quickRefineLabel: "تحسين سريع",
       quickRefine: [
         { id: "mobile", label: "تحسين الجوال", prompt: "حسّن التصميم لشاشات الجوال: أحجام مناسبة للمس، دون تمرير أفقي، ونصوص مقروءة." },

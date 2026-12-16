@@ -6,8 +6,11 @@ import {
   MAX_STUDIO_SESSION_NUMBER,
   MAX_STUDIO_TITLE_CHARS,
   MAX_TIMELINE_ENTRIES,
+  MAX_TIMELINE_JSON_BYTES,
+  capTimeline,
   deriveStudioProjectTitle,
   sanitizeTimelineText,
+  utf8ByteLength,
 } from "@/lib/studio/projects";
 import {
   appendStudioVersionSchema,
@@ -145,19 +148,33 @@ describe("updateStudioProjectSchema", () => {
 });
 
 describe("sanitizeTimelineText / deriveStudioProjectTitle", () => {
-  it("removes fences, documents, script and style blocks", () => {
+  it("removes fences, inline fences, documents, head/body/script/style blocks", () => {
     const text = [
       "Intro",
       "```css",
       "body { color: red }",
       "```",
+      "Inline: ```js\nconst x = 1;\n```",
+      "<head><title>x</title></head>",
+      "<body><main>hi</main></body>",
       "<script>alert(1)</script>",
       "<style>.a{}</style>",
       "<!DOCTYPE html><html><body>x</body></html>",
       "Outro",
     ].join("\n");
-    expect(sanitizeTimelineText(text)).toBe("Intro\n\nOutro");
+    expect(sanitizeTimelineText(text)).toBe("Intro\nInline:\n\nOutro");
     expect(sanitizeTimelineText("Start\n```html\n<div>unterminated")).toBe("Start");
+  });
+
+  it("caps multi-byte timelines within the UTF-8 byte budget", () => {
+    const cjkChunk = "漢".repeat(1_800); // 5,400 UTF-8 bytes per entry
+    const entries = Array.from({ length: 60 }, (_, i) => ({
+      type: "user" as const,
+      text: `${i}:${cjkChunk}`,
+    }));
+    const capped = capTimeline(entries);
+    expect(capped[0]).toMatchObject({ type: "user", text: `0:${cjkChunk}` });
+    expect(utf8ByteLength(JSON.stringify(capped))).toBeLessThanOrEqual(MAX_TIMELINE_JSON_BYTES);
   });
 
   it("derives a short title from the first prompt", () => {

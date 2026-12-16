@@ -130,7 +130,7 @@ export function StudioLaunchpad({
   const canSubmit = draft.trim().length > 0;
 
   return (
-    <div className="studio-enter relative flex min-h-0 flex-1 flex-col items-center overflow-y-auto px-4 pb-10 pt-[8vh] sm:px-6 sm:pt-[12vh]">
+    <div className="studio-enter relative flex min-h-0 flex-1 flex-col items-center overflow-x-hidden overflow-y-auto px-4 pb-[max(2.5rem,env(safe-area-inset-bottom))] pt-[8vh] sm:px-6 sm:pt-[12vh]">
       {/* Ambient glow */}
       <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
         <div className="absolute left-1/2 top-[-18%] h-[520px] w-[820px] -translate-x-1/2 rounded-full bg-[radial-gradient(closest-side,rgba(124,58,237,0.28),transparent)] blur-2xl" />
@@ -201,15 +201,20 @@ export function StudioLaunchpad({
 
         {recentProjects.length > 0 && onOpenProject ? (
           <section className="mt-10 w-full" aria-label={labels.recentProjects}>
-            <div className="mb-3 flex items-center justify-between gap-2">
-              <p className="text-[11px] font-medium uppercase tracking-[0.18em] text-white/35">
+            <div className="mb-3 flex min-w-0 items-center justify-between gap-2">
+              <p
+                className={cn(
+                  "min-w-0 truncate text-[11px] font-medium text-white/35",
+                  locale !== "ar" && "uppercase tracking-[0.18em]",
+                )}
+              >
                 {labels.recentProjects}
               </p>
               {onOpenAllProjects ? (
                 <button
                   type="button"
                   onClick={onOpenAllProjects}
-                  className="h-8 rounded-lg px-2 text-[11px] font-medium text-violet-200/80 hover:bg-white/[0.05] hover:text-violet-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400/60"
+                  className="inline-flex h-9 shrink-0 items-center rounded-lg px-2.5 text-[11px] font-medium text-violet-200/80 hover:bg-white/[0.05] hover:text-violet-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400/60"
                 >
                   {labels.viewAllProjects}
                 </button>
@@ -223,14 +228,17 @@ export function StudioLaunchpad({
                   onClick={() => onOpenProject(project.id)}
                   className="flex min-w-0 items-center gap-3 rounded-xl border border-white/[0.07] bg-white/[0.025] px-3 py-2.5 text-start transition-colors hover:border-white/15 hover:bg-white/[0.05] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400/60"
                 >
-                  <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-violet-500/15 text-[11px] font-semibold text-violet-200">
+                  <span
+                    dir="ltr"
+                    className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-violet-500/15 text-[11px] font-semibold text-violet-200"
+                  >
                     v{project.latestVersionNumber}
                   </span>
                   <span className="min-w-0 flex-1">
                     <span dir="auto" className="block truncate text-xs font-medium text-white/85">
                       {project.title}
                     </span>
-                    <span className="mt-0.5 flex items-center gap-1 text-[11px] text-white/40">
+                    <span className="mt-0.5 flex min-w-0 items-center gap-1 text-[11px] text-white/40">
                       <Clock3 className="size-3 shrink-0" aria-hidden="true" />
                       <span className="truncate">{formatRelativeTime(project.updatedAt, locale)}</span>
                     </span>
@@ -243,7 +251,12 @@ export function StudioLaunchpad({
 
         {/* Starters */}
         <div className="mt-10 w-full">
-          <p className="mb-3 text-center text-[11px] font-medium uppercase tracking-[0.18em] text-white/35">
+          <p
+            className={cn(
+              "mb-3 text-center text-[11px] font-medium text-white/35",
+              locale !== "ar" && "uppercase tracking-[0.18em]",
+            )}
+          >
             {labels.startersLabel}
           </p>
           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
