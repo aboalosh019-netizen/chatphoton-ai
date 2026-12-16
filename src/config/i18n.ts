@@ -480,6 +480,25 @@ export interface Dictionary {
     readonly freshMemoryHint: string;
     readonly freshMemoryQueued: string;
     readonly handoffDivider: string;
+    readonly myProjects: string;
+    readonly recentProjects: string;
+    readonly viewAllProjects: string;
+    readonly searchProjects: string;
+    readonly noProjects: string;
+    readonly renameProject: string;
+    readonly deleteProject: string;
+    readonly deleteProjectConfirm: string;
+    readonly projectsCancel: string;
+    readonly projectsSave: string;
+    readonly projectsClose: string;
+    readonly saving: string;
+    readonly saved: string;
+    readonly saveFailed: string;
+    readonly saveRetry: string;
+    readonly historyUnavailable: string;
+    readonly loadingProject: string;
+    readonly projectLoadFailed: string;
+    readonly untitledProject: string;
     readonly quickRefineLabel: string;
     readonly quickRefine: readonly StudioQuickRefineItem[];
   };
@@ -1081,6 +1100,25 @@ export const dictionaries: Record<Locale, Dictionary> = {
       freshMemoryHint: "Start a fresh conversation on your next edit, carrying the latest version",
       freshMemoryQueued: "Fresh memory on next edit",
       handoffDivider: "Session #{n} — Fresh memory carrying v{v}",
+      myProjects: "My Projects",
+      recentProjects: "Recent Projects",
+      viewAllProjects: "View all",
+      searchProjects: "Search projects",
+      noProjects: "No saved projects yet",
+      renameProject: "Rename",
+      deleteProject: "Delete",
+      deleteProjectConfirm: "Delete “{title}” and all its versions?",
+      projectsCancel: "Cancel",
+      projectsSave: "Save",
+      projectsClose: "Close",
+      saving: "Saving…",
+      saved: "Saved",
+      saveFailed: "Save failed",
+      saveRetry: "Retry",
+      historyUnavailable: "History offline — working in memory",
+      loadingProject: "Loading project…",
+      projectLoadFailed: "Couldn’t open this project.",
+      untitledProject: "Untitled project",
       quickRefineLabel: "Quick refine",
       quickRefine: [
         { id: "mobile", label: "Mobile polish", prompt: "Polish the layout for mobile screens: touch-friendly sizes, no horizontal overflow, readable text." },
@@ -1691,6 +1729,25 @@ export const dictionaries: Record<Locale, Dictionary> = {
       freshMemoryHint: "بدء محادثة جديدة عند التعديل القادم مع الاحتفاظ بأحدث نسخة",
       freshMemoryQueued: "ذاكرة جديدة عند التعديل القادم",
       handoffDivider: "المحادثة #{n} — ذاكرة جديدة مع الاحتفاظ بنسخة v{v}",
+      myProjects: "مشاريعي",
+      recentProjects: "مشاريعك الأخيرة",
+      viewAllProjects: "عرض الكل",
+      searchProjects: "ابحث في المشاريع",
+      noProjects: "لا توجد مشاريع محفوظة بعد",
+      renameProject: "إعادة تسمية",
+      deleteProject: "حذف",
+      deleteProjectConfirm: "حذف «{title}» وجميع نسخه؟",
+      projectsCancel: "إلغاء",
+      projectsSave: "حفظ",
+      projectsClose: "إغلاق",
+      saving: "جارٍ الحفظ…",
+      saved: "تم الحفظ",
+      saveFailed: "فشل الحفظ",
+      saveRetry: "إعادة المحاولة",
+      historyUnavailable: "السجل غير متاح — العمل في الذاكرة فقط",
+      loadingProject: "جارٍ تحميل المشروع…",
+      projectLoadFailed: "تعذّر فتح هذا المشروع.",
+      untitledProject: "مشروع بدون عنوان",
       quickRefineLabel: "تحسين سريع",
       quickRefine: [
         { id: "mobile", label: "تحسين الجوال", prompt: "حسّن التصميم لشاشات الجوال: أحجام مناسبة للمس، دون تمرير أفقي، ونصوص مقروءة." },

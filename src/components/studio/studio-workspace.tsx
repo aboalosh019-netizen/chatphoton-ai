@@ -4,7 +4,9 @@ import {
   ArrowLeft,
   ArrowUp,
   Check,
+  CloudOff,
   FileCode2,
+  FolderOpen,
   Hammer,
   Languages,
   Loader2,
@@ -54,9 +56,37 @@ import {
   type HandoffMarker,
   type StudioSessionState,
 } from "@/components/studio/studio-handoff";
+import {
+  restoreProject,
+  restoreVersionContext,
+  serializeVersionTimeline,
+  timelineUserTurns,
+  toPromptSummary,
+} from "@/components/studio/studio-project-sync";
+import {
+  appendVersion,
+  createProject,
+  deleteProject,
+  getProject,
+  keyFor,
+  listProjects,
+  readProjectIdFromUrl,
+  updateProject,
+  writeProjectIdToUrl,
+} from "@/components/studio/studio-projects-api";
+import { StudioProjectsDrawer } from "@/components/studio/studio-projects-drawer";
 import type { Dictionary } from "@/config/i18n";
-import { findVerifiedModelById, type VerifiedModelId } from "@/config/models";
+import {
+  findVerifiedModelById,
+  isAllowedModelId,
+  type VerifiedModelId,
+} from "@/config/models";
 import { parseChatSseStream } from "@/lib/chat/sse";
+import {
+  deriveStudioProjectTitle,
+  type StudioProjectSummary,
+  type StudioProjectVersionDto,
+} from "@/lib/studio/projects";
 import { cn } from "@/lib/utils";
 import {
   MESSAGE_CHAR_BUDGET,
@@ -102,6 +132,20 @@ type StreamOutcome =
 interface PendingContinue {
   readonly assistantId: string;
   readonly prompt: string;
+}
+
+type SaveState = "idle" | "saving" | "saved" | "error" | "unavailable";
+
+/** Automatic retries (same idempotency key) before showing "Save failed". */
+const MAX_AUTO_SAVE_RETRIES = 2;
+
+interface SaveJob {
+  readonly version: StudioVersion;
+  readonly title: string;
+  readonly model: string;
+  readonly conversationId: string | null;
+  readonly epoch: number;
+  attempts: number;
 }
 
 interface ApiErrorPayload {
@@ -328,6 +372,50 @@ function AssistantTurn({
   );
 }
 
+function SaveIndicator({
+  state,
+  labels,
+  onRetry,
+}: {
+  readonly state: SaveState;
+  readonly labels: Dictionary["studio"];
+  readonly onRetry: () => void;
+}) {
+  if (state === "idle") return null;
+  if (state === "error") {
+    return (
+      <button
+        type="button"
+        onClick={onRetry}
+        title={labels.saveRetry}
+        className="inline-flex h-8 items-center gap-1 rounded-lg px-2 text-[11px] font-medium text-rose-200 hover:bg-rose-500/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/60"
+      >
+        <TriangleAlert className="size-3.5" aria-hidden="true" />
+        <span className="hidden sm:inline">{labels.saveFailed} ·</span>
+        <span>{labels.saveRetry}</span>
+      </button>
+    );
+  }
+  const content =
+    state === "saving"
+      ? { Icon: Loader2, text: labels.saving, cls: "text-white/45", spin: true }
+      : state === "saved"
+        ? { Icon: Check, text: labels.saved, cls: "text-emerald-300/70", spin: false }
+        : { Icon: CloudOff, text: labels.historyUnavailable, cls: "text-amber-200/60", spin: false };
+  return (
+    <span
+      role="status"
+      title={content.text}
+      className={cn("inline-flex h-8 min-w-0 items-center gap-1 px-1 text-[11px] font-medium", content.cls)}
+    >
+      <content.Icon className={cn("size-3.5 shrink-0", content.spin && "animate-spin")} aria-hidden="true" />
+      <span className={cn("truncate", state === "unavailable" ? "hidden xl:inline" : "hidden sm:inline")}>
+        {content.text}
+      </span>
+    </span>
+  );
+}
+
 export function StudioWorkspace() {
   const { t, locale, toggleLocale } = useLocale();
   const labels = t.studio;
@@ -342,6 +430,14 @@ export function StudioWorkspace() {
   const [pendingContinue, setPendingContinue] = useState<PendingContinue | null>(null);
   const [completing, setCompleting] = useState(false);
   const [session, setSession] = useState<StudioSessionState>(INITIAL_SESSION_STATE);
+  const [projectId, setProjectId] = useState<string | null>(null);
+  const [saveState, setSaveState] = useState<SaveState>("idle");
+  const [projects, setProjects] = useState<StudioProjectSummary[]>([]);
+  const [projectsLoading, setProjectsLoading] = useState(false);
+  const [historyUnavailable, setHistoryUnavailable] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [loadingProject, setLoadingProject] = useState(false);
+  const [loadError, setLoadError] = useState(false);
 
   const conversationIdRef = useRef<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
@@ -349,6 +445,17 @@ export function StudioWorkspace() {
   const bufferRef = useRef("");
   const flushTimerRef = useRef<number | null>(null);
   const transcriptRef = useRef<HTMLDivElement | null>(null);
+  // Cloud history: latest-render mirrors for async callbacks + save queue.
+  const messagesRef = useRef<StudioMessage[]>([]);
+  const versionsRef = useRef<StudioVersion[]>([]);
+  const sessionRef = useRef<StudioSessionState>(INITIAL_SESSION_STATE);
+  const projectIdRef = useRef<string | null>(null);
+  const epochRef = useRef(0);
+  const saveQueueRef = useRef<SaveJob[]>([]);
+  const savingRef = useRef(false);
+  /** versionId -> idempotency key, reused by every retry of that save. */
+  const saveKeysRef = useRef(new Map<string, string>());
+  const retryTimerRef = useRef<number | null>(null);
 
   const hasStarted = messages.length > 0;
 
@@ -363,7 +470,142 @@ export function StudioWorkspace() {
   useEffect(() => {
     const node = transcriptRef.current;
     if (node) node.scrollTop = node.scrollHeight;
+    messagesRef.current = messages;
   }, [messages]);
+
+  useEffect(() => {
+    sessionRef.current = session;
+  }, [session]);
+
+  useEffect(() => {
+    versionsRef.current = versions;
+  }, [versions]);
+
+  const upsertProjectSummary = useCallback((summary: StudioProjectSummary) => {
+    setProjects((prev) =>
+      [summary, ...prev.filter((p) => p.id !== summary.id)].sort((a, b) =>
+        b.updatedAt.localeCompare(a.updatedAt),
+      ),
+    );
+  }, []);
+
+  const refreshProjects = useCallback(async () => {
+    setProjectsLoading(true);
+    const res = await listProjects();
+    setProjectsLoading(false);
+    if (res.ok) {
+      setProjects(res.data.projects);
+    } else if (res.kind === "unavailable") {
+      setHistoryUnavailable(true);
+      setSaveState("unavailable");
+    }
+  }, []);
+
+  const attachProject = useCallback((id: string | null) => {
+    projectIdRef.current = id;
+    setProjectId(id);
+    writeProjectIdToUrl(id);
+  }, []);
+
+  /** Processes queued version saves one at a time (create first, then appends). */
+  const processSaves = async (): Promise<void> => {
+    if (savingRef.current) return;
+    const job = saveQueueRef.current[0];
+    if (!job) return;
+    if (job.epoch !== epochRef.current) {
+      saveQueueRef.current = [];
+      return;
+    }
+
+    savingRef.current = true;
+    setSaveState("saving");
+    const key = keyFor(saveKeysRef.current, job.version.id);
+    const pid = projectIdRef.current;
+    const versionPayload = {
+      promptSummary: job.version.promptSummary,
+      code: job.version.code,
+      lineCount: job.version.lineCount,
+      sessionNumber: job.version.sessionNumber ?? 1,
+      timeline: [...(job.version.timeline ?? [])],
+    };
+    const result = pid
+      ? await appendVersion(pid, {
+          ...versionPayload,
+          idempotencyKey: key,
+          activeConversationId: job.conversationId,
+        })
+      : await createProject({
+          title: job.title,
+          model: job.model,
+          idempotencyKey: key,
+          activeConversationId: job.conversationId,
+          sessionNumber: versionPayload.sessionNumber,
+          timeline: versionPayload.timeline,
+          version: versionPayload,
+        });
+    savingRef.current = false;
+    // Workspace was reset or another project opened meanwhile: drop the result.
+    if (job.epoch !== epochRef.current) return;
+
+    if (result.ok) {
+      saveQueueRef.current.shift();
+      const { project, version } = result.data;
+      if (!pid) attachProject(project.id);
+      const saved: StudioProjectVersionDto | null = version;
+      if (saved && saved.versionNumber !== job.version.versionNumber) {
+        // The server allocates version numbers; adopt its value.
+        setVersions((prev) =>
+          prev.map((v) => (v.id === job.version.id ? { ...v, versionNumber: saved.versionNumber } : v)),
+        );
+      }
+      upsertProjectSummary(project);
+      setSaveState(saveQueueRef.current.length > 0 ? "saving" : "saved");
+      void processSaves();
+      return;
+    }
+
+    if (result.kind === "unavailable") {
+      saveQueueRef.current = [];
+      setHistoryUnavailable(true);
+      setSaveState("unavailable");
+      return;
+    }
+    if (result.kind === "not_found" && pid) {
+      // Project deleted elsewhere: re-create it from this build on the next try.
+      attachProject(null);
+    }
+    if (result.kind !== "invalid" && result.kind !== "unauthorized" && job.attempts < MAX_AUTO_SAVE_RETRIES) {
+      job.attempts += 1;
+      retryTimerRef.current = window.setTimeout(() => {
+        retryTimerRef.current = null;
+        void processSaves();
+      }, 1500 * job.attempts);
+      return;
+    }
+    setSaveState("error");
+  };
+
+  /** Manual retry: reuses the same idempotency key for the pending save. */
+  const retrySave = () => {
+    const job = saveQueueRef.current[0];
+    if (!job || savingRef.current) return;
+    job.attempts = 0;
+    void processSaves();
+  };
+
+  const queueVersionSave = (version: StudioVersion) => {
+    if (historyUnavailable) return;
+    const firstPrompt = messagesRef.current.find((m) => m.role === "user")?.content ?? "";
+    saveQueueRef.current.push({
+      version,
+      title: deriveStudioProjectTitle(firstPrompt, labels.untitledProject),
+      model: modelId,
+      conversationId: conversationIdRef.current,
+      epoch: epochRef.current,
+      attempts: 0,
+    });
+    void processSaves();
+  };
 
   const patchMessage = useCallback(
     (id: string, patch: Partial<Omit<StudioMessage, "id" | "role">>) => {
@@ -557,9 +799,24 @@ export function StudioWorkspace() {
     const truncated = Boolean(project && isCodeTruncated(raw, project.html));
     if (project && !truncated) {
       const code = project.html;
-      setVersions((prev) => [...prev, createVersion(prev, { id: assistantId, prompt, code })]);
+      const finalMessages = messagesRef.current.map((m) =>
+        m.id === assistantId ? { ...m, content: raw, status: "done" as const } : m,
+      );
+      const base = createVersion(versionsRef.current, { id: assistantId, prompt, code });
+      const version: StudioVersion = {
+        ...base,
+        promptSummary: toPromptSummary(prompt) || base.promptSummary,
+        sessionNumber: sessionRef.current.sessionNumber,
+        timeline: serializeVersionTimeline(
+          finalMessages,
+          [...versionsRef.current, base],
+          assistantId,
+        ),
+      };
+      setVersions((prev) => [...prev.filter((v) => v.id !== version.id), version]);
       setActiveVersionId(null);
       setPendingContinue(null);
+      queueVersionSave(version);
     } else {
       setPendingContinue(truncated ? { assistantId, prompt } : null);
     }
@@ -594,7 +851,16 @@ export function StudioWorkspace() {
       segmentTurnCount: segment.filter((m) => m.role === "user").length,
       estimatedHistoryChars: estimateHistoryChars(sessionHistory),
     });
-    const timeline = chatTurns(messages).filter((m) => m.status !== "error");
+    const latestVersion = versions[versions.length - 1];
+    const branchContext =
+      baseVersion && latestVersion && baseVersion.id !== latestVersion.id
+        ? restoreVersionContext(versions, baseVersion.id, session.sessionNumber)
+        : null;
+    // Branching from an older version hands off with that version's own history.
+    const timeline =
+      branchContext && branchContext.timeline.length > 0
+        ? timelineUserTurns(branchContext.timeline)
+        : chatTurns(messages).filter((m) => m.status !== "error");
 
     /** Starts the next session: fresh conversation, divider, compact payload. */
     const handOff = (from: StudioSessionState, base: StudioVersion): ApiMessage[] => {
@@ -691,6 +957,16 @@ export function StudioWorkspace() {
   };
 
   const resetProject = () => {
+    epochRef.current += 1;
+    saveQueueRef.current = [];
+    savingRef.current = false;
+    if (retryTimerRef.current) {
+      window.clearTimeout(retryTimerRef.current);
+      retryTimerRef.current = null;
+    }
+    attachProject(null);
+    setSaveState(historyUnavailable ? "unavailable" : "idle");
+    setLoadError(false);
     abortRef.current?.abort();
     abortRef.current = null;
     activeAssistantIdRef.current = null;
@@ -707,6 +983,78 @@ export function StudioWorkspace() {
     setSession(INITIAL_SESSION_STATE);
     setMobileTab("chat");
   };
+
+  const startNewProject = () => {
+    resetProject();
+    void refreshProjects();
+  };
+
+  /** Loads a cloud project at its latest version and lets the user keep iterating. */
+  const openProject = async (id: string) => {
+    setDrawerOpen(false);
+    resetProject();
+    const epoch = epochRef.current;
+    setLoadingProject(true);
+    const res = await getProject(id);
+    if (epoch !== epochRef.current) return;
+    setLoadingProject(false);
+    if (!res.ok) {
+      if (res.kind === "unavailable") {
+        setHistoryUnavailable(true);
+        setSaveState("unavailable");
+      } else {
+        setLoadError(true);
+        if (res.kind === "not_found") void refreshProjects();
+      }
+      writeProjectIdToUrl(null);
+      return;
+    }
+    const restored = restoreProject(res.data.project, res.data.versions, createId);
+    conversationIdRef.current = restored.conversationId;
+    setMessages(restored.messages as StudioMessage[]);
+    setVersions(restored.versions);
+    setSession(restored.session);
+    if (isAllowedModelId(res.data.project.model)) setModelId(res.data.project.model);
+    attachProject(id);
+    setSaveState("saved");
+    upsertProjectSummary(res.data.project);
+    if (restored.versions.length > 0) setMobileTab("preview");
+  };
+
+  const renameProject = async (id: string, title: string): Promise<boolean> => {
+    const res = await updateProject(id, { title });
+    if (!res.ok) return false;
+    upsertProjectSummary(res.data.project);
+    return true;
+  };
+
+  const removeProject = async (id: string): Promise<boolean> => {
+    const res = await deleteProject(id);
+    if (!res.ok && res.kind !== "not_found") return false;
+    setProjects((prev) => prev.filter((p) => p.id !== id));
+    if (projectIdRef.current === id) resetProject();
+    return true;
+  };
+
+  const openDrawer = () => {
+    setDrawerOpen(true);
+    void refreshProjects();
+  };
+
+  // Initial load: recent projects for the Launchpad, and `?project=<id>` resume.
+  const initialLoadRef = useRef(false);
+  useEffect(() => {
+    if (initialLoadRef.current) return;
+    initialLoadRef.current = true;
+    const id = readProjectIdFromUrl();
+    queueMicrotask(() => {
+      void refreshProjects();
+      if (id) void openProject(id);
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- run once on mount
+  }, []);
+
+  const closeDrawer = useCallback(() => setDrawerOpen(false), []);
 
   const latestProject = useMemo(() => {
     for (let i = messages.length - 1; i >= 0; i -= 1) {
@@ -763,7 +1111,18 @@ export function StudioWorkspace() {
           </div>
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex min-w-0 items-center gap-1.5">
+          <SaveIndicator state={saveState} labels={labels} onRetry={retrySave} />
+          <button
+            type="button"
+            onClick={openDrawer}
+            aria-label={labels.myProjects}
+            title={labels.myProjects}
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-xs font-medium text-white/55 transition-colors hover:bg-white/[0.06] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400/60"
+          >
+            <FolderOpen className="size-4" aria-hidden="true" />
+            <span className="hidden md:inline">{labels.myProjects}</span>
+          </button>
           <button
             type="button"
             onClick={toggleLocale}
@@ -772,29 +1131,59 @@ export function StudioWorkspace() {
             className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-xs font-medium text-white/55 transition-colors hover:bg-white/[0.06] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400/60"
           >
             <Languages className="size-4" aria-hidden="true" />
-            <span className="hidden sm:inline">{t.switchLanguageLabel}</span>
+            <span className="hidden md:inline">{t.switchLanguageLabel}</span>
           </button>
           {hasStarted ? (
             <button
               type="button"
-              onClick={resetProject}
+              onClick={startNewProject}
+              aria-label={labels.newProject}
               className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.04] px-2.5 text-xs font-medium text-white/85 transition-colors hover:bg-white/[0.08] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400/60"
             >
               <Plus className="size-3.5" aria-hidden="true" />
-              <span>{labels.newProject}</span>
+              <span className="hidden sm:inline">{labels.newProject}</span>
             </button>
           ) : null}
         </div>
       </header>
 
-      {!hasStarted ? (
-        <StudioLaunchpad
-          labels={labels}
-          locale={locale}
-          modelId={modelId}
-          onModelChange={setModelId}
-          onSubmit={(prompt) => void sendPrompt(prompt)}
-        />
+      <StudioProjectsDrawer
+        open={drawerOpen}
+        labels={labels}
+        locale={locale}
+        projects={projects}
+        loading={projectsLoading}
+        unavailable={historyUnavailable}
+        currentProjectId={projectId}
+        onClose={closeDrawer}
+        onOpenProject={(id) => void openProject(id)}
+        onRename={renameProject}
+        onDelete={removeProject}
+      />
+
+      {loadingProject ? (
+        <div className="flex min-h-0 flex-1 items-center justify-center gap-2 text-xs text-white/50" aria-live="polite">
+          <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+          {labels.loadingProject}
+        </div>
+      ) : !hasStarted ? (
+        <>
+          {loadError ? (
+            <p role="alert" className="mx-auto mt-3 rounded-lg border border-rose-400/20 bg-rose-500/10 px-3 py-1.5 text-xs text-rose-200">
+              {labels.projectLoadFailed}
+            </p>
+          ) : null}
+          <StudioLaunchpad
+            labels={labels}
+            locale={locale}
+            modelId={modelId}
+            onModelChange={setModelId}
+            onSubmit={(prompt) => void sendPrompt(prompt)}
+            recentProjects={projects}
+            onOpenProject={(id) => void openProject(id)}
+            onOpenAllProjects={openDrawer}
+          />
+        </>
       ) : (
         <div className="studio-enter flex min-h-0 flex-1 flex-col">
           {/* Mobile segmented switcher */}
@@ -843,7 +1232,10 @@ export function StudioWorkspace() {
               <div className="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-white/[0.06] px-4">
                 <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-white/45">
                   <MessageSquare className="size-3" aria-hidden="true" />
-                  {formatSessionLabel(labels.sessionLabel, session.sessionNumber)}
+                  {formatSessionLabel(
+                    labels.sessionLabel,
+                    (activeVersionId && viewedVersion?.sessionNumber) || session.sessionNumber,
+                  )}
                 </span>
                 {versions.length >= 2 && !isStreaming ? (
                   <button

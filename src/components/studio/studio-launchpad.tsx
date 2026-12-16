@@ -4,6 +4,7 @@ import {
   ArrowUp,
   BarChart3,
   ChevronDown,
+  Clock3,
   Cpu,
   Gamepad2,
   LayoutTemplate,
@@ -13,8 +14,10 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 
+import { formatRelativeTime } from "@/components/studio/studio-projects-drawer";
 import type { Dictionary, Locale, StudioStarterItem } from "@/config/i18n";
 import { AI_MODELS, type VerifiedModelId } from "@/config/models";
+import type { StudioProjectSummary } from "@/lib/studio/projects";
 import { cn } from "@/lib/utils";
 
 const STARTER_ICONS: Record<StudioStarterItem["id"], LucideIcon> = {
@@ -80,7 +83,12 @@ interface StudioLaunchpadProps {
   readonly modelId: VerifiedModelId;
   readonly onModelChange: (next: VerifiedModelId) => void;
   readonly onSubmit: (prompt: string) => void;
+  readonly recentProjects?: readonly StudioProjectSummary[];
+  readonly onOpenProject?: (id: string) => void;
+  readonly onOpenAllProjects?: () => void;
 }
+
+const RECENT_PROJECTS_SHOWN = 6;
 
 export function StudioLaunchpad({
   labels,
@@ -88,6 +96,9 @@ export function StudioLaunchpad({
   modelId,
   onModelChange,
   onSubmit,
+  recentProjects = [],
+  onOpenProject,
+  onOpenAllProjects,
 }: StudioLaunchpadProps) {
   const [draft, setDraft] = useState("");
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -187,6 +198,48 @@ export function StudioLaunchpad({
             </div>
           </div>
         </form>
+
+        {recentProjects.length > 0 && onOpenProject ? (
+          <section className="mt-10 w-full" aria-label={labels.recentProjects}>
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <p className="text-[11px] font-medium uppercase tracking-[0.18em] text-white/35">
+                {labels.recentProjects}
+              </p>
+              {onOpenAllProjects ? (
+                <button
+                  type="button"
+                  onClick={onOpenAllProjects}
+                  className="h-8 rounded-lg px-2 text-[11px] font-medium text-violet-200/80 hover:bg-white/[0.05] hover:text-violet-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400/60"
+                >
+                  {labels.viewAllProjects}
+                </button>
+              ) : null}
+            </div>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+              {recentProjects.slice(0, RECENT_PROJECTS_SHOWN).map((project) => (
+                <button
+                  key={project.id}
+                  type="button"
+                  onClick={() => onOpenProject(project.id)}
+                  className="flex min-w-0 items-center gap-3 rounded-xl border border-white/[0.07] bg-white/[0.025] px-3 py-2.5 text-start transition-colors hover:border-white/15 hover:bg-white/[0.05] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400/60"
+                >
+                  <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-violet-500/15 text-[11px] font-semibold text-violet-200">
+                    v{project.latestVersionNumber}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span dir="auto" className="block truncate text-xs font-medium text-white/85">
+                      {project.title}
+                    </span>
+                    <span className="mt-0.5 flex items-center gap-1 text-[11px] text-white/40">
+                      <Clock3 className="size-3 shrink-0" aria-hidden="true" />
+                      <span className="truncate">{formatRelativeTime(project.updatedAt, locale)}</span>
+                    </span>
+                  </span>
+                </button>
+              ))}
+            </div>
+          </section>
+        ) : null}
 
         {/* Starters */}
         <div className="mt-10 w-full">

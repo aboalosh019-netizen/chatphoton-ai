@@ -443,6 +443,73 @@ export type Database = {
         };
         Relationships: [];
       };
+      studio_projects: {
+        Row: {
+          id: string;
+          user_id: string;
+          title: string;
+          model: string;
+          latest_version_number: number;
+          session_number: number;
+          active_conversation_id: string | null;
+          timeline_json: Json;
+          idempotency_key: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          title: string;
+          model: string;
+          latest_version_number?: number;
+          session_number?: number;
+          active_conversation_id?: string | null;
+          timeline_json?: Json;
+          idempotency_key?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          title?: string;
+          model?: string;
+          session_number?: number;
+          active_conversation_id?: string | null;
+          timeline_json?: Json;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      studio_project_versions: {
+        Row: {
+          id: string;
+          project_id: string;
+          user_id: string;
+          version_number: number;
+          prompt_summary: string;
+          code: string;
+          line_count: number;
+          session_number: number;
+          timeline_json: Json;
+          idempotency_key: string;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          project_id: string;
+          user_id: string;
+          version_number: number;
+          prompt_summary: string;
+          code: string;
+          line_count: number;
+          session_number?: number;
+          timeline_json?: Json;
+          idempotency_key: string;
+          created_at?: string;
+        };
+        Update: Record<string, never>;
+        Relationships: [];
+      };
     };
     Views: Record<string, never>;
     Functions: {
@@ -508,6 +575,31 @@ export type Database = {
         };
         Returns: Json;
       };
+      create_studio_project: {
+        Args: {
+          p_title: string;
+          p_model: string;
+          p_idempotency_key: string;
+          p_active_conversation_id?: string | null;
+          p_session_number?: number;
+          p_timeline?: Json;
+          p_version?: Json | null;
+        };
+        Returns: Json;
+      };
+      append_studio_project_version: {
+        Args: {
+          p_project_id: string;
+          p_idempotency_key: string;
+          p_prompt_summary: string;
+          p_code: string;
+          p_line_count: number;
+          p_session_number: number;
+          p_timeline?: Json;
+          p_active_conversation_id?: string | null;
+        };
+        Returns: Json;
+      };
       release_chat_stream_lock: {
         Args: {
           p_user_id: string;
@@ -533,3 +625,7 @@ export type RedeemRedemptionRow =
   Database["public"]["Tables"]["redeem_redemptions"]["Row"];
 export type QuotaReservationRow =
   Database["public"]["Tables"]["quota_reservations"]["Row"];
+export type StudioProjectRow =
+  Database["public"]["Tables"]["studio_projects"]["Row"];
+export type StudioProjectVersionRow =
+  Database["public"]["Tables"]["studio_project_versions"]["Row"];

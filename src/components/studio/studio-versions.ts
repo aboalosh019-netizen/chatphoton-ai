@@ -6,6 +6,7 @@ import {
   stripStudioCode,
   tailLines,
 } from "@/components/studio/studio-code-extractor";
+import type { StudioTimelineEntry } from "@/lib/studio/projects";
 import {
   MAX_CHAT_HISTORY_MESSAGES,
   MAX_CHAT_MESSAGE_CHARS,
@@ -23,6 +24,10 @@ export interface StudioVersion {
   readonly code: string;
   readonly lineCount: number;
   readonly createdAt: number;
+  /** Session the version was built in (restored from cloud history). */
+  readonly sessionNumber?: number;
+  /** Lightweight per-version timeline snapshot (cloud history; never code). */
+  readonly timeline?: readonly StudioTimelineEntry[];
 }
 
 export interface HistorySourceMessage {
