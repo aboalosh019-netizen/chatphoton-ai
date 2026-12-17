@@ -12,6 +12,7 @@ import {
   type HandoffMarker,
   type StudioSessionState,
 } from "@/components/studio/studio-handoff";
+import type { MemoryCheckpoint } from "@/components/studio/studio-memory";
 import type { StudioVersion } from "@/components/studio/studio-versions";
 import {
   MAX_STUDIO_PROMPT_SUMMARY_CHARS,
@@ -24,13 +25,14 @@ import {
 
 export interface SyncMessage {
   readonly id: string;
-  readonly role: "user" | "assistant" | "handoff";
+  readonly role: "user" | "assistant" | "handoff" | "checkpoint";
   readonly content: string;
   readonly status: "streaming" | "done" | "stopped" | "error";
   readonly handoff?: HandoffMarker;
+  readonly checkpoint?: MemoryCheckpoint;
 }
 
-/** Lightweight timeline: user prompts, assistant prose, handoff dividers. */
+/** Lightweight timeline: user prompts, assistant prose, handoff dividers, memory checkpoints. */
 export function serializeTimeline(
   messages: readonly SyncMessage[],
   versions: readonly Pick<StudioVersion, "id" | "versionNumber">[],
@@ -45,6 +47,15 @@ export function serializeTimeline(
           sessionNumber: m.handoff.sessionNumber,
           versionNumber: m.handoff.versionNumber,
         });
+      }
+    } else if (m.role === "checkpoint") {
+      if (m.checkpoint) {
+        const versionNumber =
+          (m.checkpoint.versionId ? versionById.get(m.checkpoint.versionId) : undefined) ??
+          m.checkpoint.versionNumber;
+        if (versionNumber >= 1) {
+          entries.push({ type: "checkpoint", versionNumber, summary: m.checkpoint.summary });
+        }
       }
     } else if (m.role === "user") {
       entries.push({ type: "user", text: m.content });
@@ -107,6 +118,19 @@ export function restoreTimelineMessages(
         handoff: { sessionNumber: entry.sessionNumber, versionNumber: entry.versionNumber },
       };
     }
+    if (entry.type === "checkpoint") {
+      return {
+        id: createId(),
+        role: "checkpoint",
+        content: "",
+        status: "done",
+        checkpoint: {
+          versionId: byNumber.get(entry.versionNumber)?.id ?? null,
+          versionNumber: entry.versionNumber,
+          summary: entry.summary ?? "",
+        },
+      };
+    }
     if (entry.type === "user") {
       return { id: createId(), role: "user", content: entry.text, status: "done" };
     }
@@ -159,14 +183,23 @@ export function restoreProject(
   }
 
   let lastDivider = -1;
+  let lastBoundary = -1;
   messages.forEach((m, i) => {
     if (m.role === "handoff") lastDivider = i;
+    if (m.role === "handoff" || m.role === "checkpoint") lastBoundary = i;
   });
   const conversationId = project.activeConversationId;
+  // A trailing memory checkpoint is self-contained (snapshot code + summary),
+  // so the session resumes from it even without a live conversation.
+  const resumeFromCheckpoint = lastBoundary >= 0 && messages[lastBoundary]?.role === "checkpoint";
   const session: StudioSessionState = {
     ...INITIAL_SESSION_STATE,
     sessionNumber: Math.max(1, project.sessionNumber),
-    segmentStartIndex: conversationId ? Math.max(0, lastDivider) : messages.length,
+    segmentStartIndex: resumeFromCheckpoint
+      ? lastBoundary
+      : conversationId
+        ? Math.max(0, lastDivider)
+        : messages.length,
   };
   return { messages, versions, session, conversationId };
 }
