@@ -395,7 +395,7 @@ function MessageBubbleImpl({
           )}
 
           {message.content && (
-            <div className="bg-secondary text-secondary-foreground border-border/90 shadow-subtle max-w-[90%] rounded-2xl rounded-ee-md border px-4 py-2.5 sm:max-w-[78%]">
+            <div className="bg-secondary text-secondary-foreground border-border shadow-[inset_0_1px_0_var(--surface-highlight),var(--elevation-1)] max-w-[90%] rounded-2xl rounded-ee-md border px-4 py-3 sm:max-w-[78%]">
               <p
                 dir="auto"
                 className="text-sm leading-relaxed break-words whitespace-pre-wrap"

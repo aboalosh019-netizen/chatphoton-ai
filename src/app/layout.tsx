@@ -2,12 +2,9 @@ import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono, IBM_Plex_Sans_Arabic } from "next/font/google";
 import type { ReactNode } from "react";
 
-import { SkipLink } from "@/components/a11y/skip-link";
 import { TermsModal } from "@/components/legal/terms-modal";
-import { LocaleProvider } from "@/components/providers/locale-provider";
-import { ThemeProvider } from "@/components/providers/theme-provider";
+import { AppProviders } from "@/components/providers/app-providers";
 import { Toaster } from "@/components/ui/sonner";
-import { TooltipProvider } from "@/components/ui/tooltip";
 import { SWRegistration } from "@/components/providers/sw-registration";
 import { resolveAppBaseUrl, siteConfig } from "@/config/site";
 
@@ -106,17 +103,12 @@ export default function RootLayout({
       className={`${geistSans.variable} ${geistMono.variable} ${plexArabic.variable} h-full`}
     >
       <body className="flex min-h-dvh flex-col">
-        <ThemeProvider>
-          <LocaleProvider>
-            <TooltipProvider delayDuration={300}>
-              <SkipLink />
-              {children}
-              <TermsModal />
-              <Toaster position="top-center" />
-              <SWRegistration />
-            </TooltipProvider>
-          </LocaleProvider>
-        </ThemeProvider>
+        <AppProviders>
+          {children}
+          <TermsModal />
+          <Toaster position="top-center" />
+          <SWRegistration />
+        </AppProviders>
       </body>
     </html>
   );

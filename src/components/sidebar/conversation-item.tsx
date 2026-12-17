@@ -42,16 +42,16 @@ export function ConversationItem({
   return (
     <div
       className={cn(
-        "group/conv relative flex min-h-10 items-center gap-1 rounded-lg border pe-1 transition-[color,background-color,border-color] duration-150",
+        "group/conv relative flex min-h-11 items-center gap-1 rounded-lg border pe-1 transition-[color,background-color,border-color] duration-150 sm:min-h-10",
         isActive
-          ? "bg-sidebar-accent text-sidebar-accent-foreground border-sidebar-border/80 shadow-subtle"
+          ? "bg-sidebar-accent text-sidebar-accent-foreground border-sidebar-border shadow-[inset_0_1px_0_var(--surface-highlight),var(--elevation-1)]"
           : "border-transparent text-sidebar-foreground/85 hover:bg-sidebar-accent/60 hover:text-sidebar-foreground",
       )}
     >
       {isActive && (
         <span
           aria-hidden="true"
-          className="bg-accent-blue absolute inset-y-2 start-0 w-0.5 rounded-full"
+          className="absolute inset-y-2 start-0 w-0.5 rounded-full bg-gradient-to-b from-[var(--photon-cyan)] to-[var(--photon-violet)]"
         />
       )}
 

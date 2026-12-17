@@ -295,9 +295,9 @@ export function ProposalCard({ seed, onRequestFresh, onReconnect }: ProposalCard
       aria-busy={load.phase === "loading" || busy !== null}
       data-testid="proposal-card"
       data-status={effectiveStatus ?? "loading"}
-      className="border-border bg-card/80 w-full overflow-hidden rounded-xl border text-xs"
+      className="cp-surface w-full overflow-hidden rounded-xl text-xs"
     >
-      <header className="border-border flex items-start gap-2 border-b px-3 py-2.5">
+      <header className="border-border bg-foreground/[0.03] flex items-start gap-2 border-b px-3 py-2.5">
         <GitPullRequest className="text-accent-blue mt-0.5 size-4 shrink-0" aria-hidden="true" />
         <div className="min-w-0 flex-1">
           <p className="text-muted-foreground text-[11px] font-medium tracking-wide uppercase">

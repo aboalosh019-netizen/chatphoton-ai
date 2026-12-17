@@ -501,9 +501,9 @@ function CodeBlock({ language, code, onPreview }: CodeBlockProps) {
   return (
     <div
       dir="ltr"
-      className="bg-card border-border/90 shadow-subtle my-3 overflow-hidden rounded-xl border text-start"
+      className="cp-code-frame my-3 overflow-hidden rounded-xl border text-start"
     >
-      <div className="bg-muted/50 border-border/80 flex items-center justify-between border-b px-3.5 py-1.5 text-xs">
+      <div className="border-border/80 flex items-center justify-between border-b px-3.5 py-1.5 text-xs">
         <span className="text-muted-foreground font-mono text-[11px]">
           {language || "text"}
         </span>
@@ -588,7 +588,7 @@ function CodeBlock({ language, code, onPreview }: CodeBlockProps) {
       >
         {shouldShowNumbers && (
           <span
-            className="bg-card border-border/30 text-muted-foreground/60 pe-3 sticky start-0 z-10 me-3 shrink-0 border-e text-end text-xs leading-relaxed select-none"
+            className="bg-[var(--surface-sunken)] border-border/30 text-muted-foreground/60 pe-3 sticky start-0 z-10 me-3 shrink-0 border-e text-end text-xs leading-relaxed select-none"
             aria-hidden="true"
           >
             {lines.map((_, i) => (

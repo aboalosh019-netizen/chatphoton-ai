@@ -58,7 +58,7 @@ export function MemoryRefreshSuggestion({
     <div
       role="status"
       data-testid="studio-memory-suggestion"
-      className="flex shrink-0 items-center gap-2 border-b border-violet-400/15 bg-violet-500/[0.07] px-4 py-1.5 text-[11px] text-violet-100/85"
+      className="flex shrink-0 items-center gap-2 border-b border-violet-400/20 bg-gradient-to-r from-violet-500/[0.12] via-violet-500/[0.06] to-cyan-400/[0.06] px-4 py-2 text-[11px] text-violet-100/90"
     >
       <BrainCircuit className="size-3.5 shrink-0 text-violet-300" aria-hidden="true" />
       <span className="min-w-0 flex-1">{labels.memoryRefreshSuggest}</span>
@@ -215,15 +215,15 @@ export function MemoryCheckpointDivider({
   return (
     <div role="separator" data-testid="studio-memory-divider" className="studio-enter space-y-1 py-1">
       <div className="flex items-center gap-2">
-        <span aria-hidden="true" className="h-px flex-1 bg-gradient-to-r from-transparent to-emerald-400/30" />
-        <span className="inline-flex max-w-[85%] items-center gap-1.5 rounded-full border border-emerald-400/25 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-medium text-emerald-100/90">
+        <span aria-hidden="true" className="cp-checkpoint-rule" />
+        <span className="inline-flex max-w-[85%] items-center gap-1.5 rounded-full border border-emerald-400/30 bg-emerald-500/10 px-3 py-1 text-[11px] font-medium text-emerald-100/90 shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_0_18px_-6px_rgba(52,211,153,0.5)]">
           <BrainCircuit className="size-3 shrink-0" aria-hidden="true" />
           <span className="min-w-0">{labels.memoryRefreshDivider}</span>
           <span dir="ltr" className="shrink-0 text-emerald-200/70">
             · v{checkpoint.versionNumber}
           </span>
         </span>
-        <span aria-hidden="true" className="h-px flex-1 bg-gradient-to-l from-transparent to-emerald-400/30" />
+        <span aria-hidden="true" data-end="true" className="cp-checkpoint-rule" />
       </div>
       {checkpoint.summary ? (
         <p dir="auto" className="mx-auto max-w-[90%] truncate text-center text-[11px] text-white/55" title={checkpoint.summary}>

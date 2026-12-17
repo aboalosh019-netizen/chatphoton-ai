@@ -91,7 +91,7 @@
   color-scheme: light;
   --radius: 0.75rem;
 
-  --background: oklch(0.99 0.002 270);
+  --background: oklch(0.985 0.003 270);
   --foreground: oklch(0.18 0.01 270);
   --card: oklch(1 0 0);
   --card-foreground: oklch(0.18 0.01 270);
@@ -113,8 +113,8 @@
   --success: oklch(0.6 0.14 155);
   --warning: oklch(0.62 0.15 75);
 
-  --border: oklch(0.91 0.005 270);
-  --input: oklch(0.89 0.006 270);
+  --border: oklch(0.9 0.006 270);
+  --input: oklch(0.87 0.007 270);
   --ring: oklch(0.55 0.2 290 / 55%);
 
   --chart-1: oklch(0.55 0.2 290);
@@ -145,15 +145,19 @@
   --photon-focus-end: rgb(124 58 237 / 55%);
   --photon-focus-ring: rgb(124 58 237 / 14%);
   --photon-halo: rgb(124 58 237 / 24%);
+  --surface-highlight: oklch(1 0 0 / 70%);
+  --surface-raised: oklch(0.975 0.004 270);
+  --surface-sunken: oklch(0.955 0.005 270);
+  --edge-strong: oklch(0.84 0.01 270);
 }
 
 /* Dark theme (default) — deep charcoal, never pure black ------------------- */
 .dark {
   color-scheme: dark;
 
-  --background: oklch(0.16 0.006 270);
+  --background: oklch(0.145 0.006 270);
   --foreground: oklch(0.95 0.004 270);
-  --card: oklch(0.2 0.007 270);
+  --card: oklch(0.19 0.007 270);
   --card-foreground: oklch(0.95 0.004 270);
   --popover: oklch(0.21 0.008 270);
   --popover-foreground: oklch(0.95 0.004 270);
@@ -163,7 +167,7 @@
   --secondary: oklch(0.24 0.008 270);
   --secondary-foreground: oklch(0.93 0.004 270);
   --muted: oklch(0.24 0.008 270);
-  --muted-foreground: oklch(0.7 0.01 270);
+  --muted-foreground: oklch(0.72 0.01 270);
   --accent: oklch(0.26 0.02 285);
   --accent-foreground: oklch(0.95 0.01 285);
   --accent-blue: oklch(0.72 0.15 245);
@@ -173,8 +177,8 @@
   --success: oklch(0.72 0.14 155);
   --warning: oklch(0.8 0.14 75);
 
-  --border: oklch(1 0 0 / 8%);
-  --input: oklch(1 0 0 / 11%);
+  --border: oklch(1 0 0 / 9%);
+  --input: oklch(1 0 0 / 13%);
   --ring: oklch(0.68 0.17 290 / 60%);
 
   --chart-1: oklch(0.68 0.17 290);
@@ -204,6 +208,10 @@
   --photon-focus-end: rgb(124 58 237 / 52%);
   --photon-focus-ring: rgb(0 229 255 / 12%);
   --photon-halo: rgb(124 58 237 / 32%);
+  --surface-highlight: oklch(1 0 0 / 6%);
+  --surface-raised: oklch(0.225 0.008 270);
+  --surface-sunken: oklch(0.125 0.006 270);
+  --edge-strong: oklch(1 0 0 / 16%);
 }
 
 /* Base --------------------------------------------------------------------- */
@@ -590,5 +598,150 @@ html[dir="rtl"] .cp-prose {
 @media (prefers-reduced-motion: reduce) {
   .studio-enter {
     animation: none;
+  }
+}
+
+/* ==========================================================================
+ * UI/UX Pro Max refresh: layered surfaces, docks, lift, chrome
+ * ========================================================================== */
+
+/* Layered card: crisp hairline border + 1px inner top highlight. */
+.cp-surface {
+  background-color: var(--card);
+  border: 1px solid var(--border);
+  box-shadow:
+    inset 0 1px 0 var(--surface-highlight),
+    var(--elevation-1);
+}
+
+/* Elevated input dock (chat composer). */
+.cp-dock {
+  background-image: linear-gradient(
+    to bottom,
+    var(--surface-highlight),
+    transparent 42%
+  );
+  background-color: var(--surface-raised);
+  border-color: var(--edge-strong);
+  box-shadow:
+    inset 0 1px 0 var(--surface-highlight),
+    var(--elevation-3);
+}
+
+/* Tactile interactive card: lift, accent edge, pressed state. */
+.cp-lift {
+  position: relative;
+  transition:
+    transform var(--duration-base) var(--ease-smooth),
+    border-color var(--duration-base) var(--ease-smooth),
+    background-color var(--duration-base) var(--ease-smooth),
+    box-shadow var(--duration-base) var(--ease-smooth);
+}
+
+.cp-lift:hover {
+  transform: translateY(-2px);
+  border-color: oklch(from var(--primary) l c h / 45%);
+  box-shadow:
+    inset 0 1px 0 var(--surface-highlight),
+    var(--elevation-2),
+    0 0 0 1px oklch(from var(--primary) l c h / 12%);
+}
+
+.cp-lift:active {
+  transform: translateY(0) scale(0.992);
+}
+
+.cp-lift:focus-visible {
+  outline: none;
+  border-color: var(--ring);
+  box-shadow:
+    var(--elevation-2),
+    0 0 0 3px var(--photon-focus-ring);
+}
+
+/* Photon hairline: cyan -> violet rule used for dividers and dock accents. */
+.cp-photon-rule {
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    var(--photon-focus-start),
+    var(--photon-focus-end),
+    transparent
+  );
+}
+
+/* Workspace backdrop: faint dot grid fading out, plus a soft top glow. */
+.cp-workspace-backdrop {
+  background-image:
+    radial-gradient(ellipse 60% 40% at 50% 0%, var(--photon-halo), transparent 70%),
+    radial-gradient(oklch(from var(--foreground) l c h / 7%) 1px, transparent 1px);
+  background-size:
+    100% 100%,
+    22px 22px;
+  background-repeat: no-repeat, repeat;
+  mask-image: linear-gradient(to bottom, #000, transparent 85%);
+}
+
+/* Code frame: terminal-style header rail with a photon top edge. */
+.cp-code-frame {
+  background-color: var(--surface-sunken);
+  border-color: var(--edge-strong);
+  box-shadow:
+    inset 0 1px 0 var(--surface-highlight),
+    var(--elevation-1);
+}
+
+.cp-code-frame > :first-child {
+  background-color: oklch(from var(--foreground) l c h / 4%);
+}
+
+/* Studio chrome: preview frame window. */
+.cp-chrome {
+  background-color: var(--surface-sunken);
+  border: 1px solid var(--edge-strong);
+  box-shadow:
+    inset 0 1px 0 var(--surface-highlight),
+    var(--elevation-2);
+}
+
+/* Memory-refresh checkpoint rule: restrained, centered, photon-tinted. */
+.cp-checkpoint-rule {
+  height: 1px;
+  flex: 1;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    oklch(from var(--success) l c h / 45%)
+  );
+}
+
+.cp-checkpoint-rule[data-end="true"] {
+  background: linear-gradient(
+    270deg,
+    transparent,
+    oklch(from var(--success) l c h / 45%)
+  );
+}
+
+@media (forced-colors: active) {
+  .cp-lift:hover,
+  .cp-lift:focus-visible {
+    outline: 2px solid Highlight;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cp-lift:hover,
+  .cp-lift:active {
+    transform: none;
+  }
+}
+
+/* Touch targets: 44px minimum on coarse pointers for compact controls. */
+@media (pointer: coarse) {
+  .cp-touch {
+    min-height: 2.75rem;
+    min-width: 2.75rem;
   }
 }

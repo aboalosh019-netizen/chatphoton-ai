@@ -433,11 +433,11 @@ export function StudioArtifactStage({
 
         <div
           dir="ltr"
-          className="hidden h-8 min-w-0 flex-1 items-center gap-2 rounded-lg border border-white/[0.05] bg-black/30 px-3 text-xs text-white/45 lg:flex"
+          className="hidden h-8 min-w-0 flex-1 items-center gap-2 rounded-full border border-white/[0.08] bg-black/40 px-3.5 font-mono text-[11px] text-white/55 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] lg:flex"
         >
           <Lock className="size-3 shrink-0 text-emerald-400/70" aria-hidden="true" />
           <span className="truncate">
-            <span className="text-white/45">studio://</span>
+            <span className="bg-gradient-to-r from-cyan-300 to-violet-300 bg-clip-text text-transparent">studio://</span>
             {filename}
           </span>
           {isStreaming ? (

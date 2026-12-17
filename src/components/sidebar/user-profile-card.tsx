@@ -84,7 +84,7 @@ export function UserProfileCard({
   }
 
   return (
-    <div className="bg-card/70 border-sidebar-border/90 hover:border-border shadow-subtle flex items-center gap-2.5 rounded-xl border p-2.5 transition-colors">
+    <div className="cp-surface hover:border-[var(--edge-strong)] flex items-center gap-2.5 rounded-xl p-2.5 transition-colors">
       <Avatar>
         {profile.avatarUrl && (
           <AvatarImage src={profile.avatarUrl} alt={profile.displayName} />

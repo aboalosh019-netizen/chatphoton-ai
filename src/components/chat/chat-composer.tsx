@@ -249,7 +249,7 @@ export function ChatComposer({ layoutMode = "docked" }: ChatComposerProps) {
           onDrop={handleDrop}
           data-drag-over={isDragOver ? "true" : undefined}
           className={cn(
-            "cp-composer-shell bg-card border-border shadow-raised flex flex-col rounded-2xl border p-2.5",
+            "cp-composer-shell cp-dock flex flex-col rounded-3xl border p-3",
             isDragOver && "border-accent-blue ring-accent-blue/30 ring-2",
           )}
         >

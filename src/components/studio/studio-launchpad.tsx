@@ -140,7 +140,7 @@ export function StudioLaunchpad({
       </div>
 
       <div className="relative z-10 flex w-full max-w-3xl flex-col items-center">
-        <span className="inline-flex items-center gap-1.5 rounded-full border border-violet-400/20 bg-violet-500/[0.08] px-3 py-1 text-[11px] font-medium tracking-wide text-violet-200/90">
+        <span className="inline-flex items-center gap-1.5 rounded-full border border-violet-400/25 bg-violet-500/[0.1] px-3 py-1 text-[11px] font-medium text-violet-200/90 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] rtl:tracking-normal">
           <Sparkles className="size-3" aria-hidden="true" />
           {labels.heroEyebrow}
         </span>
@@ -169,7 +169,7 @@ export function StudioLaunchpad({
             aria-hidden="true"
             className="absolute -inset-px rounded-[26px] bg-gradient-to-r from-violet-500/50 via-fuchsia-500/30 to-sky-500/40 opacity-60 blur-md transition-opacity duration-300 group-focus-within:opacity-100"
           />
-          <div className="relative rounded-3xl border border-white/[0.1] bg-[#0c0d12]/95 p-3 shadow-[0_20px_70px_-20px_rgba(124,58,237,0.45)] backdrop-blur-xl">
+          <div className="relative rounded-3xl border border-white/[0.12] bg-[#0c0d12]/95 p-3.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_24px_80px_-24px_rgba(124,58,237,0.55)] backdrop-blur-xl">
             <textarea
               ref={textareaRef}
               value={draft}
@@ -267,7 +267,7 @@ export function StudioLaunchpad({
                   key={starter.id}
                   type="button"
                   onClick={() => submit(starter.prompt)}
-                  className="group/card relative flex flex-col items-start gap-2.5 overflow-hidden rounded-2xl border border-white/[0.07] bg-white/[0.025] p-4 text-start transition-[border-color,background-color,transform] duration-200 hover:-translate-y-0.5 hover:border-white/15 hover:bg-white/[0.05] active:translate-y-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400/60"
+                  className="group/card relative flex flex-col items-start gap-2.5 overflow-hidden rounded-2xl border border-white/[0.08] bg-white/[0.03] p-4 text-start shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] transition-[border-color,background-color,transform,box-shadow] duration-200 hover:-translate-y-0.5 hover:border-violet-300/30 hover:bg-white/[0.06] hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_12px_32px_-16px_rgba(124,58,237,0.6)] active:translate-y-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400/60"
                 >
                   <span
                     className={cn(
