@@ -62,7 +62,8 @@
     var(--font-plex-arabic), var(--font-geist-sans), ui-sans-serif, system-ui,
     sans-serif;
   --font-mono:
-    var(--font-geist-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
+    var(--font-geist-mono), ui-monospace, SFMono-Regular, Menlo, monospace,
+    var(--font-plex-arabic);
 
   /* Radius ---------------------------------------------------------------- */
   --radius-sm: calc(var(--radius) * 0.6);

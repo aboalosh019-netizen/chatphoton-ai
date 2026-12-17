@@ -128,7 +128,7 @@ function FileRow({ file }: { readonly file: ProposalFile }) {
           className={cn("text-muted-foreground size-3.5 shrink-0 transition-transform", expanded && "rotate-180")}
           aria-hidden="true"
         />
-        <span dir="ltr" className="min-w-0 flex-1 truncate font-mono text-xs">
+        <span dir="ltr" title={file.path} className="min-w-0 flex-1 truncate text-left font-mono text-xs rtl:text-right">
           {file.path}
         </span>
         {file.sensitive ? (
@@ -310,7 +310,7 @@ export function ProposalCard({ seed, onRequestFresh, onReconnect }: ProposalCard
             {repoLabel ? (
               <>
                 <dt>{c.proposalRepo}</dt>
-                <dd dir="ltr" className="text-foreground truncate text-start font-mono">
+                <dd dir="ltr" title={repoLabel} className="text-foreground truncate text-left font-mono rtl:text-right">
                   {repoLabel}
                 </dd>
               </>
@@ -318,7 +318,7 @@ export function ProposalCard({ seed, onRequestFresh, onReconnect }: ProposalCard
             {baseBranch ? (
               <>
                 <dt>{c.proposalBase}</dt>
-                <dd dir="ltr" className="text-foreground truncate text-start font-mono">
+                <dd dir="ltr" title={baseBranch} className="text-foreground truncate text-left font-mono rtl:text-right">
                   {baseBranch}
                 </dd>
               </>
@@ -326,7 +326,7 @@ export function ProposalCard({ seed, onRequestFresh, onReconnect }: ProposalCard
             {targetBranch ? (
               <>
                 <dt>{c.proposalTarget}</dt>
-                <dd dir="ltr" className="text-foreground truncate text-start font-mono">
+                <dd dir="ltr" title={targetBranch} className="text-foreground truncate text-left font-mono rtl:text-right">
                   {targetBranch}
                 </dd>
               </>

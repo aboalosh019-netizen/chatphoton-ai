@@ -226,10 +226,10 @@ export function SidebarPanel({ mode, onRequestCloseMobile }: SidebarPanelProps) 
               onRequestCloseMobile?.();
               setSettingsOpen(true);
             }}
-            className="text-sidebar-foreground/85 hover:text-sidebar-foreground h-8 flex-1 justify-start gap-2 px-2.5 text-xs"
+            className="text-sidebar-foreground/85 hover:text-sidebar-foreground h-8 min-w-0 flex-1 justify-start gap-2 px-2.5 text-xs"
           >
-            <Settings className="size-3.5" />
-            <span>{t.nav.settings}</span>
+            <Settings className="size-3.5" aria-hidden="true" />
+            <span className="truncate">{t.nav.settings}</span>
           </Button>
 
           <Button
@@ -237,9 +237,9 @@ export function SidebarPanel({ mode, onRequestCloseMobile }: SidebarPanelProps) 
             variant="outline"
             size="sm"
             onClick={toggleLocale}
-            className="h-8 gap-1.5 px-2.5 text-xs"
+            className="h-8 shrink-0 gap-1.5 px-2.5 text-xs"
           >
-            <Languages className="size-3.5" />
+            <Languages className="size-3.5" aria-hidden="true" />
             <span>{t.switchLanguageLabel}</span>
           </Button>
 
@@ -248,10 +248,11 @@ export function SidebarPanel({ mode, onRequestCloseMobile }: SidebarPanelProps) 
             variant="ghost"
             size="sm"
             onClick={openCommandPalette}
-            className="h-8 gap-1.5 px-2.5 text-xs"
+            aria-label={t.commandPalette.open}
+            title={t.commandPalette.open}
+            className="size-8 shrink-0 p-0"
           >
-            <Command className="size-3.5" />
-            <span>{t.commandPalette.open}</span>
+            <Command className="size-3.5" aria-hidden="true" />
           </Button>
 
           <PersonaStudioTrigger />
