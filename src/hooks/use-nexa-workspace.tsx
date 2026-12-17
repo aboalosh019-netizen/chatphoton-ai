@@ -16,6 +16,17 @@ import {
   useLocale
 } from "@/components/providers/locale-provider";
 import {
+  buildConnectorRequestFields,
+  isReconnectErrorCode,
+  loadConnectorContextMap,
+  moveConnectorContext,
+  NEW_CHAT_KEY,
+  saveConnectorContextMap,
+  withConnectorContext,
+  type ConnectorChatContext,
+  type ConnectorContextMap,
+} from "@/components/connectors/connector-context";
+import {
   DEFAULT_MODEL_ID,
   getModelById,
   isAllowedModelId,
@@ -241,6 +252,11 @@ export interface NexaWorkspaceContextValue {
   readonly personaStudioOpen: boolean;
   readonly openPersonaStudio: () => void;
   readonly closePersonaStudio: () => void;
+  /** Repository attached to the ACTIVE conversation only (null when detached). */
+  readonly connectorContext: ConnectorChatContext | null;
+  readonly setConnectorContext: (context: ConnectorChatContext | null) => void;
+  readonly connectorDialogOpen: boolean;
+  readonly setConnectorDialogOpen: (open: boolean) => void;
 }
 
 const NexaWorkspaceContext = createContext<NexaWorkspaceContextValue | null>(
@@ -327,6 +343,17 @@ export function NexaWorkspaceProvider({
     return getActivePersonaId();
   });
   const [personaStudioOpen, setPersonaStudioOpen] = useState(false);
+  const [connectorContexts, setConnectorContexts] = useState<ConnectorContextMap>(
+    () => loadConnectorContextMap(),
+  );
+  const [connectorDialogOpen, setConnectorDialogOpen] = useState(false);
+  const connectorContextsRef = useRef<ConnectorContextMap>(connectorContexts);
+
+  const commitConnectorContexts = useCallback((next: ConnectorContextMap) => {
+    connectorContextsRef.current = next;
+    setConnectorContexts(next);
+    saveConnectorContextMap(next);
+  }, []);
 
   const openCommandPalette = useCallback(() => setCommandPaletteOpen(true), []);
   const closeCommandPalette = useCallback(() => setCommandPaletteOpen(false), []);
@@ -632,8 +659,11 @@ export function NexaWorkspaceProvider({
     setBanner(null);
     setMobileSidebarOpen(false);
     closeArtifactPreview();
+    commitConnectorContexts(
+      withConnectorContext(connectorContextsRef.current, NEW_CHAT_KEY, null),
+    );
     focusComposer();
-  }, [clearAttachments, closeArtifactPreview, focusComposer, preferences.defaultModelId, stopGeneration]);
+  }, [clearAttachments, closeArtifactPreview, commitConnectorContexts, focusComposer, preferences.defaultModelId, stopGeneration]);
 
   const toggleSidebarCollapsed = useCallback(() => {
     setSidebarCollapsed((prev) => !prev);
@@ -865,6 +895,9 @@ export function NexaWorkspaceProvider({
       const wasPersisted =
         persistedConversationIdsRef.current.has(conversationId);
       persistedConversationIdsRef.current.delete(conversationId);
+      commitConnectorContexts(
+        withConnectorContext(connectorContextsRef.current, conversationId, null),
+      );
 
       setConversations((prev) => {
         const target = prev.find((c) => c.id === conversationId);
@@ -891,7 +924,7 @@ export function NexaWorkspaceProvider({
       }
       toast.success(t.dialogs.deletedToast);
     },
-    [activeConversationId, isAuthenticated, stopGeneration, t.dialogs.deletedToast],
+    [activeConversationId, commitConnectorContexts, isAuthenticated, stopGeneration, t.dialogs.deletedToast],
   );
 
   const addAttachmentFiles = useCallback(
@@ -1090,6 +1123,11 @@ export function NexaWorkspaceProvider({
             systemInstruction: effectiveSystemInstruction || undefined,
             locale,
             regenerate: params.regenerate,
+            // Only attached normal chats on tool-capable models; otherwise the body is unchanged.
+            ...buildConnectorRequestFields(
+              connectorContextsRef.current[params.localConversationId],
+              getModelById(params.modelId),
+            ),
           }),
         });
 
@@ -1403,6 +1441,7 @@ export function NexaWorkspaceProvider({
           }
 
           const fallbackMsg = errPayload.message ?? t.chat.streamErrorDefault;
+          const needsReconnect = isReconnectErrorCode(errCode);
           setConversations((prev) =>
             prev.map((conv) =>
               conv.id === resolvedConvId
@@ -1428,14 +1467,28 @@ export function NexaWorkspaceProvider({
                 : conv,
             ),
           );
-          setBanner({
-            id: createClientId(),
-            tone: "error",
-            title: t.chat.streamErrorTitle,
-            description: fallbackMsg,
-            actionLabel: t.chat.regenerateResponse,
-            actionKind: "regenerate",
-          });
+          setBanner(
+            needsReconnect
+              ? {
+                  id: createClientId(),
+                  tone: "warning",
+                  title: t.connectors.bannerTitle,
+                  description:
+                    errCode === "CONNECTOR_AUTH_INVALID"
+                      ? t.connectors.toolAuthInvalid
+                      : t.connectors.toolNotConnected,
+                  actionLabel: t.connectors.bannerAction,
+                  actionKind: "connect-github",
+                }
+              : {
+                  id: createClientId(),
+                  tone: "error",
+                  title: t.chat.streamErrorTitle,
+                  description: fallbackMsg,
+                  actionLabel: t.chat.regenerateResponse,
+                  actionKind: "regenerate",
+                },
+          );
           return;
         }
 
@@ -1450,6 +1503,11 @@ export function NexaWorkspaceProvider({
             const prevConvId = resolvedConvId;
             resolvedConvId = nextConvId;
             persistedConversationIdsRef.current.add(nextConvId);
+            if (prevConvId !== nextConvId) {
+              commitConnectorContexts(
+                moveConnectorContext(connectorContextsRef.current, prevConvId, nextConvId),
+              );
+            }
 
             activeStreamTargetRef.current = {
               conversationId: nextConvId,
@@ -1519,7 +1577,11 @@ export function NexaWorkspaceProvider({
                     if (msg.id !== params.assistantMessageId || msg.role !== "assistant") {
                       return msg;
                     }
-                    const versions = msg.versions?.map((v) =>
+                    // First-generation replies have no `versions` yet: stream into the message itself.
+                    if (!msg.versions) {
+                      return { ...msg, content: msg.content + event.text };
+                    }
+                    const versions = msg.versions.map((v) =>
                       v.id === versionId ? { ...v, content: v.content + event.text } : v,
                     );
                     const activeVersion = versions?.find((v) => v.id === versionId);
@@ -1550,7 +1612,13 @@ export function NexaWorkspaceProvider({
                     if (msg.id !== params.assistantMessageId || msg.role !== "assistant") {
                       return msg;
                     }
-                    const versions = msg.versions?.map((v) => {
+                    if (!msg.versions) {
+                      const withoutDup = (msg.toolInvocations ?? []).filter(
+                        (i) => i.callId !== event.callId,
+                      );
+                      return { ...msg, toolInvocations: [...withoutDup, nextCall] };
+                    }
+                    const versions = msg.versions.map((v) => {
                       if (v.id !== versionId) return v;
                       const existing = v.toolInvocations ?? [];
                       const withoutDup = existing.filter(
@@ -1583,22 +1651,31 @@ export function NexaWorkspaceProvider({
                     if (msg.id !== params.assistantMessageId || msg.role !== "assistant") {
                       return msg;
                     }
-                    const versions = msg.versions?.map((v) => {
+                    const applyResult = (inv: ToolInvocation): ToolInvocation =>
+                      inv.callId === event.callId
+                        ? {
+                            ...inv,
+                            status: event.ok
+                              ? ("success" as const)
+                              : ("error" as const),
+                            summary: event.summary,
+                            durationMs: event.durationMs,
+                            ...(event.data ? { data: event.data } : {}),
+                            ...(event.errorCode ? { errorCode: event.errorCode } : {}),
+                          }
+                        : inv;
+                    if (!msg.versions) {
+                      return {
+                        ...msg,
+                        toolInvocations: (msg.toolInvocations ?? []).map(applyResult),
+                      };
+                    }
+                    const versions = msg.versions.map((v) => {
                       if (v.id !== versionId) return v;
-                      const existing = v.toolInvocations ?? [];
-                      const updated = existing.map((inv) =>
-                        inv.callId === event.callId
-                          ? {
-                              ...inv,
-                              status: event.ok
-                                ? ("success" as const)
-                                : ("error" as const),
-                              summary: event.summary,
-                              durationMs: event.durationMs,
-                            }
-                          : inv,
-                      );
-                      return { ...v, toolInvocations: updated };
+                      return {
+                        ...v,
+                        toolInvocations: (v.toolInvocations ?? []).map(applyResult),
+                      };
                     });
                     const activeVersion = versions?.find((v) => v.id === versionId);
                     return {
@@ -1610,6 +1687,26 @@ export function NexaWorkspaceProvider({
                 };
               }),
             );
+            if (isReconnectErrorCode(event.errorCode)) {
+              setBanner({
+                id: createClientId(),
+                tone: "warning",
+                title: t.connectors.bannerTitle,
+                description:
+                  event.errorCode === "CONNECTOR_AUTH_INVALID"
+                    ? t.connectors.toolAuthInvalid
+                    : t.connectors.toolNotConnected,
+                actionLabel: t.connectors.bannerAction,
+                actionKind: "connect-github",
+              });
+            } else if (event.errorCode === "CONNECTOR_PROPOSAL_LIMIT") {
+              setBanner({
+                id: createClientId(),
+                tone: "info",
+                title: t.connectors.bannerTitle,
+                description: t.connectors.toolProposalLimit,
+              });
+            }
           } else if (event.type === "citations") {
             const targetConvId = resolvedConvId;
             setConversations((prev) =>
@@ -1621,7 +1718,14 @@ export function NexaWorkspaceProvider({
                     if (msg.id !== params.assistantMessageId || msg.role !== "assistant") {
                       return msg;
                     }
-                    const versions = msg.versions?.map((v) =>
+                    if (!msg.versions) {
+                      return {
+                        ...msg,
+                        citations: event.citations,
+                        ...(event.searchQueries ? { searchQueries: event.searchQueries } : {}),
+                      };
+                    }
+                    const versions = msg.versions.map((v) =>
                       v.id === versionId
                         ? {
                             ...v,
@@ -1828,6 +1932,12 @@ export function NexaWorkspaceProvider({
       t.chat.supabaseSetupDesc,
       t.chat.supabaseSetupTitle,
       t.chat.truncatedReplyDesc,
+      t.connectors.bannerAction,
+      t.connectors.bannerTitle,
+      t.connectors.toolAuthInvalid,
+      t.connectors.toolNotConnected,
+      t.connectors.toolProposalLimit,
+      commitConnectorContexts,
       t.profile.signIn,
     ],
   );
@@ -1848,6 +1958,16 @@ export function NexaWorkspaceProvider({
 
       const nowIso = new Date().toISOString();
       const targetConversationId = activeConversationId ?? createClientId();
+      if (activeConversationId === null) {
+        // First message of a new chat: bind the draft attachment to this conversation only.
+        commitConnectorContexts(
+          moveConnectorContext(
+            connectorContextsRef.current,
+            NEW_CHAT_KEY,
+            targetConversationId,
+          ),
+        );
+      }
       const existingConversation = conversations.find(
         (c) => c.id === targetConversationId,
       );
@@ -2060,6 +2180,7 @@ export function NexaWorkspaceProvider({
     [
       activeConversationId,
       attachments,
+      commitConnectorContexts,
       composerDraft,
       conversations,
       executeChatStream,
@@ -2474,6 +2595,22 @@ export function NexaWorkspaceProvider({
     toast.success(t.settings.workspaceClearedToast);
   }, [conversations, isAuthenticated, stopGeneration, t.settings.workspaceClearedToast]);
 
+  const connectorContext =
+    connectorContexts[activeConversationId ?? NEW_CHAT_KEY] ?? null;
+
+  const setConnectorContext = useCallback(
+    (next: ConnectorChatContext | null) => {
+      commitConnectorContexts(
+        withConnectorContext(
+          connectorContextsRef.current,
+          activeConversationId ?? NEW_CHAT_KEY,
+          next,
+        ),
+      );
+    },
+    [activeConversationId, commitConnectorContexts],
+  );
+
   const value = useMemo<NexaWorkspaceContextValue>(
     () => ({
       supabaseConfigured,
@@ -2550,6 +2687,10 @@ export function NexaWorkspaceProvider({
       personaStudioOpen,
       openPersonaStudio,
       closePersonaStudio,
+      connectorContext,
+      setConnectorContext,
+      connectorDialogOpen,
+      setConnectorDialogOpen,
     }),
     [
       supabaseConfigured,
@@ -2621,6 +2762,9 @@ export function NexaWorkspaceProvider({
       openPersonaStudio,
       closePersonaStudio,
       closeCommandPalette,
+      connectorContext,
+      setConnectorContext,
+      connectorDialogOpen,
     ],
   );
 

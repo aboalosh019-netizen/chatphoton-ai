@@ -19,6 +19,9 @@ export type ConnectorProposalUiFile = {
 export type ConnectorProposalUiPayload = {
   kind: "connector_proposal";
   proposalId: string;
+  /** Always set by the server; optional only for payloads persisted before Stage 3. */
+  owner?: string;
+  repo?: string;
   title: string;
   baseBranch: string;
   targetBranch: string;

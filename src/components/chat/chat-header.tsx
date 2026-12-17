@@ -4,6 +4,7 @@ import {
   ChevronDown,
   Clock,
   Command,
+  GitBranch,
   Laptop,
   Languages,
   LogIn,
@@ -64,6 +65,7 @@ export function ChatHeader() {
     deleteConversation,
     setMobileSidebarOpen,
     setSettingsOpen,
+    setConnectorDialogOpen,
     userProfile,
     accountUsage,
     supabaseConfigured,
@@ -377,6 +379,13 @@ export function ChatHeader() {
                     <ShieldCheck className="text-accent-blue size-4" />
                     <span>{t.nav.admin}</span>
                   </Link>
+                </DropdownMenuItem>
+              )}
+
+              {userProfile.isAuthenticated && (
+                <DropdownMenuItem onSelect={() => setConnectorDialogOpen(true)}>
+                  <GitBranch className="size-4" />
+                  <span>{t.connectors.openDialogLabel}</span>
                 </DropdownMenuItem>
               )}
 

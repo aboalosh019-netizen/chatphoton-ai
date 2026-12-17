@@ -122,7 +122,8 @@ export type BannerActionKind =
   | "retry-load"
   | "regenerate"
   | "sign-in"
-  | "upgrade-pricing";
+  | "upgrade-pricing"
+  | "connect-github";
 
 export interface BannerUpgradePromptMeta {
   readonly kind: "pro_required" | "quota_exceeded";

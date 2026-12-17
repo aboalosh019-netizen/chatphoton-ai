@@ -639,6 +639,8 @@ function createProposeEditTool(runtime: ConnectorToolRuntime): ScopedFunctionToo
         uiPayload: {
           kind: "connector_proposal",
           proposalId: data.id,
+          owner,
+          repo,
           title: args.data.title,
           baseBranch: branch,
           targetBranch,

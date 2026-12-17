@@ -22,6 +22,8 @@ import {
   type PreviewableAttachment,
 } from "@/components/chat/attachment-preview-dialog";
 import { MarkdownRenderer } from "@/components/chat/markdown-renderer";
+import { ConnectedProposalCards } from "@/components/connectors/connected-proposal-cards";
+import { collectProposalSeeds } from "@/components/connectors/proposal-data";
 import {
   GroundingCitationsBar,
   ToolActivityTrace,
@@ -499,6 +501,10 @@ function MessageBubbleImpl({
 
         {toolInvocations && toolInvocations.length > 0 && (
           <ToolActivityTrace invocations={toolInvocations} />
+        )}
+
+        {toolInvocations && collectProposalSeeds(toolInvocations).length > 0 && (
+          <ConnectedProposalCards invocations={toolInvocations} />
         )}
 
         {content ? (
