@@ -638,6 +638,17 @@ export interface Dictionary {
     readonly toolProposalLimit: string;
     readonly bannerTitle: string;
     readonly bannerAction: string;
+    readonly oauthConnectButton: string;
+    readonly oauthRedirecting: string;
+    readonly oauthHint: string;
+    readonly manualToggle: string;
+    readonly oauthConnected: string;
+    readonly oauthErrorTitle: string;
+    readonly oauthErrorDenied: string;
+    readonly oauthErrorState: string;
+    readonly oauthErrorScope: string;
+    readonly oauthErrorUnavailable: string;
+    readonly oauthErrorGeneric: string;
   };
 }
 
@@ -1376,6 +1387,17 @@ export const dictionaries: Record<Locale, Dictionary> = {
       toolProposalLimit: "Proposal limit reached for this reply. Approve or reject the existing proposals first.",
       bannerTitle: "GitHub connector",
       bannerAction: "Connect GitHub",
+      oauthConnectButton: "Connect with GitHub",
+      oauthRedirecting: "Redirecting to GitHub…",
+      oauthHint: "Recommended. Approve access on GitHub and you’ll be brought right back.",
+      manualToggle: "Or connect manually with a token",
+      oauthConnected: "GitHub connected successfully.",
+      oauthErrorTitle: "GitHub connection failed",
+      oauthErrorDenied: "GitHub access was not granted. You can try again at any time.",
+      oauthErrorState: "The GitHub sign-in session expired or was invalid. Please try again.",
+      oauthErrorScope: "GitHub did not grant repository access. Approve the requested permissions and try again.",
+      oauthErrorUnavailable: "Quick connect is not available right now. You can connect with a token instead.",
+      oauthErrorGeneric: "Could not connect GitHub. Please try again.",
     },
   },
   ar: {
@@ -2110,6 +2132,17 @@ export const dictionaries: Record<Locale, Dictionary> = {
       toolProposalLimit: "تم بلوغ حد الاقتراحات في هذا الرد. اعتمد الاقتراحات الحالية أو ارفضها أولًا.",
       bannerTitle: "موصل GitHub",
       bannerAction: "ربط GitHub",
+      oauthConnectButton: "الربط السريع عبر GitHub",
+      oauthRedirecting: "جارٍ التحويل إلى GitHub…",
+      oauthHint: "الخيار الموصى به. وافق على الوصول في GitHub وستعود إلى هنا مباشرة.",
+      manualToggle: "أو الربط يدوياً عبر Token",
+      oauthConnected: "تم ربط GitHub بنجاح.",
+      oauthErrorTitle: "تعذّر ربط GitHub",
+      oauthErrorDenied: "لم يتم منح الوصول في GitHub. يمكنك المحاولة مرة أخرى في أي وقت.",
+      oauthErrorState: "انتهت صلاحية جلسة تسجيل الدخول إلى GitHub أو أنها غير صالحة. يُرجى المحاولة مرة أخرى.",
+      oauthErrorScope: "لم يمنح GitHub صلاحية الوصول إلى المستودعات. وافق على الأذونات المطلوبة ثم حاول مرة أخرى.",
+      oauthErrorUnavailable: "الربط السريع غير متاح حالياً. يمكنك الربط باستخدام Token بدلاً من ذلك.",
+      oauthErrorGeneric: "تعذّر ربط GitHub. يُرجى المحاولة مرة أخرى.",
     },
   },
 };

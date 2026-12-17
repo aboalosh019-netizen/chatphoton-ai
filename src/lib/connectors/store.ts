@@ -30,7 +30,7 @@ export function isMissingConnectorSchemaError(
 
 /** Non-secret columns only: safe to read for status responses. */
 export const CONNECTOR_PUBLIC_COLUMNS =
-  "account_login, account_avatar_url, scopes, updated_at";
+  "auth_type, account_login, account_avatar_url, scopes, updated_at";
 
 const CONNECTOR_SECRET_COLUMNS =
   "account_login, encrypted_token, token_iv, token_auth_tag, key_version";

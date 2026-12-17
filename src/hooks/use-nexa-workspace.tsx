@@ -26,6 +26,11 @@ import {
   type ConnectorChatContext,
   type ConnectorContextMap,
 } from "@/components/connectors/connector-context";
+import { refreshConnectionStatus } from "@/components/connectors/connection-store";
+import {
+  consumeGitHubOAuthCallbackParams,
+  describeGitHubOAuthReason,
+} from "@/components/connectors/oauth-callback";
 import {
   DEFAULT_MODEL_ID,
   getModelById,
@@ -354,6 +359,38 @@ export function NexaWorkspaceProvider({
     setConnectorContexts(next);
     saveConnectorContextMap(next);
   }, []);
+
+  // One-click GitHub OAuth return: `?github_oauth=connected|error&reason=…`.
+  // Consumed once on load: refresh the connector status, show a localized
+  // banner, and strip the params from the URL without a reload.
+  const connectorStrings = t.connectors;
+  const oauthCallbackHandledRef = useRef(false);
+  useEffect(() => {
+    if (oauthCallbackHandledRef.current) return;
+    oauthCallbackHandledRef.current = true;
+    const outcome = consumeGitHubOAuthCallbackParams();
+    if (!outcome) return;
+    const oauthBanner: WorkspaceBanner =
+      outcome.status === "connected"
+        ? {
+            id: createClientId(),
+            tone: "info",
+            title: connectorStrings.bannerTitle,
+            description: connectorStrings.oauthConnected,
+          }
+        : {
+            id: createClientId(),
+            tone: "warning",
+            title: connectorStrings.oauthErrorTitle,
+            description: describeGitHubOAuthReason(outcome.reason, connectorStrings),
+            actionLabel: connectorStrings.bannerAction,
+            actionKind: "connect-github",
+          };
+    // Show the banner once the connector status has been refreshed (the
+    // store resolves even on failure, so the banner always appears).
+    const show = () => setBanner(oauthBanner);
+    void refreshConnectionStatus().then(show, show);
+  }, [connectorStrings]);
 
   const openCommandPalette = useCallback(() => setCommandPaletteOpen(true), []);
   const closeCommandPalette = useCallback(() => setCommandPaletteOpen(false), []);

@@ -30,6 +30,24 @@ export interface GitHubStatus {
   readonly scopes: readonly string[];
   readonly updatedAt: string | null;
   readonly permissionCheck?: "oauth_scopes" | "per_repository";
+  /** How the stored credential was obtained (`null` when disconnected). */
+  readonly authType?: "pat" | "oauth" | null;
+  /** `true` when the server can run the one-click GitHub OAuth flow. */
+  readonly oauthAvailable?: boolean;
+}
+
+export const GITHUB_OAUTH_START_PATH = `${BASE}/oauth/start` as const;
+
+/**
+ * Same-origin navigation target that starts the one-click OAuth flow. Only the
+ * current internal path is sent as `returnTo`; the server re-sanitizes it.
+ */
+export function buildGitHubOAuthStartHref(returnTo: string): string {
+  const safe =
+    returnTo.startsWith("/") && !returnTo.startsWith("//") && !returnTo.includes("\\")
+      ? returnTo
+      : "/";
+  return `${GITHUB_OAUTH_START_PATH}?returnTo=${encodeURIComponent(safe)}`;
 }
 
 export interface GitHubRepoSummary {

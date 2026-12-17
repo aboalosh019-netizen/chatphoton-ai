@@ -17,6 +17,7 @@ import {
   type ConnectorError,
   type GitHubConnectorClient,
 } from "@/lib/connectors/github-client";
+import { isGitHubOAuthAvailable } from "@/lib/connectors/github-oauth";
 import {
   countUnifiedDiffChanges,
   isProposalExpired,
@@ -29,6 +30,7 @@ import {
   loadGitHubConnectorCredential,
   type DbErrorLike,
 } from "@/lib/connectors/store";
+import type { ConnectorAuthType } from "@/lib/connectors/types";
 import {
   connectGitHubPatSchema,
   githubRepoIdentifierObjectSchema,
@@ -187,20 +189,30 @@ export interface GitHubConnectorStatusDto {
   readonly avatarUrl: string | null;
   readonly scopes: readonly string[];
   readonly updatedAt: string | null;
+  /** How the stored credential was obtained; `null` when disconnected. */
+  readonly authType: ConnectorAuthType | null;
+  /** `true` only when both GitHub OAuth App credentials are configured. */
+  readonly oauthAvailable: boolean;
 }
 
-const DISCONNECTED_STATUS: GitHubConnectorStatusDto = {
+const disconnectedStatus = (env: NodeJS.ProcessEnv): GitHubConnectorStatusDto => ({
   connected: false,
   accountLogin: null,
   avatarUrl: null,
   scopes: [],
   updatedAt: null,
-};
+  authType: null,
+  oauthAvailable: isGitHubOAuthAvailable(env),
+});
+
+const toAuthType = (value: unknown): ConnectorAuthType =>
+  value === "oauth" ? "oauth" : "pat";
 
 export async function getGitHubConnectorStatus(deps?: GitHubConnectorDependencies) {
   const auth = await authenticate(deps);
   if (!auth.ok) return auth.response;
-  if (!isConnectorEncryptionConfigured(envOf(deps))) return notConfigured();
+  const env = envOf(deps);
+  if (!isConnectorEncryptionConfigured(env)) return notConfigured();
 
   const { data, error } = await auth.supabase
     .from("user_connectors")
@@ -210,7 +222,7 @@ export async function getGitHubConnectorStatus(deps?: GitHubConnectorDependencie
     .maybeSingle();
 
   if (error) return dbFailure(error, "DB_READ_FAILED");
-  if (!data) return json(DISCONNECTED_STATUS);
+  if (!data) return json(disconnectedStatus(env));
 
   const status: GitHubConnectorStatusDto = {
     connected: true,
@@ -218,6 +230,8 @@ export async function getGitHubConnectorStatus(deps?: GitHubConnectorDependencie
     avatarUrl: data.account_avatar_url,
     scopes: Array.isArray(data.scopes) ? data.scopes : [],
     updatedAt: data.updated_at,
+    authType: toAuthType(data.auth_type),
+    oauthAvailable: isGitHubOAuthAvailable(env),
   };
   return json(status);
 }
@@ -336,6 +350,8 @@ export async function connectGitHubConnector(
     avatarUrl: data.account_avatar_url,
     scopes: Array.isArray(data.scopes) ? data.scopes : [],
     updatedAt: data.updated_at,
+    authType: toAuthType(data.auth_type),
+    oauthAvailable: isGitHubOAuthAvailable(env),
     permissionCheck: usesScopeHeader ? "oauth_scopes" : "per_repository",
   });
 }
@@ -360,7 +376,7 @@ export async function disconnectGitHubConnector(
     .eq("provider", "github");
 
   if (error) return dbFailure(error, "DB_WRITE_FAILED");
-  return json(DISCONNECTED_STATUS);
+  return json(disconnectedStatus(envOf(deps)));
 }
 
 // ---------------------------------------------------------------------------

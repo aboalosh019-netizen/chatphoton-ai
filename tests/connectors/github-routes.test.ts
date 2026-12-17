@@ -203,7 +203,16 @@ describe("connect / status / disconnect", () => {
 
     const status = await getGitHubConnectorStatus(d);
     const statusBody = await status.json();
-    expect(Object.keys(statusBody).sort()).toEqual(["accountLogin", "avatarUrl", "connected", "scopes", "updatedAt"]);
+    expect(Object.keys(statusBody).sort()).toEqual([
+      "accountLogin",
+      "authType",
+      "avatarUrl",
+      "connected",
+      "oauthAvailable",
+      "scopes",
+      "updatedAt",
+    ]);
+    expect(statusBody).toMatchObject({ authType: "pat", oauthAvailable: false });
     const serialized = JSON.stringify(statusBody);
     for (const secret of [CLASSIC_PAT, row.encrypted_token, row.token_iv, row.token_auth_tag]) {
       expect(serialized).not.toContain(String(secret));
