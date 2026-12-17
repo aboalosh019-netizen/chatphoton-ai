@@ -288,6 +288,49 @@
     transition-duration: var(--duration-fast);
   }
 
+  /* Remove the 300ms tap delay on touch devices without disabling zoom. */
+  a,
+  button,
+  [role="button"],
+  [role="tab"],
+  [role="menuitem"],
+  label,
+  summary {
+    touch-action: manipulation;
+  }
+
+  /* Programmatic focus targets (skip-link destinations) need no ring. */
+  [tabindex="-1"]:focus:not(:focus-visible) {
+    outline: none;
+  }
+
+  /*
+   * RTL safety net: code, diffs and keyboard glyphs always read
+   * left-to-right inside Arabic layouts, even when a component forgets an
+   * explicit dir="ltr". `isolate` keeps surrounding Arabic text ordering
+   * intact around inline code.
+   */
+  html[dir="rtl"] :where(pre, code, kbd, samp) {
+    direction: ltr;
+    unicode-bidi: isolate;
+  }
+
+  html[dir="rtl"] :where(pre) {
+    text-align: left;
+  }
+
+  /* Letter-spacing breaks Arabic letter joining; neutralise wide tracking. */
+  html[dir="rtl"]
+    :where(
+      .tracking-tight,
+      .tracking-wide,
+      .tracking-wider,
+      .tracking-widest,
+      [class*="tracking-["]
+    ) {
+    letter-spacing: 0;
+  }
+
   /* Thin, theme-aware scrollbars. */
   * {
     scrollbar-width: thin;
@@ -480,6 +523,42 @@
 
 html[dir="rtl"] .cp-prose {
   line-height: 1.85;
+}
+
+/* Long URLs / IDs in prose reflow instead of forcing horizontal scroll. */
+.cp-prose :where(p, li, td, th, blockquote) {
+  overflow-wrap: anywhere;
+}
+
+/* Skip link: visually hidden until keyboard-focused. */
+.cp-skip-link {
+  position: fixed;
+  inset-inline-start: 0.75rem;
+  top: 0.75rem;
+  z-index: 1000;
+  padding: 0.625rem 1rem;
+  border-radius: var(--radius-lg);
+  background-color: var(--primary);
+  color: var(--primary-foreground);
+  font-size: 0.875rem;
+  font-weight: 600;
+  box-shadow: var(--elevation-3);
+  transform: translateY(calc(-100% - 1rem));
+  transition: transform var(--duration-fast) var(--ease-smooth);
+}
+
+.cp-skip-link:focus-visible {
+  transform: translateY(0);
+  outline: 2px solid var(--foreground);
+  outline-offset: 2px;
+}
+
+/* Windows High Contrast / forced colors: keep focus indicators visible. */
+@media (forced-colors: active) {
+  :focus-visible {
+    outline: 2px solid Highlight !important;
+    outline-offset: 2px;
+  }
 }
 
 /* Project Studio: live-building scan line */

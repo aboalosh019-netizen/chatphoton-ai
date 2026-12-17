@@ -437,7 +437,7 @@ export function StudioArtifactStage({
         >
           <Lock className="size-3 shrink-0 text-emerald-400/70" aria-hidden="true" />
           <span className="truncate">
-            <span className="text-white/30">studio://</span>
+            <span className="text-white/45">studio://</span>
             {filename}
           </span>
           {isStreaming ? (
@@ -531,7 +531,7 @@ export function StudioArtifactStage({
               >
                 <span dir="ltr">v{version.versionNumber}</span>
                 {version.id === latestVersionId ? (
-                  <span className="rounded bg-emerald-500/15 px-1 text-[9px] font-semibold uppercase text-emerald-300">
+                  <span className="rounded bg-emerald-500/15 px-1 text-[10px] font-semibold uppercase text-emerald-300">
                     {labels.latest}
                   </span>
                 ) : null}

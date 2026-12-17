@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono, IBM_Plex_Sans_Arabic } from "next/font/google";
 import type { ReactNode } from "react";
 
+import { SkipLink } from "@/components/a11y/skip-link";
 import { TermsModal } from "@/components/legal/terms-modal";
 import { LocaleProvider } from "@/components/providers/locale-provider";
 import { ThemeProvider } from "@/components/providers/theme-provider";
@@ -108,6 +109,7 @@ export default function RootLayout({
         <ThemeProvider>
           <LocaleProvider>
             <TooltipProvider delayDuration={300}>
+              <SkipLink />
               {children}
               <TermsModal />
               <Toaster position="top-center" />

@@ -134,17 +134,17 @@ function FileRow({ file }: { readonly file: ProposalFile }) {
         {file.sensitive ? (
           <span
             data-testid="sensitive-badge"
-            className="bg-warning/15 text-warning inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold"
+            className="bg-warning/15 text-warning inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold"
           >
             <ShieldAlert className="size-3" aria-hidden="true" />
             {c.proposalSensitiveBadge}
           </span>
         ) : null}
-        <span className="text-muted-foreground shrink-0 text-[10px]">{actionLabel}</span>
-        <span dir="ltr" className="text-success shrink-0 font-mono text-[10px]">
+        <span className="text-muted-foreground shrink-0 text-[11px]">{actionLabel}</span>
+        <span dir="ltr" className="text-success shrink-0 font-mono text-[11px]">
           +{file.additions}
         </span>
-        <span dir="ltr" className="text-destructive shrink-0 font-mono text-[10px]">
+        <span dir="ltr" className="text-destructive shrink-0 font-mono text-[11px]">
           −{file.deletions}
         </span>
       </button>
@@ -300,7 +300,7 @@ export function ProposalCard({ seed, onRequestFresh, onReconnect }: ProposalCard
       <header className="border-border flex items-start gap-2 border-b px-3 py-2.5">
         <GitPullRequest className="text-accent-blue mt-0.5 size-4 shrink-0" aria-hidden="true" />
         <div className="min-w-0 flex-1">
-          <p className="text-muted-foreground text-[10px] font-medium tracking-wide uppercase">
+          <p className="text-muted-foreground text-[11px] font-medium tracking-wide uppercase">
             {c.proposalCardLabel}
           </p>
           <h4 id={headingId} dir="auto" className="text-foreground text-sm font-semibold break-words">
@@ -337,7 +337,7 @@ export function ProposalCard({ seed, onRequestFresh, onReconnect }: ProposalCard
           <span
             data-testid="proposal-status"
             className={cn(
-              "inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold",
+              "inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold",
               effectiveStatus === "applied" || effectiveStatus === "applied_unpersisted"
                 ? "bg-success/15 text-success"
                 : effectiveStatus === "rejected"

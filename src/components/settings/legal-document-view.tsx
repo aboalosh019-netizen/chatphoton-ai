@@ -90,7 +90,7 @@ export function LegalDocumentView({
       </header>
 
       {/* Main legal body */}
-      <main className="mx-auto w-full max-w-3xl flex-1 space-y-6 px-4 py-8 sm:px-6 sm:py-10">
+      <main id="main-content" tabIndex={-1} className="mx-auto outline-none w-full max-w-3xl flex-1 space-y-6 px-4 py-8 sm:px-6 sm:py-10">
         <div className="space-y-2">
           <div className="flex items-center gap-2">
             <span className="bg-primary/15 text-primary flex size-8 items-center justify-center rounded-xl">

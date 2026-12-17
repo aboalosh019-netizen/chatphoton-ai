@@ -178,7 +178,7 @@ function MemoryRefreshDialogBody({
           rows={3}
           dir="auto"
           placeholder={labels.memoryRefreshNotePlaceholder}
-          className="mt-1 block w-full resize-none rounded-xl border border-white/[0.08] bg-white/[0.03] px-3 py-2 text-xs leading-relaxed text-white placeholder:text-white/30 focus:border-violet-400/40 focus:outline-none"
+          className="mt-1 block w-full resize-none rounded-xl border border-white/[0.08] bg-white/[0.03] px-3 py-2 text-xs leading-relaxed text-white placeholder:text-white/40 focus:border-violet-400/40 focus:outline-none"
         />
 
         <div className="mt-4 flex flex-wrap justify-end gap-2">
@@ -226,7 +226,7 @@ export function MemoryCheckpointDivider({
         <span aria-hidden="true" className="h-px flex-1 bg-gradient-to-l from-transparent to-emerald-400/30" />
       </div>
       {checkpoint.summary ? (
-        <p dir="auto" className="mx-auto max-w-[90%] truncate text-center text-[11px] text-white/35" title={checkpoint.summary}>
+        <p dir="auto" className="mx-auto max-w-[90%] truncate text-center text-[11px] text-white/55" title={checkpoint.summary}>
           {checkpoint.summary}
         </p>
       ) : null}

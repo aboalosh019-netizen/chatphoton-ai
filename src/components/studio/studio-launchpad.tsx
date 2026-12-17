@@ -179,7 +179,7 @@ export function StudioLaunchpad({
               aria-label={labels.promptPlaceholder}
               rows={3}
               dir="auto"
-              className="block max-h-60 min-h-[84px] w-full resize-none bg-transparent px-2 py-1.5 text-[15px] leading-relaxed text-white placeholder:text-white/30 focus:outline-none"
+              className="block max-h-60 min-h-[84px] w-full resize-none bg-transparent px-2 py-1.5 text-base leading-relaxed sm:text-[15px] text-white placeholder:text-white/40 focus:outline-none"
             />
             <div className="mt-2 flex items-center justify-between gap-2">
               <StudioModelSelect
@@ -204,7 +204,7 @@ export function StudioLaunchpad({
             <div className="mb-3 flex min-w-0 items-center justify-between gap-2">
               <p
                 className={cn(
-                  "min-w-0 truncate text-[11px] font-medium text-white/35",
+                  "min-w-0 truncate text-[11px] font-medium text-white/55",
                   locale !== "ar" && "uppercase tracking-[0.18em]",
                 )}
               >
@@ -253,7 +253,7 @@ export function StudioLaunchpad({
         <div className="mt-10 w-full">
           <p
             className={cn(
-              "mb-3 text-center text-[11px] font-medium text-white/35",
+              "mb-3 text-center text-[11px] font-medium text-white/55",
               locale !== "ar" && "uppercase tracking-[0.18em]",
             )}
           >

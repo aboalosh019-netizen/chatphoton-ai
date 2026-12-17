@@ -139,7 +139,7 @@ export function StudioProjectsDrawer({
               onChange={(e) => setQuery(e.target.value)}
               placeholder={labels.searchProjects}
               dir="auto"
-              className="min-w-0 flex-1 bg-transparent text-xs text-white placeholder:text-white/30 focus:outline-none"
+              className="min-w-0 flex-1 bg-transparent text-xs text-white placeholder:text-white/40 focus:outline-none"
             />
           </label>
         </div>

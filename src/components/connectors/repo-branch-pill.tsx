@@ -382,13 +382,13 @@ export function RepoBranchPill({
                           {repo.fullName}
                         </span>
                         {repo.isPrivate ? (
-                          <span className="text-muted-foreground inline-flex items-center gap-0.5 text-[10px]">
+                          <span className="text-muted-foreground inline-flex items-center gap-0.5 text-[11px]">
                             <Lock className="size-3" aria-hidden="true" />
                             {c.pillPrivate}
                           </span>
                         ) : null}
                         {repo.canPush === false ? (
-                          <span className="text-warning text-[10px]">{c.pillReadOnly}</span>
+                          <span className="text-warning text-[11px]">{c.pillReadOnly}</span>
                         ) : null}
                       </button>
                     </li>
@@ -414,7 +414,7 @@ export function RepoBranchPill({
                           {branch.name}
                         </span>
                         {branch.isProtected ? (
-                          <span className="text-muted-foreground text-[10px]">{c.pillProtected}</span>
+                          <span className="text-muted-foreground text-[11px]">{c.pillProtected}</span>
                         ) : null}
                       </button>
                     </li>
