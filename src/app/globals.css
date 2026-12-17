@@ -693,7 +693,20 @@ html[dir="rtl"] .cp-prose {
 }
 
 .cp-code-frame > :first-child {
-  background-color: oklch(from var(--foreground) l c h / 4%);
+  background-color: oklch(from var(--foreground) l c h / 3%);
+}
+
+/* Light theme: keep the code frame crisp rather than grey-on-grey. */
+:root:not(.dark) .cp-code-frame {
+  background-color: var(--card);
+}
+
+:root:not(.dark) .cp-code-frame > :first-child {
+  background-color: var(--surface-sunken);
+}
+
+:root:not(.dark) .cp-code-frame pre > span[aria-hidden="true"] {
+  background-color: var(--card);
 }
 
 /* Studio chrome: preview frame window. */
