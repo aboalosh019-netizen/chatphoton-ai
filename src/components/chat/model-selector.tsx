@@ -207,7 +207,7 @@ export function ModelSelector({
                     </span>
 
                     {proRequired ? (
-                      <span className="border-primary/35 bg-primary/15 text-primary inline-flex items-center gap-0.5 rounded px-1 py-0.1 text-[9px] font-semibold shrink-0">
+                      <span className="border-primary/35 bg-primary/15 text-primary inline-flex items-center gap-0.5 rounded px-1 py-0.1 text-[10px] font-semibold shrink-0">
                         {lockedForUser ? (
                           <Lock className="size-2" />
                         ) : (
@@ -216,13 +216,13 @@ export function ModelSelector({
                         <span>{t.header.proBadge}</span>
                       </span>
                     ) : !isRetryPopover ? (
-                      <span className="bg-muted text-muted-foreground rounded px-1 py-0.1 text-[9px] font-medium shrink-0">
+                      <span className="bg-muted text-muted-foreground rounded px-1 py-0.1 text-[10px] font-medium shrink-0">
                         {categoryLabels[model.category]}
                       </span>
                     ) : null}
 
                     {uncensored && (
-                      <span className="border-accent-blue/35 bg-accent-blue/15 text-accent-blue rounded border px-1 py-0.1 text-[9px] font-medium shrink-0">
+                      <span className="border-accent-blue/35 bg-accent-blue/15 text-accent-blue rounded border px-1 py-0.1 text-[10px] font-medium shrink-0">
                         {t.header.uncensoredBadge}
                       </span>
                     )}

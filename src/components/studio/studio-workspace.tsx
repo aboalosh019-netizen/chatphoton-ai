@@ -278,7 +278,7 @@ function PhaseTracker({
                 current && "border-violet-400/40 bg-violet-500/15 text-violet-100",
                 done && !current && "border-emerald-400/25 bg-emerald-500/10 text-emerald-200",
                 status === "stopped" && step.key === "ready" && "border-amber-400/30 bg-amber-500/10 text-amber-200",
-                !current && !done && "border-white/[0.07] text-white/35",
+                !current && !done && "border-white/[0.07] text-white/50",
               )}
             >
               {current ? (
@@ -398,7 +398,7 @@ function AssistantTurn({
         ) : null}
 
         {message.status === "done" && !project && message.content.trim() ? (
-          <p className="text-[11px] text-white/35">{labels.noCodeNotice}</p>
+          <p className="text-[11px] text-white/55">{labels.noCodeNotice}</p>
         ) : null}
       </div>
     </div>
@@ -1458,6 +1458,7 @@ export function StudioWorkspace() {
         onDelete={removeProject}
       />
 
+      <main id="main-content" tabIndex={-1} className="flex min-h-0 flex-1 flex-col outline-none">
       {loadingProject ? (
         <div className="flex min-h-0 flex-1 items-center justify-center gap-2 text-xs text-white/50" aria-live="polite">
           <Loader2 className="size-4 animate-spin" aria-hidden="true" />
@@ -1588,7 +1589,7 @@ export function StudioWorkspace() {
                   ) : message.role === "user" ? (
                     <div key={message.id} className="studio-enter flex justify-end">
                       <div className="max-w-[88%] space-y-1">
-                        <p className="text-end text-[11px] font-medium text-white/35">{labels.you}</p>
+                        <p className="text-end text-[11px] font-medium text-white/50">{labels.you}</p>
                         <p
                           dir="auto"
                           className="whitespace-pre-wrap break-words rounded-2xl rounded-se-md bg-white/[0.07] px-3.5 py-2.5 text-[13px] leading-relaxed text-white/90 ring-1 ring-white/[0.06]"
@@ -1653,7 +1654,7 @@ export function StudioWorkspace() {
                     aria-label={labels.followUpPlaceholder}
                     rows={2}
                     dir="auto"
-                    className="block max-h-40 min-h-[52px] w-full resize-none bg-transparent px-1.5 py-1 text-[13px] leading-relaxed text-white placeholder:text-white/30 focus:outline-none"
+                    className="block max-h-40 min-h-[52px] w-full resize-none bg-transparent px-1.5 py-1 text-base leading-relaxed sm:text-[13px] text-white placeholder:text-white/40 focus:outline-none"
                   />
                   <div className="mt-1.5 flex items-center justify-between gap-2">
                     <StudioModelSelect
@@ -1710,6 +1711,7 @@ export function StudioWorkspace() {
           </div>
         </div>
       )}
+      </main>
     </div>
   );
 }

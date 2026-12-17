@@ -28,6 +28,7 @@ export interface StudioQuickRefineItem {
 export interface Dictionary {
   readonly localeLabel: string;
   readonly switchLanguageLabel: string;
+  readonly skipToContentLabel: string;
   readonly nav: {
     readonly newChat: string;
     readonly searchPlaceholder: string;
@@ -667,6 +668,7 @@ export const dictionaries: Record<Locale, Dictionary> = {
   en: {
     localeLabel: "English",
     switchLanguageLabel: "العربية",
+    skipToContentLabel: "Skip to main content",
     nav: {
       newChat: "New chat",
       searchPlaceholder: "Search conversations…",
@@ -1425,6 +1427,7 @@ export const dictionaries: Record<Locale, Dictionary> = {
   ar: {
     localeLabel: "العربية",
     switchLanguageLabel: "English",
+    skipToContentLabel: "انتقل إلى المحتوى الرئيسي",
     nav: {
       newChat: "محادثة جديدة",
       searchPlaceholder: "ابحث في المحادثات…",

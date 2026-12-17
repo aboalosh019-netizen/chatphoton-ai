@@ -378,17 +378,17 @@ export function RepoBranchPill({
                         onClick={() => void loadBranches(repo)}
                         className="hover:bg-muted focus-visible:ring-ring flex min-h-11 w-full items-center gap-2 rounded-md px-2 py-1.5 text-start outline-none focus-visible:ring-2 sm:min-h-9"
                       >
-                        <span dir="ltr" className="min-w-0 flex-1 truncate font-mono text-xs">
+                        <span dir="ltr" title={repo.fullName} className="min-w-0 flex-1 truncate text-left font-mono text-xs rtl:text-right">
                           {repo.fullName}
                         </span>
                         {repo.isPrivate ? (
-                          <span className="text-muted-foreground inline-flex items-center gap-0.5 text-[10px]">
+                          <span className="text-muted-foreground inline-flex items-center gap-0.5 text-[11px]">
                             <Lock className="size-3" aria-hidden="true" />
                             {c.pillPrivate}
                           </span>
                         ) : null}
                         {repo.canPush === false ? (
-                          <span className="text-warning text-[10px]">{c.pillReadOnly}</span>
+                          <span className="text-warning text-[11px]">{c.pillReadOnly}</span>
                         ) : null}
                       </button>
                     </li>
@@ -410,11 +410,11 @@ export function RepoBranchPill({
                         className="hover:bg-muted focus-visible:ring-ring flex min-h-11 w-full items-center gap-2 rounded-md px-2 py-1.5 text-start outline-none focus-visible:ring-2 sm:min-h-9"
                       >
                         <GitBranch className="text-muted-foreground size-3.5 shrink-0" aria-hidden="true" />
-                        <span dir="ltr" className="min-w-0 flex-1 truncate font-mono text-xs">
+                        <span dir="ltr" title={branch.name} className="min-w-0 flex-1 truncate text-left font-mono text-xs rtl:text-right">
                           {branch.name}
                         </span>
                         {branch.isProtected ? (
-                          <span className="text-muted-foreground text-[10px]">{c.pillProtected}</span>
+                          <span className="text-muted-foreground text-[11px]">{c.pillProtected}</span>
                         ) : null}
                       </button>
                     </li>

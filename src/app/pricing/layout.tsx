@@ -13,7 +13,7 @@ async function PublicPricingShell({
   return (
     <NexaWorkspaceProvider bootstrap={bootstrap}>
       <div className="bg-background text-foreground flex min-h-dvh w-full overflow-hidden">
-        <main className="flex min-w-0 flex-1 flex-col">{children}</main>
+        <main id="main-content" tabIndex={-1} className="flex min-w-0 flex-1 flex-col outline-none">{children}</main>
       </div>
     </NexaWorkspaceProvider>
   );
