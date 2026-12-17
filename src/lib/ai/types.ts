@@ -1,6 +1,7 @@
 import "server-only";
 
 import type { AIProviderId } from "@/config/models";
+import type { ScopedToolSet, ToolUiPayload } from "@/lib/ai/tools/types";
 import type { AIToolId, GroundingCitation } from "@/types/chat";
 
 export type AIMessageRole = "user" | "assistant";
@@ -58,6 +59,10 @@ export type StreamEvent =
       readonly ok: boolean;
       readonly summary: string;
       readonly durationMs: number;
+      /** UI-only structured payload (never the raw model-facing output). */
+      readonly data?: ToolUiPayload;
+      /** Stable machine-readable failure code for UI handling. */
+      readonly errorCode?: string;
     }
   | {
       readonly type: "citations";
@@ -91,6 +96,11 @@ export interface GenerateStreamOptions {
    * propagates the error without making an upstream network request.
    */
   readonly beforeUpstreamRequest?: () => Promise<void> | void;
+  /**
+   * Optional request-scoped function tools (e.g. an attached GitHub connector).
+   * Only honored by providers with `supportsScopedTools === true`.
+   */
+  readonly scopedTools?: ScopedToolSet;
 }
 
 export interface AIProvider {
@@ -100,6 +110,8 @@ export interface AIProvider {
    * immediately before initiating its first upstream network call.
    */
   readonly supportsBeforeUpstreamRequestHook?: boolean;
+  /** Indicates whether this provider executes `options.scopedTools` function calls. */
+  readonly supportsScopedTools?: boolean;
   isConfigured(modelId?: string): boolean;
   getMissingEnvKeys(modelId?: string): readonly string[];
   generateStream(options: GenerateStreamOptions): AsyncIterable<StreamEvent>;

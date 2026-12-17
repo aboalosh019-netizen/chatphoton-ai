@@ -123,6 +123,10 @@ function parseAttachmentsJson(
   return parsed.length > 0 ? parsed : undefined;
 }
 
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === "object" && !Array.isArray(value);
+}
+
 function parseMessageMetadataJson(raw: unknown): {
   readonly toolInvocations?: readonly ToolInvocation[];
   readonly citations?: readonly GroundingCitation[];
@@ -162,6 +166,11 @@ function parseMessageMetadataJson(raw: unknown): {
           ...(typeof call.summary === "string" ? { summary: call.summary } : {}),
           ...(typeof call.durationMs === "number"
             ? { durationMs: call.durationMs }
+            : {}),
+          ...(isPlainRecord(call.data) ? { data: call.data } : {}),
+          ...(typeof call.errorCode === "string" &&
+          /^[A-Z][A-Z0-9_]{2,63}$/.test(call.errorCode)
+            ? { errorCode: call.errorCode }
             : {}),
         });
       }
