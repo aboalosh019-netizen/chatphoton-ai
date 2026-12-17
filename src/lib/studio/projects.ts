@@ -16,6 +16,8 @@ export const MAX_TIMELINE_TEXT_CHARS = 2_000;
 /** Serialized timeline budget (DB check allows 256 KiB UTF-8; keep well below). */
 export const MAX_TIMELINE_JSON_CHARS = 120_000;
 export const MAX_TIMELINE_JSON_BYTES = 240_000;
+/** Memory Refresh checkpoint summary (prose only; code lives in the version). */
+export const MAX_CHECKPOINT_SUMMARY_CHARS = 600;
 export const STUDIO_PROJECTS_LIST_LIMIT = 50;
 export const STUDIO_PROJECT_VERSIONS_LIMIT = 50;
 export const AUTO_TITLE_MAX_CHARS = 60;
@@ -25,9 +27,14 @@ export const IDEMPOTENCY_KEY_PATTERN = /^[A-Za-z0-9_-]{8,128}$/;
 export type StudioTimelineEntry =
   | { readonly type: "user"; readonly text: string }
   | { readonly type: "assistant"; readonly text: string; readonly versionNumber?: number }
-  | { readonly type: "handoff"; readonly sessionNumber: number; readonly versionNumber: number };
+  | { readonly type: "handoff"; readonly sessionNumber: number; readonly versionNumber: number }
+  /**
+   * Memory Refresh checkpoint: model context restarts here from the code of
+   * `versionNumber` (stored in its version row) plus a short summary.
+   */
+  | { readonly type: "checkpoint"; readonly versionNumber: number; readonly summary: string };
 
-export const TIMELINE_ENTRY_TYPES = ["user", "assistant", "handoff"] as const;
+export const TIMELINE_ENTRY_TYPES = ["user", "assistant", "handoff", "checkpoint"] as const;
 
 const OPEN_FENCE = /^[ \t]*(`{3,}|~{3,})/;
 const INLINE_FENCE =
@@ -102,6 +109,14 @@ export function normalizeTimeline(entries: readonly StudioTimelineEntry[]): Stud
   for (const entry of entries) {
     if (entry.type === "handoff") {
       out.push({ type: "handoff", sessionNumber: entry.sessionNumber, versionNumber: entry.versionNumber });
+      continue;
+    }
+    if (entry.type === "checkpoint") {
+      out.push({
+        type: "checkpoint",
+        versionNumber: entry.versionNumber,
+        summary: sanitizeTimelineText(entry.summary ?? "", MAX_CHECKPOINT_SUMMARY_CHARS),
+      });
       continue;
     }
     const text = sanitizeTimelineText(entry.text);

@@ -57,9 +57,27 @@ import {
   type StudioSessionState,
 } from "@/components/studio/studio-handoff";
 import {
+  activeBoundaryIndex,
+  buildAutoSummary,
+  buildCheckpointHistory,
+  countTurnsSinceBoundary,
+  findLastCheckpointIndex,
+  normalizeCheckpointSummary,
+  resolveCheckpointVersion,
+  shouldSuggestMemoryRefresh,
+  type MemoryCheckpoint,
+} from "@/components/studio/studio-memory";
+import {
+  MemoryCheckpointDivider,
+  MemoryRefreshButton,
+  MemoryRefreshDialog,
+  MemoryRefreshSuggestion,
+} from "@/components/studio/studio-memory-refresh";
+import {
   createStudioSaveQueue,
   restoreProject,
   restoreVersionContext,
+  serializeTimeline,
   serializeVersionTimeline,
   timelineUserTurns,
   toPromptSummary,
@@ -115,18 +133,22 @@ type MessageStatus = "streaming" | "done" | "stopped" | "error";
 
 interface StudioMessage {
   readonly id: string;
-  /** `handoff` is a timeline divider marking the start of a fresh session. */
-  readonly role: "user" | "assistant" | "handoff";
+  /**
+   * `handoff` is a timeline divider marking the start of a fresh session;
+   * `checkpoint` is a Memory Refresh marker (model context restarts there).
+   */
+  readonly role: "user" | "assistant" | "handoff" | "checkpoint";
   readonly content: string;
   readonly status: MessageStatus;
   readonly errorMessage?: string;
   readonly handoff?: HandoffMarker;
+  readonly checkpoint?: MemoryCheckpoint;
 }
 
 type ChatTurn = StudioMessage & { readonly role: "user" | "assistant" };
 
 const chatTurns = (list: readonly StudioMessage[]): ChatTurn[] =>
-  list.filter((m): m is ChatTurn => m.role !== "handoff");
+  list.filter((m): m is ChatTurn => m.role === "user" || m.role === "assistant");
 
 type StreamOutcome =
   | { readonly kind: "ok" }
@@ -456,6 +478,9 @@ export function StudioWorkspace() {
   const [loadError, setLoadError] = useState(false);
   const [pendingNav, setPendingNav] = useState<PendingNavigation | null>(null);
   const [flushingNav, setFlushingNav] = useState(false);
+  const [memoryDialogOpen, setMemoryDialogOpen] = useState(false);
+  /** Memory boundary index at which the refresh suggestion was dismissed. */
+  const [suggestionDismissedAt, setSuggestionDismissedAt] = useState<number | null>(null);
 
   const conversationIdRef = useRef<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
@@ -875,16 +900,37 @@ export function StudioWorkspace() {
     const assistantId = createId();
     // Follow-ups branch from the version being viewed (single full-code payload).
     const baseVersion = resolveViewedVersion(versions, activeVersionId);
+    // A Memory Refresh checkpoint inside the current session slices the
+    // context: only its snapshot + summary and the turns after it are sent.
+    const checkpointIndex = findLastCheckpointIndex(messages);
+    const activeCheckpoint =
+      checkpointIndex >= session.segmentStartIndex ? messages[checkpointIndex]?.checkpoint ?? null : null;
+    const snapshot = activeCheckpoint ? resolveCheckpointVersion(activeCheckpoint, versions) : null;
     // Only the current session's turns (plus its carried brief) are replayed.
-    const segment = chatTurns(messages.slice(session.segmentStartIndex));
-    const sessionHistory = prependBrief(
-      buildApiHistory([...segment, userMessage], baseVersion?.id ?? null),
-      session.brief,
+    const segment = chatTurns(
+      messages.slice(activeCheckpoint ? checkpointIndex + 1 : session.segmentStartIndex),
     );
+    const sessionHistory = activeCheckpoint
+      ? buildCheckpointHistory({
+          checkpoint: {
+            ...activeCheckpoint,
+            versionId: snapshot?.id ?? activeCheckpoint.versionId,
+            versionNumber: snapshot?.versionNumber ?? activeCheckpoint.versionNumber,
+          },
+          code: snapshot?.code ?? null,
+          postTurns: [...segment, userMessage],
+          baseMessageId: baseVersion?.id ?? null,
+        })
+      : prependBrief(
+          buildApiHistory([...segment, userMessage], baseVersion?.id ?? null),
+          session.brief,
+        );
     const handoffReason = decideHandoff({
       hasVersion: baseVersion !== null,
       handoffQueued: session.handoffQueued,
-      baseInSegment: baseVersion !== null && segment.some((m) => m.id === baseVersion.id),
+      baseInSegment:
+        baseVersion !== null &&
+        (segment.some((m) => m.id === baseVersion.id) || snapshot?.id === baseVersion.id),
       segmentTurnCount: segment.filter((m) => m.role === "user").length,
       estimatedHistoryChars: estimateHistoryChars(sessionHistory),
     });
@@ -1020,6 +1066,8 @@ export function StudioWorkspace() {
     setCompleting(false);
     setSession(INITIAL_SESSION_STATE);
     setMobileTab("chat");
+    setMemoryDialogOpen(false);
+    setSuggestionDismissedAt(null);
   };
 
   const executeNewProject = () => {
@@ -1197,6 +1245,66 @@ export function StudioWorkspace() {
     return toSafeHtmlFilename(title ?? firstPrompt?.slice(0, 48));
   }, [stageHtml, messages]);
 
+  // Memory Refresh: suggestion + checkpoint creation (never touches code/preview).
+  const memoryBoundary = activeBoundaryIndex(messages, session.segmentStartIndex);
+  const memoryStats = useMemo(() => {
+    if (isStreaming) return { turnCount: 0, estimatedChars: 0 };
+    // Prose only: the latest code is sent once regardless of history length.
+    const since = chatTurns(messages.slice(Math.max(0, memoryBoundary)));
+    return {
+      turnCount: countTurnsSinceBoundary(messages, session.segmentStartIndex),
+      estimatedChars: since.reduce(
+        (sum, m) => sum + (m.role === "user" ? m.content : stripStudioCode(m.content)).length,
+        0,
+      ),
+    };
+  }, [isStreaming, messages, memoryBoundary, session.segmentStartIndex]);
+  const canRefreshMemory = !isStreaming && viewedVersion !== null;
+  const suggestMemoryRefresh =
+    canRefreshMemory &&
+    suggestionDismissedAt !== memoryBoundary &&
+    shouldSuggestMemoryRefresh(memoryStats);
+
+  const openMemoryDialog = () => {
+    if (canRefreshMemory) setMemoryDialogOpen(true);
+  };
+  const closeMemoryDialog = useCallback(() => setMemoryDialogOpen(false), []);
+
+  /** Saves the checkpoint in the project timeline (after any pending version save). */
+  const persistCheckpointTimeline = async () => {
+    if (historyUnavailableRef.current) return;
+    const epoch = epochRef.current;
+    const queue = saveQueueRef.current;
+    if (queue?.hasPending() && !(await queue.flush())) return;
+    const pid = projectIdRef.current;
+    if (epoch !== epochRef.current || !pid || historyUnavailableRef.current) return;
+    const res = await updateProject(pid, {
+      timeline: serializeTimeline(messagesRef.current, versionsRef.current),
+    });
+    if (epoch !== epochRef.current) return;
+    if (res.ok) upsertProjectSummary(res.data.project);
+    else if (res.kind === "unavailable") markHistoryUnavailable();
+  };
+
+  const confirmMemoryRefresh = (rawSummary: string) => {
+    setMemoryDialogOpen(false);
+    const base = resolveViewedVersion(versionsRef.current, activeVersionId);
+    if (isStreaming || !base) return;
+    const summary =
+      normalizeCheckpointSummary(rawSummary) || buildAutoSummary(chatTurns(messagesRef.current));
+    const marker: StudioMessage = {
+      id: createId(),
+      role: "checkpoint",
+      content: "",
+      status: "done",
+      checkpoint: { versionId: base.id, versionNumber: base.versionNumber, summary },
+    };
+    const next = [...messagesRef.current, marker];
+    messagesRef.current = next;
+    setMessages(next);
+    void persistCheckpointTimeline();
+  };
+
   const selectVersion = (id: string) => {
     if (isStreaming) return;
     setActiveVersionId(id === versions[versions.length - 1]?.id ? null : id);
@@ -1261,6 +1369,14 @@ export function StudioWorkspace() {
             <span className="hidden md:inline">{t.switchLanguageLabel}</span>
           </button>
           {hasStarted ? (
+            <MemoryRefreshButton
+              labels={labels}
+              disabled={!canRefreshMemory}
+              highlighted={suggestMemoryRefresh}
+              onClick={openMemoryDialog}
+            />
+          ) : null}
+          {hasStarted ? (
             <button
               type="button"
               onClick={startNewProject}
@@ -1318,6 +1434,15 @@ export function StudioWorkspace() {
           </div>
         </div>
       ) : null}
+
+      <MemoryRefreshDialog
+        open={memoryDialogOpen && canRefreshMemory}
+        labels={labels}
+        versionNumber={viewedVersion?.versionNumber ?? 0}
+        defaultSummary={memoryDialogOpen ? buildAutoSummary(chatTurns(messages)) : ""}
+        onConfirm={confirmMemoryRefresh}
+        onCancel={closeMemoryDialog}
+      />
 
       <StudioProjectsDrawer
         open={drawerOpen}
@@ -1421,25 +1546,6 @@ export function StudioWorkspace() {
                     </span>
                   ) : null}
                 </div>
-                {versions.length >= 2 && !isStreaming ? (
-                  <button
-                    type="button"
-                    onClick={() => setSession((s) => ({ ...s, handoffQueued: !s.handoffQueued }))}
-                    aria-pressed={session.handoffQueued}
-                    title={labels.freshMemoryHint}
-                    className={cn(
-                      "inline-flex h-6 shrink-0 items-center gap-1 rounded-full border px-2.5 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400/60",
-                      session.handoffQueued
-                        ? "border-violet-400/40 bg-violet-500/20 text-violet-100"
-                        : "border-white/[0.09] bg-white/[0.04] text-white/60 hover:border-violet-400/40 hover:text-white",
-                    )}
-                  >
-                    <Sparkles className="size-3 shrink-0" aria-hidden="true" />
-                    <span className="truncate">
-                      {session.handoffQueued ? labels.freshMemoryQueued : labels.freshMemory}
-                    </span>
-                  </button>
-                ) : null}
               </div>
               {viewingOlder && viewedVersion && latestVersion ? (
                 <div
@@ -1462,9 +1568,20 @@ export function StudioWorkspace() {
                   </button>
                 </div>
               ) : null}
+              {suggestMemoryRefresh ? (
+                <MemoryRefreshSuggestion
+                  labels={labels}
+                  onRefresh={openMemoryDialog}
+                  onDismiss={() => setSuggestionDismissedAt(memoryBoundary)}
+                />
+              ) : null}
               <div ref={transcriptRef} className="min-h-0 flex-1 space-y-5 overflow-y-auto px-4 py-5">
                 {messages.map((message) =>
-                  message.role === "handoff" ? (
+                  message.role === "checkpoint" ? (
+                    message.checkpoint ? (
+                      <MemoryCheckpointDivider key={message.id} checkpoint={message.checkpoint} labels={labels} />
+                    ) : null
+                  ) : message.role === "handoff" ? (
                     message.handoff ? (
                       <HandoffDivider key={message.id} marker={message.handoff} labels={labels} />
                     ) : null

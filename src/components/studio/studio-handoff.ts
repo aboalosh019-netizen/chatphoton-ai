@@ -135,7 +135,8 @@ export function buildHandoffBrief(
   ].join("\n");
 }
 
-function chunkCode(code: string): string[] {
+/** Splits code into per-message chunks within the request limits. */
+export function chunkCode(code: string): string[] {
   const carried =
     code.length > MAX_CARRIED_CODE_CHARS ? code.slice(0, MAX_CARRIED_CODE_CHARS) : code;
   const chunks: string[] = [];

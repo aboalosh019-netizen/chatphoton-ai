@@ -504,6 +504,17 @@ export interface Dictionary {
     readonly backToLatest: string;
     readonly quickRefineLabel: string;
     readonly quickRefine: readonly StudioQuickRefineItem[];
+    readonly memoryRefresh: string;
+    readonly memoryRefreshHint: string;
+    readonly memoryRefreshTitle: string;
+    readonly memoryRefreshBody: string;
+    readonly memoryRefreshSafe: string;
+    readonly memoryRefreshNoteLabel: string;
+    readonly memoryRefreshNotePlaceholder: string;
+    readonly memoryRefreshConfirm: string;
+    readonly memoryRefreshDivider: string;
+    readonly memoryRefreshSuggest: string;
+    readonly memoryRefreshDismiss: string;
   };
   readonly auth: {
     readonly signInTitle: string;
@@ -1246,6 +1257,17 @@ export const dictionaries: Record<Locale, Dictionary> = {
         { id: "theme", label: "Dark/light toggle", prompt: "Add a dark/light theme toggle that remembers the choice and respects the system preference." },
         { id: "interactive", label: "Enhance interactivity", prompt: "Enhance interactivity with richer hover, click, keyboard and feedback behaviors." },
       ],
+      memoryRefresh: "Refresh Memory",
+      memoryRefreshHint: "Restart the AI's memory from the latest code snapshot",
+      memoryRefreshTitle: "Refresh the AI's memory?",
+      memoryRefreshBody: "The AI will continue from code snapshot {version} and set older chat turns aside, keeping edits fast and focused.",
+      memoryRefreshSafe: "Your current code and preview will NOT be deleted. Older messages stay visible.",
+      memoryRefreshNoteLabel: "Project summary (optional)",
+      memoryRefreshNotePlaceholder: "Key goals or decisions the AI should remember…",
+      memoryRefreshConfirm: "Refresh Memory",
+      memoryRefreshDivider: "Memory refreshed from latest code snapshot",
+      memoryRefreshSuggest: "This conversation is getting long. Refresh memory for faster, more focused edits.",
+      memoryRefreshDismiss: "Dismiss",
     },
     auth: {
       signInTitle: "Sign in to ChatPhoton AI",
@@ -1992,6 +2014,17 @@ export const dictionaries: Record<Locale, Dictionary> = {
         { id: "theme", label: "تبديل داكن/فاتح", prompt: "أضف زر تبديل بين الوضع الداكن والفاتح يحفظ الاختيار ويراعي إعداد النظام." },
         { id: "interactive", label: "تعزيز التفاعل", prompt: "عزّز التفاعل بسلوكيات أغنى عند التمرير والنقر ولوحة المفاتيح مع ملاحظات مرئية." },
       ],
+      memoryRefresh: "تجديد الذاكرة",
+      memoryRefreshHint: "إعادة تشغيل ذاكرة الذكاء الاصطناعي من آخر نسخة من الكود",
+      memoryRefreshTitle: "تجديد ذاكرة الذكاء الاصطناعي؟",
+      memoryRefreshBody: "سيتابع الذكاء الاصطناعي من نسخة الكود {version} ويضع الرسائل القديمة جانبًا، لتبقى التعديلات سريعة ومركّزة.",
+      memoryRefreshSafe: "لن يتم حذف الكود الحالي أو المعاينة. تبقى الرسائل القديمة ظاهرة.",
+      memoryRefreshNoteLabel: "ملخص المشروع (اختياري)",
+      memoryRefreshNotePlaceholder: "أهم الأهداف أو القرارات التي يجب أن يتذكرها الذكاء الاصطناعي…",
+      memoryRefreshConfirm: "تجديد الذاكرة",
+      memoryRefreshDivider: "تم تجديد الذاكرة بناءً على آخر نسخة من الكود",
+      memoryRefreshSuggest: "أصبحت هذه المحادثة طويلة. جدّد الذاكرة لتعديلات أسرع وأكثر تركيزًا.",
+      memoryRefreshDismiss: "إخفاء",
     },
     auth: {
       signInTitle: "تسجيل الدخول إلى ChatPhoton AI",

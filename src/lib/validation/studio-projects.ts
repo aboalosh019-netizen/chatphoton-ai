@@ -56,6 +56,11 @@ const timelineEntrySchema = z.discriminatedUnion("type", [
     sessionNumber: sessionNumberSchema,
     versionNumber: versionNumberSchema,
   }),
+  z.object({
+    type: z.literal("checkpoint"),
+    versionNumber: versionNumberSchema,
+    summary: timelineTextSchema.default(""),
+  }),
 ]);
 
 export const studioTimelineSchema = z
