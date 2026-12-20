@@ -33,9 +33,9 @@ export interface TrialLimitsDefinition {
 export const ROLLING_CYCLE_DAYS = 30;
 
 /**
- * One-time 7-hour trial limits for verified new accounts:
- *  - 15 messages total on FAST MODELS ONLY (all Pro models including Venice strictly locked).
- *  - Max 2,000 input chars/message, 4,000-token context window (16,000 chars), maxTokens = 1,024.
+ * One-time Pro-model trial for free accounts with a verified @gmail.com address (message-count based, not time-based):
+ *  - 3 Pro-model messages total (`durationHours` is unused).
+ *  - Max 700 input chars/message, 1 context message (~400 tokens), maxTokens = 300.
  */
 export const TRIAL_LIMITS: TrialLimitsDefinition = {
   durationHours: 0,
@@ -143,8 +143,8 @@ export interface AccountUsageSnapshot {
 }
 
 /**
- * Only active paid/redeemed Pro accounts may access Pro-tier models.
- * Trial and Free accounts are strictly blocked from all Pro models (including Venice).
+ * Paid/redeemed Pro accounts may access Pro-tier models. Free accounts may only use them
+ * while an eligible Gmail trial still has messages remaining.
  */
 export function hasProModelAccess(
   usage: Pick<AccountUsageSnapshot, "plan" | "trial">,
