@@ -4,6 +4,7 @@ import type { FunctionDeclaration } from "@google/genai";
 
 import { BUILT_IN_FUNCTION_TOOLS } from "@/lib/ai/tools/built-in-tools";
 import type {
+  ScopedFunctionTool,
   ServerFunctionTool,
   ToolExecutionContext,
   ToolExecutionResult,
@@ -93,6 +94,29 @@ export async function executeRegisteredToolCall(params: {
       ok: false,
       output: { error: safeMsg },
       summary: safeMsg,
+      durationMs: Date.now() - startedAt,
+    };
+  }
+}
+
+/**
+ * Executes a request-scoped tool with timing and a final safety net so a
+ * thrown error never escapes into the provider loop.
+ */
+export async function executeScopedToolCall(
+  tool: ScopedFunctionTool,
+  rawArgs: Record<string, unknown> | undefined,
+  context: ToolExecutionContext,
+): Promise<ToolExecutionResult & { readonly durationMs: number }> {
+  const startedAt = Date.now();
+  try {
+    const result = await tool.execute(rawArgs ?? {}, context);
+    return { ...result, durationMs: Date.now() - startedAt };
+  } catch {
+    return {
+      ok: false,
+      output: { error: "Tool execution failed." },
+      summary: "Tool execution failed.",
       durationMs: Date.now() - startedAt,
     };
   }

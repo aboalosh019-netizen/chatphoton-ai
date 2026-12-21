@@ -32,6 +32,11 @@ export interface AIModelConfig {
   readonly supportsThinking: boolean;
   readonly uncensored?: boolean;
   readonly isDefault?: boolean;
+  /**
+   * Whether chats on this model can run request-scoped function tools (e.g. an
+   * attached GitHub repository). Derived from the provider when omitted.
+   */
+  readonly supportsScopedTools?: boolean;
 }
 
 const AI_MODELS_CATALOG = [
@@ -325,17 +330,30 @@ const AI_MODELS_CATALOG = [
 ] as const satisfies readonly AIModelConfig[];
 
 export type VerifiedModelId = (typeof AI_MODELS_CATALOG)[number]["id"];
-export type VerifiedModelConfig = Omit<AIModelConfig, "id"> & {
+export type VerifiedModelConfig = Omit<AIModelConfig, "id" | "supportsScopedTools"> & {
   readonly id: VerifiedModelId;
+  /** Request-scoped tool support (connector tools). Always resolved for verified models. */
+  readonly supportsScopedTools: boolean;
 };
+
+/** Providers whose server adapters execute request-scoped function tools. */
+const SCOPED_TOOL_PROVIDERS: ReadonlySet<AIProviderId> = new Set<AIProviderId>(["gemini"]);
+
+function resolveSupportsScopedTools(model: AIModelConfig): boolean {
+  return model.supportsScopedTools ?? SCOPED_TOOL_PROVIDERS.has(model.provider);
+}
 
 const ACTIVE_MODEL_IDS = new Set<VerifiedModelId>([
   "gemini-3.5-flash-lite",
   "nemotron-3-ultra-550b",
 ]);
 
-export const AI_MODELS: readonly VerifiedModelConfig[] =
-  AI_MODELS_CATALOG.filter((model) => ACTIVE_MODEL_IDS.has(model.id));
+export const AI_MODELS: readonly VerifiedModelConfig[] = AI_MODELS_CATALOG.filter(
+  (model) => ACTIVE_MODEL_IDS.has(model.id),
+).map((model) => ({
+  ...model,
+  supportsScopedTools: resolveSupportsScopedTools(model),
+}));
 
 export const DEFAULT_MODEL_ID: VerifiedModelId = "gemini-3.5-flash-lite";
 
@@ -365,6 +383,13 @@ export function getModelById(
     throw new Error(`Default model "${DEFAULT_MODEL_ID}" is missing from AI_MODELS.`);
   }
   return fallback;
+}
+
+/** True when the model can run request-scoped (connector) tools. */
+export function modelSupportsScopedTools(
+  model: Pick<VerifiedModelConfig, "supportsScopedTools">,
+): boolean {
+  return model.supportsScopedTools === true;
 }
 
 export function isProModel(model: Pick<AIModelConfig, "tier">): boolean {

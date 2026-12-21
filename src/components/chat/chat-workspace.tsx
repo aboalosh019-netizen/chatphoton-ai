@@ -22,6 +22,7 @@ import {
 } from "@/components/chat/message-primitives";
 import { WelcomeScreen } from "@/components/chat/welcome-screen";
 import { CommandPalette } from "@/components/ui/command-palette";
+import { GitHubConnectDialog } from "@/components/connectors/github-connect-dialog";
 import { PersonaStudio } from "@/components/persona/PersonaStudio";
 import { useLocale } from "@/components/providers/locale-provider";
 import { useNexaWorkspace } from "@/hooks/use-nexa-workspace";
@@ -48,6 +49,8 @@ export function ChatWorkspace() {
     artifactPreviewOpen,
     closeArtifactPreview,
     openArtifactPreview,
+    connectorDialogOpen,
+    setConnectorDialogOpen,
   } = useNexaWorkspace();
 
   const handlePreviewCodeBlock = (code: string, language: string) => {
@@ -114,8 +117,16 @@ export function ChatWorkspace() {
       router.push("/login");
     } else if (bannerActionKind === "upgrade-pricing") {
       router.push("/pricing");
+    } else if (bannerActionKind === "connect-github") {
+      setConnectorDialogOpen(true);
     }
-  }, [bannerActionKind, regenerateLastResponse, retryLoadConversation, router]);
+  }, [
+    bannerActionKind,
+    regenerateLastResponse,
+    retryLoadConversation,
+    router,
+    setConnectorDialogOpen,
+  ]);
 
   function handleWorkspaceDragEnter(event: DragEvent<HTMLDivElement>) {
     if (!event.dataTransfer.types.includes("Files")) return;
@@ -252,6 +263,7 @@ export function ChatWorkspace() {
       <CommandPalette open={commandPaletteOpen} onClose={closeCommandPalette} />
 
       <PersonaStudio />
+      <GitHubConnectDialog open={connectorDialogOpen} onOpenChange={setConnectorDialogOpen} />
 
       <ArtifactPreviewPanel
         artifact={activeArtifact}

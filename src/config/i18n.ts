@@ -28,6 +28,7 @@ export interface StudioQuickRefineItem {
 export interface Dictionary {
   readonly localeLabel: string;
   readonly switchLanguageLabel: string;
+  readonly skipToContentLabel: string;
   readonly nav: {
     readonly newChat: string;
     readonly searchPlaceholder: string;
@@ -463,6 +464,7 @@ export interface Dictionary {
     readonly previewFrameTitle: string;
     readonly errorGeneric: string;
     readonly errorSignIn: string;
+    readonly errorIncompleteEdit: string;
     readonly errorQuota: string;
     readonly line: string;
     readonly completingBuild: string;
@@ -475,8 +477,46 @@ export interface Dictionary {
     readonly fixWithAI: string;
     readonly fixPromptIntro: string;
     readonly openInNewTab: string;
+    readonly sessionLabel: string;
+    readonly freshMemory: string;
+    readonly freshMemoryHint: string;
+    readonly freshMemoryQueued: string;
+    readonly handoffDivider: string;
+    readonly myProjects: string;
+    readonly recentProjects: string;
+    readonly viewAllProjects: string;
+    readonly searchProjects: string;
+    readonly noProjects: string;
+    readonly renameProject: string;
+    readonly deleteProject: string;
+    readonly deleteProjectConfirm: string;
+    readonly projectsCancel: string;
+    readonly projectsSave: string;
+    readonly projectsClose: string;
+    readonly saving: string;
+    readonly saved: string;
+    readonly saveFailed: string;
+    readonly saveRetry: string;
+    readonly historyUnavailable: string;
+    readonly loadingProject: string;
+    readonly projectLoadFailed: string;
+    readonly untitledProject: string;
+    readonly unsavedPrompt: string;
+    readonly unsavedDiscard: string;
+    readonly backToLatest: string;
     readonly quickRefineLabel: string;
     readonly quickRefine: readonly StudioQuickRefineItem[];
+    readonly memoryRefresh: string;
+    readonly memoryRefreshHint: string;
+    readonly memoryRefreshTitle: string;
+    readonly memoryRefreshBody: string;
+    readonly memoryRefreshSafe: string;
+    readonly memoryRefreshNoteLabel: string;
+    readonly memoryRefreshNotePlaceholder: string;
+    readonly memoryRefreshConfirm: string;
+    readonly memoryRefreshDivider: string;
+    readonly memoryRefreshSuggest: string;
+    readonly memoryRefreshDismiss: string;
   };
   readonly auth: {
     readonly signInTitle: string;
@@ -509,12 +549,127 @@ export interface Dictionary {
     readonly unconfiguredAuthNotice: string;
     readonly returnToWorkspace: string;
   };
+  readonly connectors: {
+    readonly openDialogLabel: string;
+    readonly dialogTitle: string;
+    readonly dialogDescription: string;
+    readonly statusChecking: string;
+    readonly statusConnected: string;
+    readonly statusDisconnected: string;
+    readonly connectedAs: string;
+    readonly avatarAlt: string;
+    readonly tokenLabel: string;
+    readonly tokenPlaceholder: string;
+    readonly tokenPrivacyNote: string;
+    readonly showToken: string;
+    readonly hideToken: string;
+    readonly connectButton: string;
+    readonly connecting: string;
+    readonly disconnectButton: string;
+    readonly disconnecting: string;
+    readonly connectSuccess: string;
+    readonly disconnectSuccess: string;
+    readonly closeButton: string;
+    readonly retryButton: string;
+    readonly errorUnavailable: string;
+    readonly errorInvalidToken: string;
+    readonly errorRateLimited: string;
+    readonly errorGeneric: string;
+    readonly errorSignIn: string;
+    readonly setupTitle: string;
+    readonly setupStep1: string;
+    readonly setupStep2: string;
+    readonly setupStep3: string;
+    readonly permissionsTitle: string;
+    readonly permContents: string;
+    readonly permPulls: string;
+    readonly permMetadata: string;
+    readonly permissionNote: string;
+    readonly pillAttach: string;
+    readonly pillAttachAria: string;
+    readonly pillAttachedAria: string;
+    readonly pillConnectFirst: string;
+    readonly pillConnectAction: string;
+    readonly pillSearchPlaceholder: string;
+    readonly pillLoadingRepos: string;
+    readonly pillNoRepos: string;
+    readonly pillLoadingBranches: string;
+    readonly pillNoBranches: string;
+    readonly pillChooseBranch: string;
+    readonly pillBack: string;
+    readonly pillChangeRepo: string;
+    readonly pillDetach: string;
+    readonly pillLoadError: string;
+    readonly pillPrivate: string;
+    readonly pillReadOnly: string;
+    readonly pillProtected: string;
+    readonly pillModelUnsupported: string;
+    readonly pillModelUnsupportedShort: string;
+    readonly proposalCardLabel: string;
+    readonly proposalRepo: string;
+    readonly proposalBase: string;
+    readonly proposalTarget: string;
+    readonly proposalFiles: string;
+    readonly proposalLoading: string;
+    readonly proposalLoadError: string;
+    readonly proposalExpandFile: string;
+    readonly proposalCollapseFile: string;
+    readonly proposalAdditions: string;
+    readonly proposalDeletions: string;
+    readonly proposalActionCreate: string;
+    readonly proposalActionUpdate: string;
+    readonly proposalActionDelete: string;
+    readonly proposalSensitiveBadge: string;
+    readonly proposalSensitiveWarning: string;
+    readonly proposalIntegrityFailed: string;
+    readonly proposalStatusPending: string;
+    readonly proposalStatusApplying: string;
+    readonly proposalStatusApplied: string;
+    readonly proposalStatusRejected: string;
+    readonly proposalStatusFailed: string;
+    readonly proposalStatusUnpersisted: string;
+    readonly proposalUnpersistedNotice: string;
+    readonly proposalApprove: string;
+    readonly proposalReject: string;
+    readonly proposalApproving: string;
+    readonly proposalRejecting: string;
+    readonly proposalViewPr: string;
+    readonly proposalViewPrNoNumber: string;
+    readonly proposalExpired: string;
+    readonly proposalNotRetryable: string;
+    readonly proposalRequestFresh: string;
+    readonly proposalFreshPrompt: string;
+    readonly proposalReconnectPrompt: string;
+    readonly proposalReconnect: string;
+    readonly proposalRetry: string;
+    readonly proposalInProgress: string;
+    readonly proposalGenericError: string;
+    readonly proposalNoDiff: string;
+    readonly proposalRejectedNotice: string;
+    readonly toolAuthInvalid: string;
+    readonly toolNotConnected: string;
+    readonly toolProposalLimit: string;
+    readonly bannerTitle: string;
+    readonly bannerAction: string;
+    readonly oauthConnectButton: string;
+    readonly oauthRedirecting: string;
+    readonly oauthHint: string;
+    readonly manualToggle: string;
+    readonly oauthConnected: string;
+    readonly oauthErrorTitle: string;
+    readonly oauthErrorDenied: string;
+    readonly oauthErrorState: string;
+    readonly oauthErrorScope: string;
+    readonly oauthErrorUnavailable: string;
+    readonly oauthErrorGeneric: string;
+  };
 }
 
 export const dictionaries: Record<Locale, Dictionary> = {
   en: {
     localeLabel: "English",
     switchLanguageLabel: "العربية",
+    skipToContentLabel: "Skip to main content",
     nav: {
       newChat: "New chat",
       searchPlaceholder: "Search conversations…",
@@ -880,22 +1035,22 @@ export const dictionaries: Record<Locale, Dictionary> = {
       upgradeToProCta: "Upgrade to Pro",
       managePlanCta: "Plans & Redeem",
       viewPlansCta: "Compare Plans & Redeem Code",
-      unlockModelTitle: "Unlock Pro Models",
+      unlockModelTitle: "Upgrade to ChatPhoton Pro",
       unlockModelDesc:
-        "Upgrade to ChatPhoton Pro or enter an activation code below to unlock Venice Uncensored 1.2 (Vision), Gemini 3.6 Flash, Photon Max, and 100 Fast + 100 Pro daily messages.",
+        "Upgrade to ChatPhoton Pro or enter an activation code below for 100 Fast messages per day, longer messages and context, and access to Pro models as they launch.",
       pricingTitle: "ChatPhoton AI Plans",
       pricingSubtitle:
-        "Transparent Fair-Use quotas across Google Gemini and Venice Uncensored 1.2 — activate Pro instantly with a redeem code.",
+        "Transparent Fair-Use quotas across Google Gemini and NVIDIA Nemotron — activate Pro instantly with a redeem code.",
       freeCardTitle: "Free Tier",
       freeCardPrice: "$0",
       freeCardSubtitle:
-        "Everyday fast intelligence with a one-time 7-hour Free Trial (15 Fast messages).",
+        "Everyday fast intelligence at no cost, with clear daily limits.",
       freeFeatures: [
-        "10 Fast messages/day · 200 Fast messages/30-day cycle (0 Pro)",
-        "Up to 1,000 characters per message (2,000 chars during 7h Fast Trial)",
-        "4,000-token context window (16,000 chars) · 1,024 max output tokens",
-        "Gemini 3.5 Flash / Flash-Lite, Photon Ultra, Photon Flash & Spark",
-        "Live Google Search Grounding & up to 2 images per message",
+        "10 Fast messages/day · 200 Fast messages/30-day cycle",
+        "Up to 1,000 characters per message",
+        "4,000-token context window (16,000 chars) · up to 1,024 output tokens",
+        "Gemini 3.5 Flash-Lite and Nemotron 3 Ultra",
+        "Live Google Search Grounding and image uploads (Gemini models) · up to 2 images per message",
       ],
       proCardTitle: "ChatPhoton Pro",
       proCardPrice: "10,000 IQD / $7.99",
@@ -903,12 +1058,11 @@ export const dictionaries: Record<Locale, Dictionary> = {
         "Per monthly cycle (30 days) · 3-month pass (25,000 IQD / $19.99) unlocks 3 separate renewing monthly cycles (90 days), not a lump-sum balance.",
       proPopularBadge: "Recommended",
       proFeatures: [
-        "Daily (strictly separate buckets): 100 Fast + 100 Pro (200/day)",
-        "Rolling 30-day cycle cap: 2,000 Fast + 1,500 Pro (3,500/cycle)",
-        "Strict bucket separation: Fast and Pro quotas are never interchangeable",
-        "3-month pass = 3 separate renewing monthly cycles (90 days, no lump-sum)",
-        "Up to 4,000 chars/msg · 8,000-token context (32K chars) · 2,000 maxTokens · 2 images/msg",
-        "Unlocks Venice Uncensored 1.2 (Vision), Photon Max, Reasoning & Gemini 3.6 Flash",
+        "100 Fast messages/day (10× Free) · up to 2,000 Fast messages per 30-day cycle",
+        "A separate bucket of 100 Pro-model messages/day (1,500 per cycle), used by Pro models as they launch",
+        "Fast and Pro limits are separate and never interchangeable",
+        "Longer messages: up to 4,000 characters · 8,000-token context (32K chars) · up to 2,000 output tokens",
+        "3-month pass = 3 separate monthly cycles (90 days)",
       ],
       activePlanBadge: "Current Plan",
       includedInFreeBadge: "Included",
@@ -1059,6 +1213,8 @@ export const dictionaries: Record<Locale, Dictionary> = {
       previewFrameTitle: "Live project preview",
       errorGeneric: "The build could not be completed. Please try again.",
       errorSignIn: "Please sign in to use Project Studio.",
+      errorIncompleteEdit:
+        "The reply did not contain the complete project, so it was not applied. Your project is unchanged. Please try again.",
       errorQuota: "You have reached your usage limit for now.",
       line: "line",
       completingBuild: "Completing build…",
@@ -1071,6 +1227,33 @@ export const dictionaries: Record<Locale, Dictionary> = {
       fixWithAI: "Fix with AI",
       fixPromptIntro: "The preview throws these runtime errors. Fix them and return the complete corrected project:",
       openInNewTab: "Open in New Tab",
+      sessionLabel: "Session #{n}",
+      freshMemory: "Fresh Memory",
+      freshMemoryHint: "Start a fresh conversation on your next edit, carrying the latest version",
+      freshMemoryQueued: "Fresh memory on next edit",
+      handoffDivider: "Session #{n} — Fresh memory carrying v{v}",
+      myProjects: "My Projects",
+      recentProjects: "Recent Projects",
+      viewAllProjects: "View all",
+      searchProjects: "Search projects",
+      noProjects: "No saved projects yet",
+      renameProject: "Rename",
+      deleteProject: "Delete",
+      deleteProjectConfirm: "Delete “{title}” and all its versions?",
+      projectsCancel: "Cancel",
+      projectsSave: "Save",
+      projectsClose: "Close",
+      saving: "Saving…",
+      saved: "Saved",
+      saveFailed: "Save failed",
+      saveRetry: "Retry",
+      historyUnavailable: "History offline — working in memory",
+      loadingProject: "Loading project…",
+      projectLoadFailed: "Couldn’t open this project.",
+      untitledProject: "Untitled project",
+      unsavedPrompt: "This version hasn’t been saved to the cloud yet.",
+      unsavedDiscard: "Discard",
+      backToLatest: "Back to {version}",
       quickRefineLabel: "Quick refine",
       quickRefine: [
         { id: "mobile", label: "Mobile polish", prompt: "Polish the layout for mobile screens: touch-friendly sizes, no horizontal overflow, readable text." },
@@ -1078,6 +1261,17 @@ export const dictionaries: Record<Locale, Dictionary> = {
         { id: "theme", label: "Dark/light toggle", prompt: "Add a dark/light theme toggle that remembers the choice and respects the system preference." },
         { id: "interactive", label: "Enhance interactivity", prompt: "Enhance interactivity with richer hover, click, keyboard and feedback behaviors." },
       ],
+      memoryRefresh: "Refresh Memory",
+      memoryRefreshHint: "Restart the AI's memory from the latest code snapshot",
+      memoryRefreshTitle: "Refresh the AI's memory?",
+      memoryRefreshBody: "The AI will continue from code snapshot {version} and set older chat turns aside, keeping edits fast and focused.",
+      memoryRefreshSafe: "Your current code and preview will NOT be deleted. Older messages stay visible.",
+      memoryRefreshNoteLabel: "Project summary (optional)",
+      memoryRefreshNotePlaceholder: "Key goals or decisions the AI should remember…",
+      memoryRefreshConfirm: "Refresh Memory",
+      memoryRefreshDivider: "Memory refreshed from latest code snapshot",
+      memoryRefreshSuggest: "This conversation is getting long. Refresh memory for faster, more focused edits.",
+      memoryRefreshDismiss: "Dismiss",
     },
     auth: {
       signInTitle: "Sign in to ChatPhoton AI",
@@ -1117,10 +1311,125 @@ export const dictionaries: Record<Locale, Dictionary> = {
         "Supabase credentials are not configured yet. Add NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY in .env.local (see docs/SUPABASE_SETUP.md).",
       returnToWorkspace: "Return to workspace",
     },
+    connectors: {
+      openDialogLabel: "GitHub connector",
+      dialogTitle: "Connect GitHub",
+      dialogDescription: "Let the assistant read a repository and propose changes as pull requests. Nothing is written without your approval.",
+      statusChecking: "Checking connection…",
+      statusConnected: "Connected",
+      statusDisconnected: "Not connected",
+      connectedAs: "Connected as {login}",
+      avatarAlt: "GitHub avatar of {login}",
+      tokenLabel: "Fine-grained personal access token",
+      tokenPlaceholder: "github_pat_…",
+      tokenPrivacyNote: "Your token is sent once over HTTPS, stored encrypted on the server, and never shown again.",
+      showToken: "Show token",
+      hideToken: "Hide token",
+      connectButton: "Connect GitHub",
+      connecting: "Connecting…",
+      disconnectButton: "Disconnect",
+      disconnecting: "Disconnecting…",
+      connectSuccess: "GitHub connected.",
+      disconnectSuccess: "GitHub disconnected.",
+      closeButton: "Close",
+      retryButton: "Retry",
+      errorUnavailable: "The GitHub connector is not available on this server yet.",
+      errorInvalidToken: "GitHub rejected this token. Check it and try again.",
+      errorRateLimited: "Too many attempts. Please wait a moment.",
+      errorGeneric: "Something went wrong. Please try again.",
+      errorSignIn: "Sign in to use the GitHub connector.",
+      setupTitle: "How to create a token",
+      setupStep1: "In GitHub, open Settings → Developer settings → Personal access tokens → Fine-grained tokens.",
+      setupStep2: "Select only the repositories you want to use.",
+      setupStep3: "Grant these minimal permissions, then paste the token above.",
+      permissionsTitle: "Required permissions",
+      permContents: "Contents: Read & Write",
+      permPulls: "Pull requests: Read & Write",
+      permMetadata: "Metadata: Read-only",
+      permissionNote: "GitHub does not report fine-grained token permissions when you connect. They are checked per repository when you pick a branch and when a pull request is opened, so a missing permission shows up then.",
+      pillAttach: "Repository",
+      pillAttachAria: "Attach a GitHub repository",
+      pillAttachedAria: "Attached repository {target}. Change or detach.",
+      pillConnectFirst: "Connect GitHub to attach a repository.",
+      pillConnectAction: "Connect GitHub",
+      pillSearchPlaceholder: "Search repositories…",
+      pillLoadingRepos: "Loading repositories…",
+      pillNoRepos: "No repositories found.",
+      pillLoadingBranches: "Loading branches…",
+      pillNoBranches: "No branches found.",
+      pillChooseBranch: "Choose a branch for {repo}",
+      pillBack: "Back to repositories",
+      pillChangeRepo: "Change repository",
+      pillDetach: "Detach repository",
+      pillLoadError: "Could not load from GitHub.",
+      pillPrivate: "Private",
+      pillReadOnly: "Read-only access",
+      pillProtected: "Protected",
+      pillModelUnsupported: "The selected model cannot use repository tools. Switch to a Gemini model to use this repository.",
+      pillModelUnsupportedShort: "Tools off for this model",
+      proposalCardLabel: "Proposed pull request",
+      proposalRepo: "Repository",
+      proposalBase: "Base branch",
+      proposalTarget: "New branch",
+      proposalFiles: "Changed files",
+      proposalLoading: "Loading diff…",
+      proposalLoadError: "Could not load this proposal.",
+      proposalExpandFile: "Show diff for {path}",
+      proposalCollapseFile: "Hide diff for {path}",
+      proposalAdditions: "+{count}",
+      proposalDeletions: "−{count}",
+      proposalActionCreate: "Added",
+      proposalActionUpdate: "Modified",
+      proposalActionDelete: "Deleted",
+      proposalSensitiveBadge: "Sensitive file",
+      proposalSensitiveWarning: "Review carefully: workflows, lockfiles and npm config can change how code runs or installs.",
+      proposalIntegrityFailed: "This proposal failed integrity checks and may have been tampered with. It cannot be approved.",
+      proposalStatusPending: "Awaiting your approval",
+      proposalStatusApplying: "Opening pull request…",
+      proposalStatusApplied: "Pull request opened",
+      proposalStatusRejected: "Rejected",
+      proposalStatusFailed: "Failed — you can retry or reject",
+      proposalStatusUnpersisted: "Pull request opened",
+      proposalUnpersistedNotice: "The pull request was opened, but its status could not be saved. It is safe to leave it as is.",
+      proposalApprove: "Approve & Open PR",
+      proposalReject: "Reject",
+      proposalApproving: "Opening PR…",
+      proposalRejecting: "Rejecting…",
+      proposalViewPr: "View pull request #{number}",
+      proposalViewPrNoNumber: "View pull request",
+      proposalExpired: "This proposal expired. Ask for a fresh one.",
+      proposalNotRetryable: "This proposal can no longer be applied. Ask for a fresh one.",
+      proposalRequestFresh: "Request fresh proposal",
+      proposalFreshPrompt: "Please create a fresh proposal for \"{title}\" against the current {branch} branch.",
+      proposalReconnectPrompt: "GitHub needs to be reconnected before this can continue.",
+      proposalReconnect: "Reconnect GitHub",
+      proposalRetry: "Retry",
+      proposalInProgress: "Another approval is still in progress. Try again in a few seconds.",
+      proposalGenericError: "Could not complete this action.",
+      proposalNoDiff: "No textual diff available.",
+      proposalRejectedNotice: "This proposal was rejected. Nothing was changed on GitHub.",
+      toolAuthInvalid: "GitHub rejected your token. Reconnect GitHub to continue.",
+      toolNotConnected: "GitHub is not connected. Connect it to use repository tools.",
+      toolProposalLimit: "Proposal limit reached for this reply. Approve or reject the existing proposals first.",
+      bannerTitle: "GitHub connector",
+      bannerAction: "Connect GitHub",
+      oauthConnectButton: "Connect with GitHub",
+      oauthRedirecting: "Redirecting to GitHub…",
+      oauthHint: "Recommended. Approve access on GitHub and you’ll be brought right back.",
+      manualToggle: "Or connect manually with a token",
+      oauthConnected: "GitHub connected successfully.",
+      oauthErrorTitle: "GitHub connection failed",
+      oauthErrorDenied: "GitHub access was not granted. You can try again at any time.",
+      oauthErrorState: "The GitHub sign-in session expired or was invalid. Please try again.",
+      oauthErrorScope: "GitHub did not grant repository access. Approve the requested permissions and try again.",
+      oauthErrorUnavailable: "Quick connect is not available right now. You can connect with a token instead.",
+      oauthErrorGeneric: "Could not connect GitHub. Please try again.",
+    },
   },
   ar: {
     localeLabel: "العربية",
     switchLanguageLabel: "English",
+    skipToContentLabel: "انتقل إلى المحتوى الرئيسي",
     nav: {
       newChat: "محادثة جديدة",
       searchPlaceholder: "ابحث في المحادثات…",
@@ -1485,22 +1794,22 @@ export const dictionaries: Record<Locale, Dictionary> = {
       upgradeToProCta: "الترقية إلى Pro",
       managePlanCta: "الباقات والتفعيل",
       viewPlansCta: "مقارنة الباقات وتفعيل كود",
-      unlockModelTitle: "فتح نماذج Pro المتقدمة",
+      unlockModelTitle: "الترقية إلى ChatPhoton Pro",
       unlockModelDesc:
-        "رقِّ حسابك إلى باقة ChatPhoton Pro أو أدخل كود تفعيل أدناه لفتح نموذج Venice Uncensored 1.2 (يدعم الصور) و Gemini 3.6 Flash و Photon Max و 100 رسالة Fast + 100 رسالة Pro يومياً.",
+        "رقِّ حسابك إلى باقة ChatPhoton Pro أو أدخل كود تفعيل أدناه للحصول على 100 رسالة Fast يومياً ورسائل وسياق أطول والوصول إلى نماذج Pro فور إطلاقها.",
       pricingTitle: "باقات ChatPhoton AI",
       pricingSubtitle:
-        "حصص استخدام عادل واضحة عبر نماذج Google Gemini و Venice Uncensored 1.2 — فعّل باقة Pro فوراً باستخدام كود التفعيل.",
+        "حصص استخدام عادل واضحة عبر نماذج Google Gemini و NVIDIA Nemotron — فعّل باقة Pro فوراً باستخدام كود التفعيل.",
       freeCardTitle: "الباقة المجانية",
       freeCardPrice: "$0",
       freeCardSubtitle:
-        "ذكاء يومي سريع مع تجربة مجانية لمرة واحدة لمدة 7 ساعات (15 رسالة سريعة).",
+        "ذكاء يومي سريع مجاناً مع حدود يومية واضحة.",
       freeFeatures: [
-        "10 رسائل Fast يومياً · 200 رسالة Fast لكل دورة 30 يوماً (0 Pro)",
-        "حتى 1,000 حرف للرسالة (2,000 حرف خلال تجربة الـ 7 ساعات السريعة)",
+        "10 رسائل Fast يومياً · 200 رسالة Fast لكل دورة 30 يوماً",
+        "حتى 1,000 حرف للرسالة",
         "نافذة سياق 4,000 توكن (16,000 حرف) · مخرجات حتى 1,024 توكن",
-        "نماذج Gemini 3.5 Flash / Flash-Lite و Photon Ultra و Flash و Spark",
-        "البحث المباشر عبر Google وإرفاق حتى صورتين في كل رسالة",
+        "نموذجا Gemini 3.5 Flash-Lite و Nemotron 3 Ultra",
+        "البحث المباشر عبر Google ورفع الصور (نماذج Gemini) · حتى صورتين في كل رسالة",
       ],
       proCardTitle: "باقة ChatPhoton Pro",
       proCardPrice: "10,000 د.ع / $7.99",
@@ -1508,12 +1817,11 @@ export const dictionaries: Record<Locale, Dictionary> = {
         "للدورة الشهرية (30 يوماً) · باقة 3 أشهر بـ 25,000 د.ع / $19.99 تمنح 3 دورات شهرية متجددة ومنفصلة (90 يوماً) وليست رصيداً واحداً مجمّعاً.",
       proPopularBadge: "موصى به",
       proFeatures: [
-        "يومياً (حصتان منفصلتان تماماً): 100 Fast + 100 Pro (200/يوم)",
-        "سقف الدورة المتجددة (30 يوماً): 2,000 Fast + 1,500 Pro (3,500/دورة)",
-        "فصل صارم بين العدادين: لا يمكن استبدال حصة Fast بـ Pro أو العكس",
-        "باقة 3 أشهر = 3 دورات شهرية متجددة ومنفصلة (90 يوماً، بدون رصيد مجمّع)",
-        "حتى 4,000 حرف/رسالة · سياق 8,000 توكن (32K حرف) · مخرجات 2,000 توكن · صورتان/رسالة",
-        "فتح Venice Uncensored 1.2 (يدعم الصور) و Photon Max و Reasoning و Gemini 3.6 Flash",
+        "100 رسالة Fast يومياً (10 أضعاف المجانية) · حتى 2,000 رسالة Fast لكل دورة 30 يوماً",
+        "حصة منفصلة من 100 رسالة Pro يومياً (1,500 لكل دورة) تُستخدم مع نماذج Pro فور إطلاقها",
+        "حصتا Fast و Pro منفصلتان ولا يمكن استبدال إحداهما بالأخرى",
+        "رسائل أطول: حتى 4,000 حرف · سياق 8,000 توكن (32K حرف) · مخرجات حتى 2,000 توكن",
+        "باقة 3 أشهر = 3 دورات شهرية منفصلة (90 يوماً)",
       ],
       activePlanBadge: "باقتك الحالية",
       includedInFreeBadge: "مشمول",
@@ -1664,6 +1972,8 @@ export const dictionaries: Record<Locale, Dictionary> = {
       previewFrameTitle: "معاينة المشروع المباشرة",
       errorGeneric: "تعذّر إكمال البناء. يرجى المحاولة مرة أخرى.",
       errorSignIn: "يرجى تسجيل الدخول لاستخدام استوديو المشاريع.",
+      errorIncompleteEdit:
+        "لم يتضمن الرد المشروع كاملاً، لذلك لم يُطبَّق. مشروعك لم يتغير. يرجى المحاولة مرة أخرى.",
       errorQuota: "لقد وصلت إلى حد الاستخدام المتاح حالياً.",
       line: "سطر",
       completingBuild: "جاري إكمال البناء…",
@@ -1676,6 +1986,33 @@ export const dictionaries: Record<Locale, Dictionary> = {
       fixWithAI: "إصلاح بالذكاء",
       fixPromptIntro: "المعاينة تُظهر أخطاء التشغيل التالية. أصلحها وأعد المشروع كاملاً بعد التصحيح:",
       openInNewTab: "فتح في تبويب جديد",
+      sessionLabel: "المحادثة #{n}",
+      freshMemory: "تجديد الذاكرة",
+      freshMemoryHint: "بدء محادثة جديدة عند التعديل القادم مع الاحتفاظ بأحدث نسخة",
+      freshMemoryQueued: "ذاكرة جديدة عند التعديل القادم",
+      handoffDivider: "المحادثة #{n} — ذاكرة جديدة مع الاحتفاظ بنسخة v{v}",
+      myProjects: "مشاريعي",
+      recentProjects: "مشاريعك الأخيرة",
+      viewAllProjects: "عرض الكل",
+      searchProjects: "ابحث في المشاريع",
+      noProjects: "لا توجد مشاريع محفوظة بعد",
+      renameProject: "إعادة تسمية",
+      deleteProject: "حذف",
+      deleteProjectConfirm: "حذف «{title}» وجميع نسخه؟",
+      projectsCancel: "إلغاء",
+      projectsSave: "حفظ",
+      projectsClose: "إغلاق",
+      saving: "جارٍ الحفظ…",
+      saved: "تم الحفظ",
+      saveFailed: "فشل الحفظ",
+      saveRetry: "إعادة المحاولة",
+      historyUnavailable: "السجل غير متاح — العمل في الذاكرة فقط",
+      loadingProject: "جارٍ تحميل المشروع…",
+      projectLoadFailed: "تعذّر فتح هذا المشروع.",
+      untitledProject: "مشروع بدون عنوان",
+      unsavedPrompt: "لم تُحفظ هذه النسخة في السحابة بعد.",
+      unsavedDiscard: "تجاهل",
+      backToLatest: "العودة إلى {version}",
       quickRefineLabel: "تحسين سريع",
       quickRefine: [
         { id: "mobile", label: "تحسين الجوال", prompt: "حسّن التصميم لشاشات الجوال: أحجام مناسبة للمس، دون تمرير أفقي، ونصوص مقروءة." },
@@ -1683,6 +2020,17 @@ export const dictionaries: Record<Locale, Dictionary> = {
         { id: "theme", label: "تبديل داكن/فاتح", prompt: "أضف زر تبديل بين الوضع الداكن والفاتح يحفظ الاختيار ويراعي إعداد النظام." },
         { id: "interactive", label: "تعزيز التفاعل", prompt: "عزّز التفاعل بسلوكيات أغنى عند التمرير والنقر ولوحة المفاتيح مع ملاحظات مرئية." },
       ],
+      memoryRefresh: "تجديد الذاكرة",
+      memoryRefreshHint: "إعادة تشغيل ذاكرة الذكاء الاصطناعي من آخر نسخة من الكود",
+      memoryRefreshTitle: "تجديد ذاكرة الذكاء الاصطناعي؟",
+      memoryRefreshBody: "سيتابع الذكاء الاصطناعي من نسخة الكود {version} ويضع الرسائل القديمة جانبًا، لتبقى التعديلات سريعة ومركّزة.",
+      memoryRefreshSafe: "لن يتم حذف الكود الحالي أو المعاينة. تبقى الرسائل القديمة ظاهرة.",
+      memoryRefreshNoteLabel: "ملخص المشروع (اختياري)",
+      memoryRefreshNotePlaceholder: "أهم الأهداف أو القرارات التي يجب أن يتذكرها الذكاء الاصطناعي…",
+      memoryRefreshConfirm: "تجديد الذاكرة",
+      memoryRefreshDivider: "تم تجديد الذاكرة بناءً على آخر نسخة من الكود",
+      memoryRefreshSuggest: "أصبحت هذه المحادثة طويلة. جدّد الذاكرة لتعديلات أسرع وأكثر تركيزًا.",
+      memoryRefreshDismiss: "إخفاء",
     },
     auth: {
       signInTitle: "تسجيل الدخول إلى ChatPhoton AI",
@@ -1720,6 +2068,120 @@ export const dictionaries: Record<Locale, Dictionary> = {
       unconfiguredAuthNotice:
         "لم يتم إعداد مفاتيح Supabase بعد. أضف NEXT_PUBLIC_SUPABASE_URL و NEXT_PUBLIC_SUPABASE_ANON_KEY في ملف .env.local (راجع docs/SUPABASE_SETUP.md).",
       returnToWorkspace: "العودة إلى مساحة العمل",
+    },
+    connectors: {
+      openDialogLabel: "موصل GitHub",
+      dialogTitle: "ربط GitHub",
+      dialogDescription: "اسمح للمساعد بقراءة مستودع واقتراح تعديلات على شكل طلبات سحب. لا يُكتب أي شيء دون موافقتك.",
+      statusChecking: "جارٍ التحقق من الاتصال…",
+      statusConnected: "متصل",
+      statusDisconnected: "غير متصل",
+      connectedAs: "متصل باسم {login}",
+      avatarAlt: "صورة GitHub الخاصة بـ {login}",
+      tokenLabel: "رمز وصول شخصي دقيق الصلاحيات",
+      tokenPlaceholder: "github_pat_…",
+      tokenPrivacyNote: "يُرسل الرمز مرة واحدة عبر HTTPS ويُخزَّن مشفّرًا على الخادم ولا يُعرض مجددًا.",
+      showToken: "إظهار الرمز",
+      hideToken: "إخفاء الرمز",
+      connectButton: "ربط GitHub",
+      connecting: "جارٍ الربط…",
+      disconnectButton: "قطع الاتصال",
+      disconnecting: "جارٍ قطع الاتصال…",
+      connectSuccess: "تم ربط GitHub.",
+      disconnectSuccess: "تم قطع اتصال GitHub.",
+      closeButton: "إغلاق",
+      retryButton: "إعادة المحاولة",
+      errorUnavailable: "موصل GitHub غير متاح على هذا الخادم بعد.",
+      errorInvalidToken: "رفض GitHub هذا الرمز. تحقق منه وأعد المحاولة.",
+      errorRateLimited: "محاولات كثيرة. يرجى الانتظار قليلًا.",
+      errorGeneric: "حدث خطأ ما. يرجى المحاولة مرة أخرى.",
+      errorSignIn: "سجّل الدخول لاستخدام موصل GitHub.",
+      setupTitle: "كيفية إنشاء الرمز",
+      setupStep1: "في GitHub، افتح Settings ← Developer settings ← Personal access tokens ← Fine-grained tokens.",
+      setupStep2: "اختر المستودعات التي تريد استخدامها فقط.",
+      setupStep3: "امنح هذه الصلاحيات الدنيا ثم الصق الرمز أعلاه.",
+      permissionsTitle: "الصلاحيات المطلوبة",
+      permContents: "Contents: قراءة وكتابة",
+      permPulls: "Pull requests: قراءة وكتابة",
+      permMetadata: "Metadata: قراءة فقط",
+      permissionNote: "لا يُبلغ GitHub عن صلاحيات الرموز الدقيقة عند الربط. يتم التحقق منها لكل مستودع عند اختيار الفرع وعند فتح طلب السحب، لذا يظهر أي نقص في الصلاحيات حينها.",
+      pillAttach: "مستودع",
+      pillAttachAria: "إرفاق مستودع GitHub",
+      pillAttachedAria: "المستودع المرفق {target}. تغيير أو فصل.",
+      pillConnectFirst: "اربط GitHub لإرفاق مستودع.",
+      pillConnectAction: "ربط GitHub",
+      pillSearchPlaceholder: "ابحث في المستودعات…",
+      pillLoadingRepos: "جارٍ تحميل المستودعات…",
+      pillNoRepos: "لم يتم العثور على مستودعات.",
+      pillLoadingBranches: "جارٍ تحميل الفروع…",
+      pillNoBranches: "لم يتم العثور على فروع.",
+      pillChooseBranch: "اختر فرعًا للمستودع {repo}",
+      pillBack: "العودة إلى المستودعات",
+      pillChangeRepo: "تغيير المستودع",
+      pillDetach: "فصل المستودع",
+      pillLoadError: "تعذّر التحميل من GitHub.",
+      pillPrivate: "خاص",
+      pillReadOnly: "وصول للقراءة فقط",
+      pillProtected: "محمي",
+      pillModelUnsupported: "النموذج المحدد لا يدعم أدوات المستودع. بدّل إلى نموذج Gemini لاستخدام هذا المستودع.",
+      pillModelUnsupportedShort: "الأدوات متوقفة لهذا النموذج",
+      proposalCardLabel: "طلب سحب مقترح",
+      proposalRepo: "المستودع",
+      proposalBase: "الفرع الأساسي",
+      proposalTarget: "الفرع الجديد",
+      proposalFiles: "الملفات المتغيرة",
+      proposalLoading: "جارٍ تحميل الفروقات…",
+      proposalLoadError: "تعذّر تحميل هذا الاقتراح.",
+      proposalExpandFile: "عرض الفروقات لـ {path}",
+      proposalCollapseFile: "إخفاء الفروقات لـ {path}",
+      proposalAdditions: "+{count}",
+      proposalDeletions: "−{count}",
+      proposalActionCreate: "مضاف",
+      proposalActionUpdate: "معدّل",
+      proposalActionDelete: "محذوف",
+      proposalSensitiveBadge: "ملف حساس",
+      proposalSensitiveWarning: "راجع بعناية: ملفات سير العمل وملفات القفل وإعدادات npm قد تغيّر طريقة تشغيل الشيفرة أو تثبيتها.",
+      proposalIntegrityFailed: "فشل هذا الاقتراح في فحوصات السلامة وربما تم العبث به. لا يمكن اعتماده.",
+      proposalStatusPending: "بانتظار موافقتك",
+      proposalStatusApplying: "جارٍ فتح طلب السحب…",
+      proposalStatusApplied: "تم فتح طلب السحب",
+      proposalStatusRejected: "مرفوض",
+      proposalStatusFailed: "فشل — يمكنك إعادة المحاولة أو الرفض",
+      proposalStatusUnpersisted: "تم فتح طلب السحب",
+      proposalUnpersistedNotice: "تم فتح طلب السحب لكن تعذّر حفظ حالته. يمكنك تركه كما هو بأمان.",
+      proposalApprove: "اعتماد وفتح PR",
+      proposalReject: "رفض",
+      proposalApproving: "جارٍ فتح PR…",
+      proposalRejecting: "جارٍ الرفض…",
+      proposalViewPr: "عرض طلب السحب #{number}",
+      proposalViewPrNoNumber: "عرض طلب السحب",
+      proposalExpired: "انتهت صلاحية هذا الاقتراح. اطلب اقتراحًا جديدًا.",
+      proposalNotRetryable: "لم يعد بالإمكان تطبيق هذا الاقتراح. اطلب اقتراحًا جديدًا.",
+      proposalRequestFresh: "طلب اقتراح جديد",
+      proposalFreshPrompt: "يرجى إنشاء اقتراح جديد لـ \"{title}\" على الفرع {branch} الحالي.",
+      proposalReconnectPrompt: "يجب إعادة ربط GitHub قبل المتابعة.",
+      proposalReconnect: "إعادة ربط GitHub",
+      proposalRetry: "إعادة المحاولة",
+      proposalInProgress: "هناك موافقة أخرى قيد التنفيذ. حاول مجددًا بعد ثوانٍ.",
+      proposalGenericError: "تعذّر إكمال هذا الإجراء.",
+      proposalNoDiff: "لا تتوفر فروقات نصية.",
+      proposalRejectedNotice: "تم رفض هذا الاقتراح. لم يتغير شيء على GitHub.",
+      toolAuthInvalid: "رفض GitHub رمزك. أعد ربط GitHub للمتابعة.",
+      toolNotConnected: "GitHub غير مربوط. اربطه لاستخدام أدوات المستودع.",
+      toolProposalLimit: "تم بلوغ حد الاقتراحات في هذا الرد. اعتمد الاقتراحات الحالية أو ارفضها أولًا.",
+      bannerTitle: "موصل GitHub",
+      bannerAction: "ربط GitHub",
+      oauthConnectButton: "الربط السريع عبر GitHub",
+      oauthRedirecting: "جارٍ التحويل إلى GitHub…",
+      oauthHint: "الخيار الموصى به. وافق على الوصول في GitHub وستعود إلى هنا مباشرة.",
+      manualToggle: "أو الربط يدوياً عبر Token",
+      oauthConnected: "تم ربط GitHub بنجاح.",
+      oauthErrorTitle: "تعذّر ربط GitHub",
+      oauthErrorDenied: "لم يتم منح الوصول في GitHub. يمكنك المحاولة مرة أخرى في أي وقت.",
+      oauthErrorState: "انتهت صلاحية جلسة تسجيل الدخول إلى GitHub أو أنها غير صالحة. يُرجى المحاولة مرة أخرى.",
+      oauthErrorScope: "لم يمنح GitHub صلاحية الوصول إلى المستودعات. وافق على الأذونات المطلوبة ثم حاول مرة أخرى.",
+      oauthErrorUnavailable: "الربط السريع غير متاح حالياً. يمكنك الربط باستخدام Token بدلاً من ذلك.",
+      oauthErrorGeneric: "تعذّر ربط GitHub. يُرجى المحاولة مرة أخرى.",
     },
   },
 };

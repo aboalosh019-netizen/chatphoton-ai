@@ -1,9 +1,12 @@
 /**
  * Preview-only runtime error bridge for Project Studio.
  *
- * The catcher script is injected into the iframe `srcDoc` ONLY. The code shown
- * in the Code view, copied, or downloaded is never modified.
+ * The catcher script and local library tags (Tailwind / Chart.js) are injected
+ * into the iframe `srcDoc` ONLY. The code shown in the Code view or copied is
+ * never modified; downloads only gain public CDN tags (see `studio-libs.ts`).
  */
+
+import { injectStudioPreviewLibs } from "@/components/studio/studio-libs";
 
 export const STUDIO_PREVIEW_ERROR_TYPE = "studio-preview-error";
 const MAX_MESSAGE_CHARS = 300;
@@ -32,6 +35,11 @@ export function injectPreviewErrorCatcher(html: string): string {
     }
   }
   return `${CATCHER_SCRIPT}${html}`;
+}
+
+/** Full live-preview document: local libs plus the error catcher. */
+export function buildPreviewDocument(html: string, origin: string): string {
+  return injectPreviewErrorCatcher(injectStudioPreviewLibs(html, origin));
 }
 
 /** Validates an untrusted `postMessage` payload from the preview iframe. */
@@ -71,7 +79,12 @@ function escapeAttribute(value: string): string {
  * the generated project stays inside a sandboxed (opaque-origin) iframe rather
  * than running directly with the app's origin.
  */
-export function buildStandaloneViewerDocument(html: string, title: string): string {
+export function buildStandaloneViewerDocument(
+  html: string,
+  title: string,
+  origin = "",
+): string {
+  const projectHtml = injectStudioPreviewLibs(html, origin);
   const safeTitle = title.replace(/[<>&"]/g, "");
   return (
     `<!DOCTYPE html><html><head><meta charset="utf-8" />` +
@@ -79,6 +92,6 @@ export function buildStandaloneViewerDocument(html: string, title: string): stri
     `<title>${safeTitle}</title>` +
     `<style>html,body{margin:0;height:100%;background:#fff}iframe{display:block;width:100%;height:100%;border:0}</style>` +
     `</head><body><iframe sandbox="allow-scripts allow-forms allow-modals allow-pointer-lock allow-popups" ` +
-    `srcdoc="${escapeAttribute(html)}"></iframe></body></html>`
+    `srcdoc="${escapeAttribute(projectHtml)}"></iframe></body></html>`
   );
 }

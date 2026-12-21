@@ -45,7 +45,8 @@ export function WelcomeScreen() {
 
   return (
     <div className="flex flex-1 flex-col items-center px-4 py-8 sm:px-6">
-      <div className="m-auto flex w-full max-w-3xl flex-col items-center gap-7">
+      <div className="relative m-auto flex w-full max-w-3xl flex-col items-center gap-8">
+        <div aria-hidden="true" className="cp-workspace-backdrop pointer-events-none absolute -inset-x-[50vw] -top-24 -z-20 h-[480px]" />
         {/* Brand + Personalized Greeting + Tagline */}
         <div className="flex flex-col items-center gap-3 text-center">
           <div className="relative flex flex-col items-center gap-2">
@@ -67,7 +68,7 @@ export function WelcomeScreen() {
             <p className="text-accent-blue text-xs font-medium tracking-wide uppercase rtl:tracking-normal">
               {greeting}
             </p>
-            <h1 className="text-2xl font-semibold tracking-tight text-foreground sm:text-3xl ltr:from-foreground ltr:to-accent-blue ltr:bg-gradient-to-r ltr:bg-clip-text ltr:text-transparent">
+            <h1 className="text-3xl font-semibold tracking-tight text-foreground sm:text-4xl ltr:from-foreground ltr:to-accent-blue ltr:bg-gradient-to-r ltr:bg-clip-text ltr:text-transparent">
               {t.welcome.tagline}
             </h1>
             <p className="text-muted-foreground max-w-lg text-sm leading-relaxed">
@@ -83,7 +84,7 @@ export function WelcomeScreen() {
                 centeredWelcomeComposer: !preferences.centeredWelcomeComposer,
               })
             }
-            className="bg-muted/60 hover:bg-muted text-muted-foreground hover:text-foreground border-border hover:border-foreground/15 mt-1 inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] transition-colors"
+            className="cp-surface text-muted-foreground hover:text-foreground hover:border-foreground/20 mt-1 inline-flex min-h-9 items-center gap-1.5 rounded-full px-3.5 py-1 text-[11px] transition-colors"
           >
             {preferences.centeredWelcomeComposer ? (
               <>
@@ -118,10 +119,10 @@ export function WelcomeScreen() {
                 key={item.id}
                 type="button"
                 onClick={() => applySuggestedPrompt(item.prompt)}
-                className="bg-card/90 w-[78%] shrink-0 snap-start sm:w-auto hover:bg-accent/45 border-border/90 hover:border-primary/30 shadow-subtle group flex flex-col justify-between gap-2 rounded-xl border p-3.5 text-start transition-[color,background-color,border-color,box-shadow,transform] duration-200 active:scale-[0.99]"
+                className="cp-surface cp-lift hover:bg-accent/40 w-[78%] shrink-0 snap-start sm:w-auto group flex min-h-24 flex-col justify-between gap-2 rounded-2xl p-4 text-start"
               >
                 <div className="flex w-full items-center justify-between gap-2">
-                  <span className="text-primary text-[11px] font-medium">
+                  <span className="bg-primary/10 text-primary rounded-full px-2 py-0.5 text-[11px] font-medium">
                     {item.category}
                   </span>
                   <ArrowUpRight className="text-muted-foreground group-hover:text-foreground size-3.5 shrink-0 transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5 rtl:-scale-x-100 rtl:group-hover:-translate-x-0.5" />

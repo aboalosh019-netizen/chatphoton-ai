@@ -4,6 +4,7 @@ import {
   ChevronDown,
   Clock,
   Command,
+  GitBranch,
   Laptop,
   Languages,
   LogIn,
@@ -64,6 +65,7 @@ export function ChatHeader() {
     deleteConversation,
     setMobileSidebarOpen,
     setSettingsOpen,
+    setConnectorDialogOpen,
     userProfile,
     accountUsage,
     supabaseConfigured,
@@ -148,7 +150,7 @@ export function ChatHeader() {
 
   return (
     <>
-    <header className="bg-background/95 border-border pt-safe ps-safe pe-safe sticky top-0 z-20 shrink-0 border-b">
+    <header className="bg-background/95 supports-[backdrop-filter]:bg-background/80 supports-[backdrop-filter]:backdrop-blur-md border-border pt-safe ps-safe pe-safe sticky top-0 z-20 shrink-0 border-b">
       <div className="flex h-14 items-center justify-between gap-1.5 px-2.5 sm:gap-2.5 sm:px-5">
         {/* Start cluster: mobile menu trigger + brand or active thread menu */}
         <div className="flex min-w-0 flex-1 items-center gap-1.5 sm:gap-2">
@@ -160,7 +162,7 @@ export function ChatHeader() {
             aria-label={t.nav.openMenu}
             className="size-9 shrink-0 md:hidden"
           >
-            <Menu className="size-5" />
+            <Menu className="size-5" aria-hidden="true" />
           </Button>
 
           {activeConversation ? (
@@ -169,7 +171,7 @@ export function ChatHeader() {
                 <button
                   type="button"
                   aria-label={`${activeConversation.title} · ${t.nav.conversationActions}`}
-                  className="hover:bg-muted/70 inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-lg px-2 py-1.5 text-start transition-colors"
+                  className="hover:bg-muted/70 data-[state=open]:bg-muted/70 inline-flex min-h-9 max-w-full min-w-0 items-center gap-1.5 rounded-lg px-2 py-1.5 text-start transition-colors"
                 >
                   {activeConversation.pinned && (
                     <Pin
@@ -185,12 +187,13 @@ export function ChatHeader() {
                   </span>
                   {isStreaming && (
                     <span
+                      role="img"
                       title={t.header.streamingStatus}
                       aria-label={t.header.streamingStatus}
                       className="bg-accent-blue size-2 shrink-0 animate-pulse rounded-full"
                     />
                   )}
-                  <ChevronDown className="text-muted-foreground size-3.5 shrink-0" />
+                  <ChevronDown className="text-muted-foreground size-3.5 shrink-0" aria-hidden="true" />
                 </button>
               </DropdownMenuTrigger>
 
@@ -271,7 +274,7 @@ export function ChatHeader() {
             onClick={startNewChat}
             aria-label={t.nav.newChat}
             title={`${t.nav.newChat} (⇧⌘K)`}
-            className="size-8.5 shrink-0 sm:size-8"
+            className="size-9 shrink-0 sm:size-8"
           >
             <MessageSquarePlus className="size-4" />
           </Button>
@@ -377,6 +380,13 @@ export function ChatHeader() {
                     <ShieldCheck className="text-accent-blue size-4" />
                     <span>{t.nav.admin}</span>
                   </Link>
+                </DropdownMenuItem>
+              )}
+
+              {userProfile.isAuthenticated && (
+                <DropdownMenuItem onSelect={() => setConnectorDialogOpen(true)}>
+                  <GitBranch className="size-4" />
+                  <span>{t.connectors.openDialogLabel}</span>
                 </DropdownMenuItem>
               )}
 

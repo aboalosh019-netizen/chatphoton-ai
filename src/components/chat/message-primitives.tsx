@@ -22,6 +22,8 @@ import {
   type PreviewableAttachment,
 } from "@/components/chat/attachment-preview-dialog";
 import { MarkdownRenderer } from "@/components/chat/markdown-renderer";
+import { ConnectedProposalCards } from "@/components/connectors/connected-proposal-cards";
+import { collectProposalSeeds } from "@/components/connectors/proposal-data";
 import {
   GroundingCitationsBar,
   ToolActivityTrace,
@@ -393,7 +395,7 @@ function MessageBubbleImpl({
           )}
 
           {message.content && (
-            <div className="bg-secondary text-secondary-foreground border-border/90 shadow-subtle max-w-[90%] rounded-2xl rounded-ee-md border px-4 py-2.5 sm:max-w-[78%]">
+            <div className="bg-secondary text-secondary-foreground border-border shadow-[inset_0_1px_0_var(--surface-highlight),var(--elevation-1)] max-w-[90%] rounded-2xl rounded-ee-md border px-4 py-3 sm:max-w-[78%]">
               <p
                 dir="auto"
                 className="text-sm leading-relaxed break-words whitespace-pre-wrap"
@@ -499,6 +501,10 @@ function MessageBubbleImpl({
 
         {toolInvocations && toolInvocations.length > 0 && (
           <ToolActivityTrace invocations={toolInvocations} />
+        )}
+
+        {toolInvocations && collectProposalSeeds(toolInvocations).length > 0 && (
+          <ConnectedProposalCards invocations={toolInvocations} />
         )}
 
         {content ? (

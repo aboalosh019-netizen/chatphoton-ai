@@ -12,6 +12,10 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Vendored third-party bundles (Tailwind browser build, Chart.js).
+    "public/studio-libs/**",
+    // Vendored Claude skill tooling (CommonJS helper scripts, not app code).
+    ".claude/**",
   ]),
 ]);
 

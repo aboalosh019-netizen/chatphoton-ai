@@ -23,6 +23,9 @@ export type StoredToolInvocationJson = {
   status: "running" | "success" | "error";
   summary?: string;
   durationMs?: number;
+  /** UI-only structured payload (e.g. connector proposal card); never model output. */
+  data?: { [key: string]: Json | undefined };
+  errorCode?: string;
 };
 
 export type StoredCitationJson = {
@@ -35,6 +38,15 @@ export type StoredMessageMetadataJson = {
   toolInvocations?: StoredToolInvocationJson[];
   citations?: StoredCitationJson[];
   searchQueries?: string[];
+  /** Sealed record of a cut-off Studio reply (see `lib/studio/continuation.ts`). */
+  studioCutoff?: { [key: string]: Json | undefined };
+};
+
+export type StoredConnectorProposalFileJson = {
+  path: string;
+  action: "create" | "update" | "delete";
+  content?: string;
+  diffPreview: string;
 };
 
 export type ConsumeDailyQuotaRpcResult = {
@@ -443,6 +455,171 @@ export type Database = {
         };
         Relationships: [];
       };
+      studio_projects: {
+        Row: {
+          id: string;
+          user_id: string;
+          title: string;
+          model: string;
+          latest_version_number: number;
+          session_number: number;
+          active_conversation_id: string | null;
+          timeline_json: Json;
+          idempotency_key: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          title: string;
+          model: string;
+          latest_version_number?: number;
+          session_number?: number;
+          active_conversation_id?: string | null;
+          timeline_json?: Json;
+          idempotency_key?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          title?: string;
+          model?: string;
+          session_number?: number;
+          active_conversation_id?: string | null;
+          timeline_json?: Json;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      studio_project_versions: {
+        Row: {
+          id: string;
+          project_id: string;
+          user_id: string;
+          version_number: number;
+          prompt_summary: string;
+          code: string;
+          line_count: number;
+          session_number: number;
+          timeline_json: Json;
+          idempotency_key: string;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          project_id: string;
+          user_id: string;
+          version_number: number;
+          prompt_summary: string;
+          code: string;
+          line_count: number;
+          session_number?: number;
+          timeline_json?: Json;
+          idempotency_key: string;
+          created_at?: string;
+        };
+        Update: Record<string, never>;
+        Relationships: [];
+      };
+      user_connectors: {
+        Row: {
+          id: string;
+          user_id: string;
+          provider: "github";
+          auth_type: "pat" | "oauth";
+          account_login: string;
+          account_avatar_url: string | null;
+          encrypted_token: string;
+          token_iv: string;
+          token_auth_tag: string;
+          key_version: number;
+          scopes: string[];
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          provider: "github";
+          auth_type?: "pat" | "oauth";
+          account_login: string;
+          account_avatar_url?: string | null;
+          encrypted_token: string;
+          token_iv: string;
+          token_auth_tag: string;
+          key_version?: number;
+          scopes?: string[];
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          auth_type?: "pat" | "oauth";
+          account_login?: string;
+          account_avatar_url?: string | null;
+          encrypted_token?: string;
+          token_iv?: string;
+          token_auth_tag?: string;
+          key_version?: number;
+          scopes?: string[];
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      connector_edit_proposals: {
+        Row: {
+          id: string;
+          user_id: string;
+          provider: "github";
+          owner: string;
+          repo: string;
+          base_branch: string;
+          base_sha: string;
+          target_branch: string;
+          title: string;
+          description: string;
+          files_json: Json;
+          status: "pending" | "applying" | "applied" | "rejected" | "failed";
+          idempotency_key: string;
+          pr_number: number | null;
+          pr_url: string | null;
+          commit_sha: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          provider: "github";
+          owner: string;
+          repo: string;
+          base_branch: string;
+          base_sha: string;
+          target_branch: string;
+          title: string;
+          description?: string;
+          files_json: Json;
+          status?: "pending" | "applying" | "applied" | "rejected" | "failed";
+          idempotency_key: string;
+          pr_number?: number | null;
+          pr_url?: string | null;
+          commit_sha?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          target_branch?: string;
+          title?: string;
+          description?: string;
+          files_json?: Json;
+          status?: "pending" | "applying" | "applied" | "rejected" | "failed";
+          pr_number?: number | null;
+          pr_url?: string | null;
+          commit_sha?: string | null;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
     };
     Views: Record<string, never>;
     Functions: {
@@ -508,6 +685,31 @@ export type Database = {
         };
         Returns: Json;
       };
+      create_studio_project: {
+        Args: {
+          p_title: string;
+          p_model: string;
+          p_idempotency_key: string;
+          p_active_conversation_id?: string | null;
+          p_session_number?: number;
+          p_timeline?: Json;
+          p_version?: Json | null;
+        };
+        Returns: Json;
+      };
+      append_studio_project_version: {
+        Args: {
+          p_project_id: string;
+          p_idempotency_key: string;
+          p_prompt_summary: string;
+          p_code: string;
+          p_line_count: number;
+          p_session_number: number;
+          p_timeline?: Json;
+          p_active_conversation_id?: string | null;
+        };
+        Returns: Json;
+      };
       release_chat_stream_lock: {
         Args: {
           p_user_id: string;
@@ -533,3 +735,11 @@ export type RedeemRedemptionRow =
   Database["public"]["Tables"]["redeem_redemptions"]["Row"];
 export type QuotaReservationRow =
   Database["public"]["Tables"]["quota_reservations"]["Row"];
+export type StudioProjectRow =
+  Database["public"]["Tables"]["studio_projects"]["Row"];
+export type StudioProjectVersionRow =
+  Database["public"]["Tables"]["studio_project_versions"]["Row"];
+export type UserConnectorRow =
+  Database["public"]["Tables"]["user_connectors"]["Row"];
+export type ConnectorEditProposalRow =
+  Database["public"]["Tables"]["connector_edit_proposals"]["Row"];

@@ -13,8 +13,10 @@ import {
 import { resolveToolIdFromFunctionName } from "@/config/tools";
 import {
   executeRegisteredToolCall,
+  executeScopedToolCall,
   resolveToolSet,
 } from "@/lib/ai/tools/registry";
+import type { ScopedFunctionTool } from "@/lib/ai/tools/types";
 import {
   buildNexaSystemInstruction,
   type AIMessage,
@@ -39,6 +41,17 @@ const BLOCKED_FINISH_REASONS = new Set([
 ]);
 
 const MAX_TOOL_ROUNDS = 4;
+
+/** Finish reasons meaning a tool call was generated but could not be used. */
+const BROKEN_TOOL_CALL_REASONS = new Set([
+  "MALFORMED_FUNCTION_CALL",
+  "UNEXPECTED_TOOL_CALL",
+]);
+
+const EDIT_INCOMPLETE_MESSAGE = {
+  en: "The edit could not be completed because the generated response was incomplete. No incomplete change was saved and your repository was not modified. Try a smaller change or fewer files.",
+  ar: "تعذّر إكمال التعديل لأن الرد المُولَّد كان غير مكتمل. لم يُحفظ أي تعديل ناقص ولم يتغير المستودع. جرّب تعديلاً أصغر أو ملفات أقل.",
+} as const;
 
 class BeforeUpstreamRequestError extends Error {
   readonly originalError: unknown;
@@ -211,6 +224,7 @@ export interface GeminiProviderConfig {
 export class GeminiProvider implements AIProvider {
   readonly id = "gemini" as const;
   readonly supportsBeforeUpstreamRequestHook = true as const;
+  readonly supportsScopedTools = true as const;
   private readonly customConfig?: GeminiProviderConfig;
 
   constructor(config?: GeminiProviderConfig) {
@@ -252,15 +266,31 @@ export class GeminiProvider implements AIProvider {
       : new GoogleGenAI({ apiKey });
 
     const toolSet = resolveToolSet(options.enabledTools);
-    const hasFunctionTools = toolSet.functionDeclarations.length > 0;
+    const hasBuiltInFunctionTools = toolSet.functionDeclarations.length > 0;
+    // Request-scoped tools (e.g. attached connector) never shadow registry tools.
+    const scopedToolsByName = new Map<string, ScopedFunctionTool>();
+    for (const scopedTool of options.scopedTools?.tools ?? []) {
+      if (!toolSet.functionToolsByName.has(scopedTool.functionName)) {
+        scopedToolsByName.set(scopedTool.functionName, scopedTool);
+      }
+    }
+    const allFunctionDeclarations = [
+      ...toolSet.functionDeclarations,
+      ...Array.from(scopedToolsByName.values(), (tool) => tool.declaration),
+    ];
+    const hasFunctionTools = allFunctionDeclarations.length > 0;
     const hasAnyTools = toolSet.useGoogleSearch || hasFunctionTools;
+    const maxToolRounds =
+      scopedToolsByName.size > 0
+        ? Math.max(MAX_TOOL_ROUNDS, (options.scopedTools?.maxToolSteps ?? 0) + 1)
+        : MAX_TOOL_ROUNDS;
 
     const buildToolsArray = (allowMixed: boolean): Tool[] | undefined => {
       if (toolSet.useGoogleSearch && hasFunctionTools) {
         if (allowMixed) {
           return [
             { googleSearch: {} },
-            { functionDeclarations: toolSet.functionDeclarations },
+            { functionDeclarations: allFunctionDeclarations },
           ];
         }
         return [{ googleSearch: {} }];
@@ -269,7 +299,7 @@ export class GeminiProvider implements AIProvider {
         return [{ googleSearch: {} }];
       }
       if (hasFunctionTools) {
-        return [{ functionDeclarations: toolSet.functionDeclarations }];
+        return [{ functionDeclarations: allFunctionDeclarations }];
       }
       return undefined;
     };
@@ -287,23 +317,26 @@ export class GeminiProvider implements AIProvider {
     let upstreamAuthorized = false;
 
     try {
-      for (let round = 0; round < MAX_TOOL_ROUNDS; round += 1) {
+      for (let round = 0; round < maxToolRounds; round += 1) {
         if (options.signal?.aborted) return;
 
         const activeTools = buildToolsArray(allowMixedTools);
+        const maxOutputTokens =
+          options.maxOutputTokens !== undefined
+            ? (options.scopedTools?.resolveMaxOutputTokens?.(options.maxOutputTokens) ??
+              options.maxOutputTokens)
+            : undefined;
         const requestConfig = {
           systemInstruction: buildNexaSystemInstruction(
             options.systemInstruction,
-            hasAnyTools && hasFunctionTools,
+            hasAnyTools && hasBuiltInFunctionTools,
             options.trustedSystemInstruction,
           ),
           abortSignal: options.signal,
           ...(options.temperature !== undefined
             ? { temperature: options.temperature }
             : {}),
-          ...(options.maxOutputTokens !== undefined
-            ? { maxOutputTokens: options.maxOutputTokens }
-            : {}),
+          ...(maxOutputTokens !== undefined ? { maxOutputTokens } : {}),
           ...(activeTools ? { tools: activeTools } : {}),
         };
 
@@ -351,6 +384,10 @@ export class GeminiProvider implements AIProvider {
 
         const roundModelParts: Part[] = [];
         const roundFunctionCalls: FunctionCall[] = [];
+        // Tracked per round: an earlier round's STOP must not vouch for this one.
+        let roundFinishReason: string | undefined;
+        let roundTextChars = 0;
+        if (options.scopedTools) finishReason = undefined;
 
         for await (const chunk of responseStream) {
           if (options.signal?.aborted) {
@@ -371,6 +408,7 @@ export class GeminiProvider implements AIProvider {
           const candidateReason = firstCandidate?.finishReason;
           if (candidateReason) {
             finishReason = String(candidateReason);
+            roundFinishReason = finishReason;
           }
 
           if (chunk.usageMetadata) {
@@ -436,6 +474,7 @@ export class GeminiProvider implements AIProvider {
 
           const deltaText = extractChunkText(chunk);
           if (deltaText.length > 0) {
+            roundTextChars += deltaText.length;
             yield { type: "delta", text: deltaText };
           }
 
@@ -450,9 +489,37 @@ export class GeminiProvider implements AIProvider {
           }
         }
 
+        // Edit proposals carry whole files, so cut-off output must never reach the tool.
+        const editTools = Array.from(scopedToolsByName.values()).filter(
+          (tool) => tool.requiresCompleteGeneration,
+        );
+        if (editTools.length > 0) {
+          const hasEditCall = roundFunctionCalls.some((call) =>
+            editTools.some((tool) => tool.functionName === call.name),
+          );
+          // MAX_TOKENS with far less text than the budget: the rest was an unfinished call.
+          const lostCall =
+            roundFunctionCalls.length === 0 &&
+            roundFinishReason === "MAX_TOKENS" &&
+            roundTextChars < (maxOutputTokens ?? 0);
+          const editIncomplete =
+            BROKEN_TOOL_CALL_REASONS.has(roundFinishReason ?? "") ||
+            lostCall ||
+            (hasEditCall &&
+              (roundFinishReason !== "STOP" || round >= maxToolRounds - 1));
+          if (editIncomplete) {
+            yield {
+              type: "error",
+              code: "EDIT_INCOMPLETE",
+              message: EDIT_INCOMPLETE_MESSAGE[options.locale ?? "en"],
+            };
+            return;
+          }
+        }
+
         if (
           roundFunctionCalls.length === 0 ||
-          round >= MAX_TOOL_ROUNDS - 1 ||
+          round >= maxToolRounds - 1 ||
           !hasFunctionTools
         ) {
           break;
@@ -475,28 +542,35 @@ export class GeminiProvider implements AIProvider {
           const callId = fnCall.id || `call_${round}_${idx}`;
           const safeArgs =
             fnCall.args && typeof fnCall.args === "object" ? fnCall.args : {};
+          const scopedTool = scopedToolsByName.get(rawFunctionName);
 
           yield {
             type: "tool_call",
             callId,
             toolName: uiToolName,
-            args: safeArgs,
+            args: scopedTool?.displayArgs
+              ? scopedTool.displayArgs(safeArgs)
+              : safeArgs,
           };
 
-          const execResult = await executeRegisteredToolCall({
-            toolSet,
-            functionName: rawFunctionName,
-            rawArgs: safeArgs,
-            context: {
-              signal: options.signal,
-              locale: options.locale,
-            },
-          });
+          const toolContext = {
+            signal: options.signal,
+            locale: options.locale,
+          };
+          const execResult = scopedTool
+            ? await executeScopedToolCall(scopedTool, safeArgs, toolContext)
+            : await executeRegisteredToolCall({
+                toolSet,
+                functionName: rawFunctionName,
+                rawArgs: safeArgs,
+                context: toolContext,
+              });
 
           if (execResult.citation) {
             citationByUrl.set(execResult.citation.url, execResult.citation);
           }
 
+          // Only UI-safe fields reach the client; `output` stays model-facing.
           yield {
             type: "tool_result",
             callId,
@@ -504,6 +578,8 @@ export class GeminiProvider implements AIProvider {
             ok: execResult.ok,
             summary: execResult.summary,
             durationMs: execResult.durationMs,
+            ...(execResult.uiPayload ? { data: execResult.uiPayload } : {}),
+            ...(execResult.errorCode ? { errorCode: execResult.errorCode } : {}),
           };
 
           responseParts.push({

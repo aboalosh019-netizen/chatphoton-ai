@@ -1,4 +1,5 @@
 import type { VerifiedModelId } from "@/config/models";
+import type { Json } from "@/lib/supabase/database.types";
 import type { GroundingCitation, MessageAttachment } from "@/types/chat";
 
 export type ChatSseEvent =
@@ -27,6 +28,13 @@ export type ChatSseEvent =
       readonly ok: boolean;
       readonly summary: string;
       readonly durationMs: number;
+      /**
+       * Optional UI-only structured payload (e.g. a connector proposal card).
+       * Never contains the raw model-facing tool output.
+       */
+      readonly data?: Record<string, Json>;
+      /** Optional stable machine-readable failure code (e.g. `CONNECTOR_AUTH_INVALID`). */
+      readonly errorCode?: string;
     }
   | {
       readonly type: "citations";

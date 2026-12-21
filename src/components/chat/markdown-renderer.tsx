@@ -445,6 +445,17 @@ const TOKEN_CLASSES: Record<TokenKind, string> = {
   type: "text-accent-blue",
 };
 
+const CODE_LINE_NUMBERS_KEY = "cp:code:lineNumbers";
+const CODE_WRAP_LINES_KEY = "cp:code:wrapLines";
+
+function writeCodePreference(key: string, value: boolean): void {
+  try {
+    localStorage.setItem(key, String(value));
+  } catch {
+    // Ignore storage failures.
+  }
+}
+
 interface CodeBlockProps {
   readonly language: string;
   readonly code: string;
@@ -454,24 +465,37 @@ interface CodeBlockProps {
 function CodeBlock({ language, code, onPreview }: CodeBlockProps) {
   const { t } = useLocale();
   const [copied, setCopied] = useState(false);
-  const [showLineNumbers, setShowLineNumbers] = useState(() => {
-    if (typeof window === "undefined") return true;
-    return localStorage.getItem("cp:code:lineNumbers") !== "false";
-  });
-  const [wrapLines, setWrapLines] = useState(() => {
-    if (typeof window === "undefined") return false;
-    const stored = localStorage.getItem("cp:code:wrapLines");
-    if (stored === null) return window.innerWidth < 640;
-    return stored === "true";
-  });
+  // Server and first client render share these defaults; stored preferences
+  // and the viewport are applied after mount to avoid a hydration mismatch.
+  const [showLineNumbers, setShowLineNumbers] = useState(true);
+  const [wrapLines, setWrapLines] = useState(false);
 
   useEffect(() => {
-    localStorage.setItem("cp:code:lineNumbers", String(showLineNumbers));
-  }, [showLineNumbers]);
+    let lineNumbers = true;
+    let wrap = window.innerWidth < 640;
+    try {
+      lineNumbers = localStorage.getItem(CODE_LINE_NUMBERS_KEY) !== "false";
+      const storedWrap = localStorage.getItem(CODE_WRAP_LINES_KEY);
+      if (storedWrap !== null) wrap = storedWrap === "true";
+    } catch {
+      // Storage may be unavailable (private mode); keep the defaults.
+    }
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- post-mount read of client-only state
+    setShowLineNumbers(lineNumbers);
+    setWrapLines(wrap);
+  }, []);
 
-  useEffect(() => {
-    localStorage.setItem("cp:code:wrapLines", String(wrapLines));
-  }, [wrapLines]);
+  const toggleWrapLines = () => {
+    const next = !wrapLines;
+    setWrapLines(next);
+    writeCodePreference(CODE_WRAP_LINES_KEY, next);
+  };
+
+  const toggleLineNumbers = () => {
+    const next = !showLineNumbers;
+    setShowLineNumbers(next);
+    writeCodePreference(CODE_LINE_NUMBERS_KEY, next);
+  };
 
   const tokens = useMemo(
     () => tokenizeCode(code, language.toLowerCase()),
@@ -501,9 +525,9 @@ function CodeBlock({ language, code, onPreview }: CodeBlockProps) {
   return (
     <div
       dir="ltr"
-      className="bg-card border-border/90 shadow-subtle my-3 overflow-hidden rounded-xl border text-start"
+      className="cp-code-frame my-3 overflow-hidden rounded-xl border text-start"
     >
-      <div className="bg-muted/50 border-border/80 flex items-center justify-between border-b px-3.5 py-1.5 text-xs">
+      <div className="border-border/80 flex items-center justify-between border-b px-3.5 py-1.5 text-xs">
         <span className="text-muted-foreground font-mono text-[11px]">
           {language || "text"}
         </span>
@@ -525,7 +549,7 @@ function CodeBlock({ language, code, onPreview }: CodeBlockProps) {
             type="button"
             variant="ghost"
             size="icon-sm"
-            onClick={() => setWrapLines((w) => !w)}
+            onClick={toggleWrapLines}
             aria-label={wrapLines ? t.chat.unwrapLines : t.chat.wrapLines}
             title={wrapLines ? t.chat.unwrapLines : t.chat.wrapLines}
             className={cn(
@@ -543,7 +567,7 @@ function CodeBlock({ language, code, onPreview }: CodeBlockProps) {
             type="button"
             variant="ghost"
             size="icon-sm"
-            onClick={() => setShowLineNumbers((n) => !n)}
+            onClick={toggleLineNumbers}
             aria-label={
               showLineNumbers ? t.chat.hideLineNumbers : t.chat.showLineNumbers
             }
@@ -588,7 +612,7 @@ function CodeBlock({ language, code, onPreview }: CodeBlockProps) {
       >
         {shouldShowNumbers && (
           <span
-            className="bg-card border-border/30 text-muted-foreground/60 pe-3 sticky start-0 z-10 me-3 shrink-0 border-e text-end text-xs leading-relaxed select-none"
+            className="bg-[var(--surface-sunken)] border-border/30 text-muted-foreground/60 pe-3 sticky start-0 z-10 me-3 shrink-0 border-e text-end text-xs leading-relaxed select-none"
             aria-hidden="true"
           >
             {lines.map((_, i) => (

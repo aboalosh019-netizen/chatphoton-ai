@@ -273,6 +273,8 @@ export async function verifyUserAccess(params: {
 export async function loadUserTrialSummary(
   _userId: string,
   userEmail: string | null | undefined,
+  // Kept for call-site compatibility (quotas.ts passes its request clock); trial status here is message-count based, not time-based.
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   _now: Date = new Date(),
 ): Promise<TrialStatusSummary | null> {
   if (

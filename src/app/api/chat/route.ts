@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 
-import { isProModel } from "@/config/models";
+import { isProModel, modelSupportsScopedTools } from "@/config/models";
 import {
   buildQuotaExceededMessage,
   checkModelAccessForPlan,
@@ -11,6 +11,13 @@ import { resolveModelProvider } from "@/lib/ai/registry";
 import type { AIAttachmentPayload, AIMessage } from "@/lib/ai/types";
 import { deriveConversationTitle } from "@/lib/chat/conversation-utils";
 import { encodeChatSseEvent } from "@/lib/chat/sse";
+import {
+  CONNECTOR_CHAT_RATE_LIMIT,
+  CONNECTOR_UPSTREAM_IDLE_TIMEOUT_MS,
+  prepareConnectorChatSession,
+  resolveConnectorActivation,
+  type ConnectorChatSession,
+} from "@/lib/connectors/chat-tools";
 import {
   validateChatAttachmentInput,
   type ValidatedServerAttachment,
@@ -37,7 +44,26 @@ import {
   rehydrateStoredAttachmentForAI,
   uploadAttachmentToStorage,
 } from "@/lib/supabase/storage";
-import { chatRequestSchema } from "@/lib/validation/chat";
+import {
+  createCutoffRecord,
+  resolveStudioContinuation,
+  type StudioCutoffRecord,
+} from "@/lib/studio/continuation";
+import {
+  insertProjectState,
+  resolveStudioProjectState,
+  stripProjectCodeFromHistory,
+  type StudioProjectState,
+} from "@/lib/studio/project-context";
+import {
+  STUDIO_MAX_OUTPUT_TOKENS,
+  getStudioSystemInstruction,
+} from "@/lib/studio/prompt";
+import {
+  chatRequestSchema,
+  studioContinueRequestSchema,
+  type ValidatedChatRequest,
+} from "@/lib/validation/chat";
 import type { GroundingCitation, MessageAttachment } from "@/types/chat";
 
 const DEFAULT_FALLBACK_TITLE: Record<"en" | "ar", string> = {
@@ -57,14 +83,6 @@ const UPSTREAM_IDLE_TIMEOUT_MS = 40_000;
 /** SSE comment keepalive cadence so proxies/clients don't drop idle connections. */
 const SSE_KEEPALIVE_INTERVAL_MS = 15_000;
 const SSE_KEEPALIVE_FRAME = ": ping\n\n";
-
-/**
- * Server-only output budget for Project Builder requests. Never echoed to clients;
- * normal chat caps in `plans.ts` stay unchanged.
- */
-const PROJECT_MODE_MAX_OUTPUT_TOKENS = 16_384;
-const PROJECT_MODE_SYSTEM_INSTRUCTION =
-  "Project Builder mode: briefly outline the plan in a few short bullets, then output ONE complete, runnable, self-contained project as a single ```html code block (inline all CSS in <style> and all JavaScript in <script>, no external build steps, no placeholders or omitted sections) so it renders directly in the Live Artifact preview. ALWAYS finish the document through the closing </html> tag and the closing code fence; keep the code concise and non-repetitive (use JS loops/data generators and CSS variables instead of bloated hardcoded markup). For very large or complex requests, deliver a complete, polished, fully working Core v1 first (no stubbed or broken sections) and, in the explanation text outside the code block, briefly list 2-3 logical next modules the user can request in follow-ups. If asked to continue a cut-off build, output only the remaining code, starting strictly from the next line, without repeating earlier code, through </html>. Reply in the same language as the user's message.";
 
 class UpstreamIdleTimeoutError extends Error {
   constructor() {
@@ -158,8 +176,29 @@ export async function POST(request: NextRequest) {
   }
 
   // 4. Strict Zod validation (rejects smuggled `user_id`, enforces message/history caps).
-  const parsed = chatRequestSchema.safeParse(rawBody);
+  //    A Studio "continue" signal has its own schema, which accepts no message text.
+  const isContinueSignal =
+    !!rawBody && typeof rawBody === "object" && "continueBuild" in rawBody;
+  const parsed = isContinueSignal
+    ? studioContinueRequestSchema.safeParse(rawBody)
+    : chatRequestSchema.safeParse(rawBody);
   if (!parsed.success) {
+    // A malformed attached repository on a normal chat is an explicit connector
+    // error (never a silent fallback to plain chat).
+    const firstIssue = parsed.error.issues[0];
+    const isStudioBody =
+      !!rawBody &&
+      typeof rawBody === "object" &&
+      (rawBody as Record<string, unknown>).projectMode === true;
+    if (firstIssue?.path[0] === "connectorContext" && !isStudioBody) {
+      return NextResponse.json(
+        {
+          error: "CONNECTOR_CONTEXT_INVALID",
+          message: "The attached repository context is invalid.",
+        },
+        { status: 400, headers: rateHeaders },
+      );
+    }
     return NextResponse.json(
       {
         error: "VALIDATION_ERROR",
@@ -169,16 +208,31 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  const chatRequest: ValidatedChatRequest =
+    "messages" in parsed.data
+      ? parsed.data
+      : {
+          conversationId: parsed.data.conversationId,
+          model: parsed.data.model,
+          locale: parsed.data.locale,
+          studioProject: parsed.data.studioProject,
+          projectMode: true,
+          regenerate: false,
+          // Filled in below, once the cut-off reply has been verified.
+          messages: [],
+        };
   const {
     conversationId: requestedConversationId,
     model: requestedModelId,
-    messages: rawMessages,
     enabledTools,
     systemInstruction: clientSystemInstruction,
     locale,
     regenerate,
     projectMode,
-  } = parsed.data;
+    studioProject,
+    connectorContext,
+  } = chatRequest;
+  let rawMessages = chatRequest.messages;
 
   // 5. Verify model allowlist & provider API key configuration before mutating DB or burning quota.
   const resolution = resolveModelProvider(requestedModelId);
@@ -199,6 +253,51 @@ export async function POST(request: NextRequest) {
   }
 
   const { model: verifiedModel, provider } = resolution;
+
+  // Studio only: resolve the authoritative project code, or refuse before the
+  // stream lock, quota and DB writes when it cannot be sent in full.
+  let studioState: StudioProjectState | null = null;
+  if (projectMode) {
+    const resolved = await resolveStudioProjectState({
+      supabase,
+      userId: user.id,
+      input: studioProject,
+      messages: rawMessages,
+      model: verifiedModel,
+      locale,
+    });
+    if (!resolved.ok) {
+      return NextResponse.json(
+        { error: resolved.code, message: resolved.message },
+        { status: resolved.status, headers: rateHeaders },
+      );
+    }
+    studioState = resolved.state;
+  }
+
+  // Studio "continue": trust nothing but our own sealed record of the cut-off
+  // reply, again before the stream lock, quota and DB writes.
+  let continuedRecord: StudioCutoffRecord | null = null;
+  if (isContinueSignal && requestedConversationId) {
+    const continuation = await resolveStudioContinuation({
+      supabase,
+      userId: user.id,
+      conversationId: requestedConversationId,
+      baseCode: studioState?.code ?? null,
+      locale,
+    });
+    if (!continuation.ok) {
+      return NextResponse.json(
+        { error: continuation.code, message: continuation.message },
+        { status: continuation.status, headers: rateHeaders },
+      );
+    }
+    continuedRecord = continuation.record;
+    rawMessages = [{ role: "user", content: continuation.prompt }];
+    // The summary is client text, so it is not forwarded on this path.
+    if (studioState) studioState = { ...studioState, summary: "" };
+  }
+
   const latestUserMessage = rawMessages[rawMessages.length - 1];
   if (!latestUserMessage || latestUserMessage.role !== "user") {
     return NextResponse.json(
@@ -208,6 +307,74 @@ export async function POST(request: NextRequest) {
       },
       { status: 400, headers: rateHeaders },
     );
+  }
+
+  // 5a. Optional GitHub connector: only for authenticated + valid context + normal chat (never Studio).
+  //     Unattached chats and /studio make zero connector DB/API calls and get zero connector prompt/tools.
+  let connectorSession: ConnectorChatSession | null = null;
+  const connectorActivation = resolveConnectorActivation({
+    userId: user.id,
+    connectorContext,
+    projectMode,
+  });
+  if (!connectorActivation.active && connectorActivation.reason === "INVALID_CONTEXT") {
+    return NextResponse.json(
+      {
+        error: "CONNECTOR_CONTEXT_INVALID",
+        message: "The attached repository context is invalid.",
+      },
+      { status: 400, headers: rateHeaders },
+    );
+  }
+  if (!connectorActivation.active && connectorActivation.reason === "UNAUTHENTICATED") {
+    return NextResponse.json(
+      { error: "UNAUTHORIZED", message: "Sign in to use repository tools." },
+      { status: 401, headers: rateHeaders },
+    );
+  }
+  if (connectorActivation.active) {
+    if (
+      !modelSupportsScopedTools(verifiedModel) ||
+      provider.supportsScopedTools !== true
+    ) {
+      return NextResponse.json(
+        {
+          error: "CONNECTOR_MODEL_UNSUPPORTED",
+          message: "The selected model does not support repository tools. Choose a Gemini model.",
+        },
+        { status: 400, headers: rateHeaders },
+      );
+    }
+    const connectorRate = await checkDistributedRateLimit(
+      `connector:github:chat:${user.id}`,
+      CONNECTOR_CHAT_RATE_LIMIT,
+    );
+    if (!connectorRate.allowed) {
+      return NextResponse.json(
+        {
+          error: "CONNECTOR_RATE_LIMITED",
+          message: "Too many repository chat turns. Please wait a moment and try again.",
+          retryAfterSeconds: connectorRate.retryAfterSeconds,
+        },
+        {
+          status: 429,
+          headers: { ...rateHeaders, "Retry-After": String(connectorRate.retryAfterSeconds) },
+        },
+      );
+    }
+    const prepared = await prepareConnectorChatSession({
+      supabase,
+      userId: user.id,
+      context: connectorActivation.context,
+      provider: verifiedModel.provider,
+    });
+    if (!prepared.ok) {
+      return NextResponse.json(
+        { error: prepared.code, message: prepared.message },
+        { status: prepared.status, headers: rateHeaders },
+      );
+    }
+    connectorSession = prepared.session;
   }
 
   // 5b. Validate every attachment's magic bytes, text safety, and storage path ownership BEFORE DB writes.
@@ -267,7 +434,7 @@ export async function POST(request: NextRequest) {
   let lockTransferredToStream = false;
 
   try {
-    // 5d. Enforce subscription plan check, Fast-only 7-hour trial guard, input/image caps, & Pro model tier gating.
+    // 5d. Enforce subscription plan check, 3-message Pro-model trial guard, input/image caps, & Pro model tier gating.
   const planResolution = await loadUserEffectivePlan(supabase, user.id);
   const effectivePlan = planResolution.plan;
   const isPaidPro = effectivePlan !== "free";
@@ -294,7 +461,8 @@ export async function POST(request: NextRequest) {
     isPaidPro,
     isProModel: requiresProAccess,
     modelLabel: verifiedModel.label,
-    lastMessageText: latestUserMessage.content,
+    // The input limit covers what the user typed; a verified continuation has no typed text.
+    lastMessageText: continuedRecord ? "" : latestUserMessage.content,
     imageAttachmentCount: latestImageAttachmentCount,
     locale,
   });
@@ -314,7 +482,7 @@ export async function POST(request: NextRequest) {
   }
 
   // 5d. Enforce atomic daily & rolling 30-day Fair-Use quota (429 QUOTA_EXCEEDED) for Pro & Free tiers.
-  //     (Trial users are atomically capped at 15 Fast-only messages / 7h by trialGuard.)
+  //     (Trial users are atomically capped at 3 Pro-model messages by trialGuard.)
   if (guardResult.tier !== "trial") {
     const quotaDecision = await consumeUserDailyQuota({
       supabase,
@@ -558,7 +726,7 @@ export async function POST(request: NextRequest) {
     maxEstimatedTokens: guardResult.maxContextTokens,
   };
   const preTrimmedRawMessages = trimConversationContext(
-    rawMessages,
+    studioState ? stripProjectCodeFromHistory(rawMessages) : rawMessages,
     contextTrimPlan,
     contextTrimOpts,
   ).messages;
@@ -647,6 +815,10 @@ export async function POST(request: NextRequest) {
   ).messages;
   if (guardResult.tier === "trial") {
     trimmedForProvider = trimmedForProvider.slice(-1);
+  }
+  // Added after trimming, so plan history limits can never drop the project code.
+  if (studioState) {
+    trimmedForProvider = insertProjectState(trimmedForProvider, studioState);
   }
 
   // Resolve system instruction (prefer explicit request value, fallback to DB user_preferences).
@@ -824,6 +996,9 @@ export async function POST(request: NextRequest) {
         keepaliveTimer.unref?.();
 
         try {
+          const trustedInstruction =
+            getStudioSystemInstruction(projectMode) ??
+            connectorSession?.systemPrompt;
           const providerStream = provider.generateStream({
             model: verifiedModel.id,
             messages: trimmedForProvider,
@@ -832,16 +1007,21 @@ export async function POST(request: NextRequest) {
             locale,
             signal: upstreamAbortController.signal,
             maxOutputTokens: projectMode
-              ? Math.max(guardResult.maxTokens, PROJECT_MODE_MAX_OUTPUT_TOKENS)
+              ? Math.max(guardResult.maxTokens, STUDIO_MAX_OUTPUT_TOKENS)
               : guardResult.maxTokens,
-            ...(projectMode
-              ? { trustedSystemInstruction: PROJECT_MODE_SYSTEM_INSTRUCTION }
+            ...(trustedInstruction
+              ? { trustedSystemInstruction: trustedInstruction }
+              : {}),
+            ...(connectorSession
+              ? { scopedTools: connectorSession.toolSet }
               : {}),
           });
 
           for await (const event of iterateWithIdleTimeout(
             providerStream,
-            UPSTREAM_IDLE_TIMEOUT_MS,
+            connectorSession
+              ? CONNECTOR_UPSTREAM_IDLE_TIMEOUT_MS
+              : UPSTREAM_IDLE_TIMEOUT_MS,
             () => upstreamAbortController.abort(),
           )) {
             if (isAborted()) {
@@ -883,7 +1063,10 @@ export async function POST(request: NextRequest) {
                 status: event.ok ? "success" : "error",
                 summary: event.summary,
                 durationMs: event.durationMs,
+                ...(event.data ? { data: event.data } : {}),
+                ...(event.errorCode ? { errorCode: event.errorCode } : {}),
               });
+              // UI-safe fields only: raw model-facing tool output is never forwarded.
               safeEnqueue(
                 encodeChatSseEvent({
                   type: "tool_result",
@@ -892,6 +1075,8 @@ export async function POST(request: NextRequest) {
                   ok: event.ok,
                   summary: event.summary,
                   durationMs: event.durationMs,
+                  ...(event.data ? { data: event.data } : {}),
+                  ...(event.errorCode ? { errorCode: event.errorCode } : {}),
                 }),
               );
             } else if (event.type === "citations") {
@@ -945,6 +1130,20 @@ export async function POST(request: NextRequest) {
 
           let persistedAssistantId: string | null = null;
 
+          // Lets the server verify a later "continue" signal. A reply the user
+          // stopped is not a cut-off reply.
+          const studioCutoff =
+            projectMode && !isAborted()
+              ? createCutoffRecord({
+                  userId: user.id,
+                  conversationId,
+                  requestContent: latestUserMessage.content,
+                  replyText: assistantText,
+                  baseCode: studioState?.code ?? null,
+                  previous: continuedRecord,
+                })
+              : null;
+
           const insertAssistantMessage = async (): Promise<string | null> => {
             const metadataJson: StoredMessageMetadataJson = {
               ...(toolTraceMap.size > 0
@@ -962,6 +1161,7 @@ export async function POST(request: NextRequest) {
               ...(finalSearchQueries.length > 0
                 ? { searchQueries: [...finalSearchQueries] }
                 : {}),
+              ...(studioCutoff ? { studioCutoff } : {}),
             };
 
             const hasMetadata = Object.keys(metadataJson).length > 0;

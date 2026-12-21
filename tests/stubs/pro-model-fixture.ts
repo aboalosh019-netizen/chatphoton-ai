@@ -19,6 +19,7 @@ export const PRO_FIXTURE_MODEL: VerifiedModelConfig = {
   supportsVision: true,
   supportsDocuments: false,
   supportsThinking: false,
+  supportsScopedTools: false,
 };
 
 type Models = typeof ModelsModule;

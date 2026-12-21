@@ -28,6 +28,7 @@ import {
 } from "@/components/chat/attachment-preview-dialog";
 import { ModelSelector } from "@/components/chat/model-selector";
 import { ToolSelector } from "@/components/chat/tool-selector";
+import { ComposerRepoPill } from "@/components/connectors/composer-repo-pill";
 import { useLocale } from "@/components/providers/locale-provider";
 import { Button } from "@/components/ui/button";
 import {
@@ -248,7 +249,7 @@ export function ChatComposer({ layoutMode = "docked" }: ChatComposerProps) {
           onDrop={handleDrop}
           data-drag-over={isDragOver ? "true" : undefined}
           className={cn(
-            "cp-composer-shell bg-card border-border shadow-raised flex flex-col rounded-2xl border p-2.5",
+            "cp-composer-shell cp-dock flex flex-col rounded-3xl border p-3",
             isDragOver && "border-accent-blue ring-accent-blue/30 ring-2",
           )}
         >
@@ -336,6 +337,9 @@ export function ChatComposer({ layoutMode = "docked" }: ChatComposerProps) {
                   align="start"
                 />
               </div>
+
+              {/* GitHub repository & branch pill (signed-in users only) */}
+              <ComposerRepoPill />
 
               {/* Mobile: Combined Tools & Model button opening Sheet */}
               <Sheet open={toolsSheetOpen} onOpenChange={setToolsSheetOpen}>
