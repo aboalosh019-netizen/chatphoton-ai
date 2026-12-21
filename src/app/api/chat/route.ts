@@ -13,6 +13,7 @@ import { deriveConversationTitle } from "@/lib/chat/conversation-utils";
 import { encodeChatSseEvent } from "@/lib/chat/sse";
 import {
   CONNECTOR_CHAT_RATE_LIMIT,
+  CONNECTOR_UPSTREAM_IDLE_TIMEOUT_MS,
   prepareConnectorChatSession,
   resolveConnectorActivation,
   type ConnectorChatSession,
@@ -43,6 +44,12 @@ import {
   rehydrateStoredAttachmentForAI,
   uploadAttachmentToStorage,
 } from "@/lib/supabase/storage";
+import {
+  insertProjectState,
+  resolveStudioProjectState,
+  stripProjectCodeFromHistory,
+  type StudioProjectState,
+} from "@/lib/studio/project-context";
 import {
   STUDIO_MAX_OUTPUT_TOKENS,
   getStudioSystemInstruction,
@@ -196,6 +203,7 @@ export async function POST(request: NextRequest) {
     locale,
     regenerate,
     projectMode,
+    studioProject,
     connectorContext,
   } = parsed.data;
 
@@ -227,6 +235,27 @@ export async function POST(request: NextRequest) {
       },
       { status: 400, headers: rateHeaders },
     );
+  }
+
+  // Studio only: resolve the authoritative project code, or refuse before the
+  // stream lock, quota and DB writes when it cannot be sent in full.
+  let studioState: StudioProjectState | null = null;
+  if (projectMode) {
+    const resolved = await resolveStudioProjectState({
+      supabase,
+      userId: user.id,
+      input: studioProject,
+      messages: rawMessages,
+      model: verifiedModel,
+      locale,
+    });
+    if (!resolved.ok) {
+      return NextResponse.json(
+        { error: resolved.code, message: resolved.message },
+        { status: resolved.status, headers: rateHeaders },
+      );
+    }
+    studioState = resolved.state;
   }
 
   // 5a. Optional GitHub connector: only for authenticated + valid context + normal chat (never Studio).
@@ -286,6 +315,7 @@ export async function POST(request: NextRequest) {
       supabase,
       userId: user.id,
       context: connectorActivation.context,
+      provider: verifiedModel.provider,
     });
     if (!prepared.ok) {
       return NextResponse.json(
@@ -644,7 +674,7 @@ export async function POST(request: NextRequest) {
     maxEstimatedTokens: guardResult.maxContextTokens,
   };
   const preTrimmedRawMessages = trimConversationContext(
-    rawMessages,
+    studioState ? stripProjectCodeFromHistory(rawMessages) : rawMessages,
     contextTrimPlan,
     contextTrimOpts,
   ).messages;
@@ -733,6 +763,10 @@ export async function POST(request: NextRequest) {
   ).messages;
   if (guardResult.tier === "trial") {
     trimmedForProvider = trimmedForProvider.slice(-1);
+  }
+  // Added after trimming, so plan history limits can never drop the project code.
+  if (studioState) {
+    trimmedForProvider = insertProjectState(trimmedForProvider, studioState);
   }
 
   // Resolve system instruction (prefer explicit request value, fallback to DB user_preferences).
@@ -933,7 +967,9 @@ export async function POST(request: NextRequest) {
 
           for await (const event of iterateWithIdleTimeout(
             providerStream,
-            UPSTREAM_IDLE_TIMEOUT_MS,
+            connectorSession
+              ? CONNECTOR_UPSTREAM_IDLE_TIMEOUT_MS
+              : UPSTREAM_IDLE_TIMEOUT_MS,
             () => upstreamAbortController.abort(),
           )) {
             if (isAborted()) {

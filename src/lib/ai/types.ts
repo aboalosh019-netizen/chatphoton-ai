@@ -39,6 +39,7 @@ export type AIErrorCode =
   | "RATE_LIMITED"
   | "INVALID_PROVIDER_URL"
   | "UPSTREAM_ERROR"
+  | "EDIT_INCOMPLETE"
   | "ABORTED";
 
 export type StreamEvent =

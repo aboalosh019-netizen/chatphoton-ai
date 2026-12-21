@@ -3,6 +3,11 @@ import { z } from "zod";
 import { isAllowedModelId } from "@/config/models";
 import { isAllowedToolId } from "@/config/tools";
 import { optionalConnectorContextSchema } from "@/lib/connectors/validation";
+import {
+  MAX_CHECKPOINT_SUMMARY_CHARS,
+  MAX_STUDIO_CODE_CHARS,
+  MAX_STUDIO_VERSION_NUMBER,
+} from "@/lib/studio/projects";
 import type { AIToolId } from "@/types/chat";
 
 export const MAX_CHAT_MESSAGE_CHARS = 32_000;
@@ -55,6 +60,22 @@ const aiToolIdSchema = z
   .refine((id): id is AIToolId => isAllowedToolId(id), {
     message: "Unsupported AI tool identifier.",
   });
+
+/**
+ * Current Studio project for a follow-up edit (`projectMode` only), sent apart
+ * from chat history so trimming can never drop it. With `projectId`, the saved
+ * version in the database takes precedence over `code`.
+ */
+export const studioProjectInputSchema = z
+  .object({
+    projectId: z.uuid().optional(),
+    versionNumber: z.number().int().min(1).max(MAX_STUDIO_VERSION_NUMBER),
+    code: z.string().min(1).max(MAX_STUDIO_CODE_CHARS),
+    summary: z.string().max(MAX_CHECKPOINT_SUMMARY_CHARS).optional(),
+  })
+  .strict();
+
+export type StudioProjectInput = z.infer<typeof studioProjectInputSchema>;
 
 /**
  * Strict server-side schema for `POST /api/chat`.
@@ -110,6 +131,8 @@ export const chatRequestSchema = z
     locale: z.enum(["en", "ar"]).optional().default("en"),
     regenerate: z.boolean().optional().default(false),
     projectMode: z.boolean().optional().default(false),
+    /** Ignored unless `projectMode` is true. */
+    studioProject: studioProjectInputSchema.optional(),
     /** Optional attached repository (`{ provider: 'github', owner, repo, branch }`). */
     connectorContext: optionalConnectorContextSchema,
   })

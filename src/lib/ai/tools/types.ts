@@ -80,6 +80,11 @@ export interface ScopedFunctionTool {
     rawArgs: Record<string, unknown>,
     context: ToolExecutionContext,
   ): Promise<ToolExecutionResult>;
+  /**
+   * Set for tools whose arguments carry whole documents: the provider must run
+   * them only after a cleanly finished generation, never on cut-off output.
+   */
+  readonly requiresCompleteGeneration?: boolean;
   /** Optional sanitized/compact args for UI traces & persisted metadata. */
   displayArgs?(rawArgs: Record<string, unknown>): Record<string, unknown>;
 }
@@ -88,4 +93,9 @@ export interface ScopedToolSet {
   readonly tools: readonly ScopedFunctionTool[];
   /** Upper bound on scoped tool executions per turn (enforced by the tools themselves). */
   readonly maxToolSteps: number;
+  /**
+   * Optional server-side output budget for the next model round, given the
+   * plan's normal limit. Never influenced by the client request.
+   */
+  resolveMaxOutputTokens?(planMaxTokens: number): number;
 }
