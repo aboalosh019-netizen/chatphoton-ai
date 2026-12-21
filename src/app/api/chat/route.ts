@@ -353,7 +353,7 @@ export async function POST(request: NextRequest) {
   let lockTransferredToStream = false;
 
   try {
-    // 5d. Enforce subscription plan check, Fast-only 7-hour trial guard, input/image caps, & Pro model tier gating.
+    // 5d. Enforce subscription plan check, 3-message Pro-model trial guard, input/image caps, & Pro model tier gating.
   const planResolution = await loadUserEffectivePlan(supabase, user.id);
   const effectivePlan = planResolution.plan;
   const isPaidPro = effectivePlan !== "free";
@@ -400,7 +400,7 @@ export async function POST(request: NextRequest) {
   }
 
   // 5d. Enforce atomic daily & rolling 30-day Fair-Use quota (429 QUOTA_EXCEEDED) for Pro & Free tiers.
-  //     (Trial users are atomically capped at 15 Fast-only messages / 7h by trialGuard.)
+  //     (Trial users are atomically capped at 3 Pro-model messages by trialGuard.)
   if (guardResult.tier !== "trial") {
     const quotaDecision = await consumeUserDailyQuota({
       supabase,
