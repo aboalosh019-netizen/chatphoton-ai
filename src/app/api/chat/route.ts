@@ -45,6 +45,11 @@ import {
   uploadAttachmentToStorage,
 } from "@/lib/supabase/storage";
 import {
+  createCutoffRecord,
+  resolveStudioContinuation,
+  type StudioCutoffRecord,
+} from "@/lib/studio/continuation";
+import {
   insertProjectState,
   resolveStudioProjectState,
   stripProjectCodeFromHistory,
@@ -54,7 +59,11 @@ import {
   STUDIO_MAX_OUTPUT_TOKENS,
   getStudioSystemInstruction,
 } from "@/lib/studio/prompt";
-import { chatRequestSchema } from "@/lib/validation/chat";
+import {
+  chatRequestSchema,
+  studioContinueRequestSchema,
+  type ValidatedChatRequest,
+} from "@/lib/validation/chat";
 import type { GroundingCitation, MessageAttachment } from "@/types/chat";
 
 const DEFAULT_FALLBACK_TITLE: Record<"en" | "ar", string> = {
@@ -167,7 +176,12 @@ export async function POST(request: NextRequest) {
   }
 
   // 4. Strict Zod validation (rejects smuggled `user_id`, enforces message/history caps).
-  const parsed = chatRequestSchema.safeParse(rawBody);
+  //    A Studio "continue" signal has its own schema, which accepts no message text.
+  const isContinueSignal =
+    !!rawBody && typeof rawBody === "object" && "continueBuild" in rawBody;
+  const parsed = isContinueSignal
+    ? studioContinueRequestSchema.safeParse(rawBody)
+    : chatRequestSchema.safeParse(rawBody);
   if (!parsed.success) {
     // A malformed attached repository on a normal chat is an explicit connector
     // error (never a silent fallback to plain chat).
@@ -194,10 +208,22 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  const chatRequest: ValidatedChatRequest =
+    "messages" in parsed.data
+      ? parsed.data
+      : {
+          conversationId: parsed.data.conversationId,
+          model: parsed.data.model,
+          locale: parsed.data.locale,
+          studioProject: parsed.data.studioProject,
+          projectMode: true,
+          regenerate: false,
+          // Filled in below, once the cut-off reply has been verified.
+          messages: [],
+        };
   const {
     conversationId: requestedConversationId,
     model: requestedModelId,
-    messages: rawMessages,
     enabledTools,
     systemInstruction: clientSystemInstruction,
     locale,
@@ -205,7 +231,8 @@ export async function POST(request: NextRequest) {
     projectMode,
     studioProject,
     connectorContext,
-  } = parsed.data;
+  } = chatRequest;
+  let rawMessages = chatRequest.messages;
 
   // 5. Verify model allowlist & provider API key configuration before mutating DB or burning quota.
   const resolution = resolveModelProvider(requestedModelId);
@@ -226,16 +253,6 @@ export async function POST(request: NextRequest) {
   }
 
   const { model: verifiedModel, provider } = resolution;
-  const latestUserMessage = rawMessages[rawMessages.length - 1];
-  if (!latestUserMessage || latestUserMessage.role !== "user") {
-    return NextResponse.json(
-      {
-        error: "VALIDATION_ERROR",
-        message: "The final message must be a user message.",
-      },
-      { status: 400, headers: rateHeaders },
-    );
-  }
 
   // Studio only: resolve the authoritative project code, or refuse before the
   // stream lock, quota and DB writes when it cannot be sent in full.
@@ -256,6 +273,40 @@ export async function POST(request: NextRequest) {
       );
     }
     studioState = resolved.state;
+  }
+
+  // Studio "continue": trust nothing but our own sealed record of the cut-off
+  // reply, again before the stream lock, quota and DB writes.
+  let continuedRecord: StudioCutoffRecord | null = null;
+  if (isContinueSignal && requestedConversationId) {
+    const continuation = await resolveStudioContinuation({
+      supabase,
+      userId: user.id,
+      conversationId: requestedConversationId,
+      baseCode: studioState?.code ?? null,
+      locale,
+    });
+    if (!continuation.ok) {
+      return NextResponse.json(
+        { error: continuation.code, message: continuation.message },
+        { status: continuation.status, headers: rateHeaders },
+      );
+    }
+    continuedRecord = continuation.record;
+    rawMessages = [{ role: "user", content: continuation.prompt }];
+    // The summary is client text, so it is not forwarded on this path.
+    if (studioState) studioState = { ...studioState, summary: "" };
+  }
+
+  const latestUserMessage = rawMessages[rawMessages.length - 1];
+  if (!latestUserMessage || latestUserMessage.role !== "user") {
+    return NextResponse.json(
+      {
+        error: "VALIDATION_ERROR",
+        message: "The final message must be a user message.",
+      },
+      { status: 400, headers: rateHeaders },
+    );
   }
 
   // 5a. Optional GitHub connector: only for authenticated + valid context + normal chat (never Studio).
@@ -410,7 +461,8 @@ export async function POST(request: NextRequest) {
     isPaidPro,
     isProModel: requiresProAccess,
     modelLabel: verifiedModel.label,
-    lastMessageText: latestUserMessage.content,
+    // The input limit covers what the user typed; a verified continuation has no typed text.
+    lastMessageText: continuedRecord ? "" : latestUserMessage.content,
     imageAttachmentCount: latestImageAttachmentCount,
     locale,
   });
@@ -1078,6 +1130,20 @@ export async function POST(request: NextRequest) {
 
           let persistedAssistantId: string | null = null;
 
+          // Lets the server verify a later "continue" signal. A reply the user
+          // stopped is not a cut-off reply.
+          const studioCutoff =
+            projectMode && !isAborted()
+              ? createCutoffRecord({
+                  userId: user.id,
+                  conversationId,
+                  requestContent: latestUserMessage.content,
+                  replyText: assistantText,
+                  baseCode: studioState?.code ?? null,
+                  previous: continuedRecord,
+                })
+              : null;
+
           const insertAssistantMessage = async (): Promise<string | null> => {
             const metadataJson: StoredMessageMetadataJson = {
               ...(toolTraceMap.size > 0
@@ -1095,6 +1161,7 @@ export async function POST(request: NextRequest) {
               ...(finalSearchQueries.length > 0
                 ? { searchQueries: [...finalSearchQueries] }
                 : {}),
+              ...(studioCutoff ? { studioCutoff } : {}),
             };
 
             const hasMetadata = Object.keys(metadataJson).length > 0;

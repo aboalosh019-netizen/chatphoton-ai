@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { StudioWorkspace } from "@/components/studio/studio-workspace";
 import { dictionaries } from "@/config/i18n";
 import { encodeChatSseEvent, type ChatSseEvent } from "@/lib/chat/sse";
-import { chatRequestSchema } from "@/lib/validation/chat";
+import { chatRequestSchema, studioContinueRequestSchema } from "@/lib/validation/chat";
 
 import { renderWithLocale } from "../connectors/ui-helpers";
 
@@ -19,6 +19,7 @@ const built = (code: string) => `Built.\n\n\`\`\`html\n${code}\n\`\`\``;
 
 interface Body {
   readonly messages: { role: string; content: string }[];
+  readonly continueBuild?: boolean;
   readonly studioProject?: { projectId?: string; versionNumber: number; code: string; summary?: string };
 }
 let bodies: Body[] = [];
@@ -39,7 +40,8 @@ beforeEach(() => {
     const url = new URL(String(input), "http://localhost");
     const body = typeof init?.body === "string" ? JSON.parse(init.body) : {};
     if (url.pathname === "/api/chat") {
-      expect(chatRequestSchema.safeParse(body).success).toBe(true);
+      const schema = body.continueBuild ? studioContinueRequestSchema : chatRequestSchema;
+      expect(schema.safeParse(body).success).toBe(true);
       bodies.push(body as Body);
       const next = replies.shift() ?? "Okay.";
       if (typeof next !== "string") return next;
@@ -108,6 +110,7 @@ describe("Studio project state", () => {
   it.each([
     ["a snippet", "```html\n<button>Red</button>\n```"],
     ["CSS only", "```css\nbutton{color:red}\n```"],
+    ["a cut-off snippet", "```html\n<button>Red"],
   ])("keeps the project and preview when an edit returns %s", async (_name, bad) => {
     await mount();
     await ask("Build it", built(doc("V1")));
@@ -125,7 +128,9 @@ describe("Studio project state", () => {
     // The edit plus one automatic continuation that makes no progress.
     await ask("Edit", partial, "");
     expect(bodies[2]!.studioProject!.code).toBe(doc("V1"));
-    expect(bodies[2]!.messages[0]!.content).toContain("before this edit");
+    // Only a signal: no prompt text ever leaves the browser.
+    expect(bodies[2]).toMatchObject({ continueBuild: true, projectMode: true });
+    expect(bodies[2]!.messages).toBeUndefined();
     expect(preview()).toContain("<h1>V1</h1>");
     expect(preview()).not.toContain("PARTIAL");
     replies.push("```html\n<p>the finished ending</p></body></html>\n```");
@@ -134,6 +139,23 @@ describe("Studio project state", () => {
     });
     await waitFor(() => expect(preview()).toContain("the finished ending"));
     expect(bodies[3]!.studioProject!.code).toBe(doc("V1"));
+  });
+
+  it("stops after two automatic continuations and explains a refusal", async () => {
+    await mount();
+    await ask("Build it", built(doc("V1")));
+    const partial = "```html\n<!DOCTYPE html>\n<html><body><h1>PARTIAL</h1>";
+    const more = (n: number) => `\`\`\`html\n<section>another part number ${n}</section>`;
+    await ask("Edit", partial, more(1), more(2));
+    expect(bodies.filter((b) => b.continueBuild)).toHaveLength(2);
+
+    replies.push(json({ error: "STUDIO_CONTINUE_LIMIT", message: "Still unfinished." }, 409));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: en.continueBuilding }));
+    });
+    expect(await screen.findByText("Still unfinished.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: en.continueBuilding })).toBeNull();
+    expect(preview()).toContain("<h1>V1</h1>");
   });
 
   it("shows the size error once, without a pointless new session, and keeps the preview", async () => {

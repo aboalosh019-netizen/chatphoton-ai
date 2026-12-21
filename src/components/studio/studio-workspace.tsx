@@ -113,10 +113,10 @@ import { cn } from "@/lib/utils";
 import {
   MESSAGE_CHAR_BUDGET,
   buildApiHistory,
-  buildContinuationPrompt,
   buildProjectPayload,
   clampText,
   createVersion,
+  findDocumentStart,
   isCompleteProjectReply,
   resolveViewedVersion,
   type ApiMessage,
@@ -156,7 +156,13 @@ const chatTurns = (list: readonly StudioMessage[]): ChatTurn[] =>
 type StreamOutcome =
   | { readonly kind: "ok" }
   | { readonly kind: "aborted" }
-  | { readonly kind: "error"; readonly message: string; readonly contextLimit: boolean };
+  | {
+      readonly kind: "error";
+      readonly message: string;
+      readonly contextLimit: boolean;
+      /** The server will not continue this build; retrying cannot help. */
+      readonly continueRefused?: boolean;
+    };
 
 interface PendingContinue {
   readonly assistantId: string;
@@ -706,9 +712,12 @@ export function StudioWorkspace() {
     activeAssistantIdRef.current = null;
   };
 
-  /** One `/api/chat` round-trip (with the transient-quota retry), streaming text via `onDelta`. */
+  /**
+   * One `/api/chat` round-trip (with the transient-quota retry), streaming text via `onDelta`.
+   * `"continue"` sends only a signal: the server verifies the cut-off reply and writes the prompt.
+   */
   const streamReply = async (
-    apiMessages: readonly ApiMessage[],
+    apiMessages: readonly ApiMessage[] | "continue",
     project: StudioProjectPayload | null,
     controller: AbortController,
     onDelta: (text: string) => void,
@@ -721,7 +730,7 @@ export function StudioWorkspace() {
         body: JSON.stringify({
           ...(conversationIdRef.current ? { conversationId: conversationIdRef.current } : {}),
           model: modelId,
-          messages: apiMessages,
+          ...(apiMessages === "continue" ? { continueBuild: true } : { messages: apiMessages }),
           locale,
           projectMode: true,
           ...(project ? { studioProject: project } : {}),
@@ -757,6 +766,7 @@ export function StudioWorkspace() {
         if (controller.signal.aborted) return { kind: "aborted" };
         return {
           kind: "error",
+          continueRefused: payload.error?.startsWith("STUDIO_CONTINUE_") ?? false,
           // A project over the edit limit would not fit in a fresh session either.
           contextLimit:
             payload.error !== "STUDIO_PROJECT_TOO_LARGE" &&
@@ -808,30 +818,25 @@ export function StudioWorkspace() {
 
   /**
    * Silently continues a truncated build (up to `MAX_AUTO_CONTINUES` requests),
-   * stitching each continuation into the message. Returns `false` if aborted.
+   * stitching each continuation into the message. `refusal` is the server's
+   * explanation when this build can no longer be continued.
    */
   const autoContinue = async (
     assistantId: string,
-    prompt: string,
     baseProject: StudioProjectPayload | null,
     controller: AbortController,
-  ): Promise<boolean> => {
+  ): Promise<{ readonly aborted: boolean; readonly refusal?: string }> => {
     for (let attempt = 0; attempt < MAX_AUTO_CONTINUES; attempt += 1) {
       const raw = bufferRef.current;
       const project = extractStudioProject(raw);
-      if (!project || !isCodeTruncated(raw, project.html)) return true;
+      if (!project || !isCodeTruncated(raw, project.html)) return { aborted: false };
 
       setCompleting(true);
       const prose = stripStudioCode(raw);
       const previousCode = project.html;
       let continuation = "";
       const outcome = await streamReply(
-        [
-          {
-            role: "user",
-            content: buildContinuationPrompt(prompt, previousCode, baseProject !== null),
-          },
-        ],
+        "continue",
         baseProject,
         controller,
         (text) => {
@@ -844,7 +849,10 @@ export function StudioWorkspace() {
           scheduleFlush(assistantId);
         },
       );
-      if (outcome.kind === "aborted") return false;
+      if (outcome.kind === "aborted") return { aborted: true };
+      if (outcome.kind === "error" && outcome.continueRefused) {
+        return { aborted: false, refusal: outcome.message };
+      }
 
       const stitched = stitchContinuedCode(previousCode, continuation);
       const closed = !isCodeTruncated(composeStudioReply("", stitched, false), stitched);
@@ -859,7 +867,7 @@ export function StudioWorkspace() {
       // Transport error or no progress: stop retrying; the user gets the button.
       if (outcome.kind === "error" || stitched === previousCode) break;
     }
-    return true;
+    return { aborted: false };
   };
 
   /** Finishes a build: completes it if truncated, then snapshots the final version. */
@@ -869,17 +877,28 @@ export function StudioWorkspace() {
     baseProject: StudioProjectPayload | null,
     controller: AbortController,
   ) => {
-    try {
-      const alive = await autoContinue(assistantId, prompt, baseProject, controller);
-      if (!alive) return;
-    } finally {
-      setCompleting(false);
+    // A snippet can never replace a project, so it is not worth continuing either.
+    const isSnippet = baseProject !== null && findDocumentStart(bufferRef.current) < 0;
+    let refusal: string | undefined;
+    if (!isSnippet) {
+      try {
+        const result = await autoContinue(assistantId, baseProject, controller);
+        if (result.aborted) return;
+        refusal = result.refusal;
+      } finally {
+        setCompleting(false);
+      }
     }
 
     const raw = bufferRef.current;
     const project = extractStudioProject(raw);
     const truncated = Boolean(project && isCodeTruncated(raw, project.html));
-    if (project && !truncated && baseProject && !isCompleteProjectReply(raw)) {
+    if (project && truncated && refusal) {
+      setPendingContinue(null);
+      finish(assistantId, { status: "error", errorMessage: refusal });
+      return;
+    }
+    if (project && baseProject && (isSnippet || (!truncated && !isCompleteProjectReply(raw)))) {
       // Never let a snippet or cut-off reply replace a valid project.
       setPendingContinue(null);
       finish(assistantId, { status: "error", errorMessage: labels.errorIncompleteEdit });

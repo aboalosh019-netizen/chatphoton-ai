@@ -63,13 +63,18 @@ export function buildProjectPayload(version: StudioVersion, summary: string): St
   };
 }
 
+/** Index where a whole HTML document starts in a reply, or -1 (snippet, CSS/JS, prose). */
+export function findDocumentStart(raw: string): number {
+  return raw.search(/<!doctype html|<html[\s>]/i);
+}
+
 /**
  * Whether a finished follow-up reply may replace an existing project: it must
  * hold a whole HTML document (never a snippet or CSS/JS-only answer) and no
  * companion CSS/JS block may be cut off.
  */
 export function isCompleteProjectReply(raw: string): boolean {
-  const start = raw.search(/<!doctype html|<html[\s>]/i);
+  const start = findDocumentStart(raw);
   if (start < 0 || !/<\/html\s*>/i.test(raw.slice(start))) return false;
   const last = parseStudioCodeBlocks(raw).at(-1);
   return !last || last.complete || last.language === "html";

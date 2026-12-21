@@ -61,6 +61,15 @@ const aiToolIdSchema = z
     message: "Unsupported AI tool identifier.",
   });
 
+const modelIdSchema = z
+  .string()
+  .trim()
+  .min(1, { message: "Model identifier is required." })
+  .max(120)
+  .refine((id) => isAllowedModelId(id), {
+    message: "Unsupported or unverified AI model identifier.",
+  });
+
 /**
  * Current Studio project for a follow-up edit (`projectMode` only), sent apart
  * from chat history so trimming can never drop it. With `projectId`, the saved
@@ -84,14 +93,7 @@ export type StudioProjectInput = z.infer<typeof studioProjectInputSchema>;
 export const chatRequestSchema = z
   .object({
     conversationId: z.uuid().optional(),
-    model: z
-      .string()
-      .trim()
-      .min(1, { message: "Model identifier is required." })
-      .max(120)
-      .refine((id) => isAllowedModelId(id), {
-        message: "Unsupported or unverified AI model identifier.",
-      }),
+    model: modelIdSchema,
     messages: z
       .array(chatMessageInputSchema)
       .min(1, { message: "At least one message is required." })
@@ -135,6 +137,21 @@ export const chatRequestSchema = z
     studioProject: studioProjectInputSchema.optional(),
     /** Optional attached repository (`{ provider: 'github', owner, repo, branch }`). */
     connectorContext: optionalConnectorContextSchema,
+  })
+  .strict();
+
+/**
+ * Signal to continue a cut-off Studio build. It carries no message text: the
+ * server verifies the cut-off reply and writes the prompt itself.
+ */
+export const studioContinueRequestSchema = z
+  .object({
+    continueBuild: z.literal(true),
+    projectMode: z.literal(true),
+    conversationId: z.uuid(),
+    model: modelIdSchema,
+    locale: z.enum(["en", "ar"]).optional().default("en"),
+    studioProject: studioProjectInputSchema.optional(),
   })
   .strict();
 
