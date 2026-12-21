@@ -13,6 +13,7 @@ import { deriveConversationTitle } from "@/lib/chat/conversation-utils";
 import { encodeChatSseEvent } from "@/lib/chat/sse";
 import {
   CONNECTOR_CHAT_RATE_LIMIT,
+  CONNECTOR_UPSTREAM_IDLE_TIMEOUT_MS,
   prepareConnectorChatSession,
   resolveConnectorActivation,
   type ConnectorChatSession,
@@ -44,10 +45,25 @@ import {
   uploadAttachmentToStorage,
 } from "@/lib/supabase/storage";
 import {
+  createCutoffRecord,
+  resolveStudioContinuation,
+  type StudioCutoffRecord,
+} from "@/lib/studio/continuation";
+import {
+  insertProjectState,
+  resolveStudioProjectState,
+  stripProjectCodeFromHistory,
+  type StudioProjectState,
+} from "@/lib/studio/project-context";
+import {
   STUDIO_MAX_OUTPUT_TOKENS,
   getStudioSystemInstruction,
 } from "@/lib/studio/prompt";
-import { chatRequestSchema } from "@/lib/validation/chat";
+import {
+  chatRequestSchema,
+  studioContinueRequestSchema,
+  type ValidatedChatRequest,
+} from "@/lib/validation/chat";
 import type { GroundingCitation, MessageAttachment } from "@/types/chat";
 
 const DEFAULT_FALLBACK_TITLE: Record<"en" | "ar", string> = {
@@ -160,7 +176,12 @@ export async function POST(request: NextRequest) {
   }
 
   // 4. Strict Zod validation (rejects smuggled `user_id`, enforces message/history caps).
-  const parsed = chatRequestSchema.safeParse(rawBody);
+  //    A Studio "continue" signal has its own schema, which accepts no message text.
+  const isContinueSignal =
+    !!rawBody && typeof rawBody === "object" && "continueBuild" in rawBody;
+  const parsed = isContinueSignal
+    ? studioContinueRequestSchema.safeParse(rawBody)
+    : chatRequestSchema.safeParse(rawBody);
   if (!parsed.success) {
     // A malformed attached repository on a normal chat is an explicit connector
     // error (never a silent fallback to plain chat).
@@ -187,17 +208,31 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  const chatRequest: ValidatedChatRequest =
+    "messages" in parsed.data
+      ? parsed.data
+      : {
+          conversationId: parsed.data.conversationId,
+          model: parsed.data.model,
+          locale: parsed.data.locale,
+          studioProject: parsed.data.studioProject,
+          projectMode: true,
+          regenerate: false,
+          // Filled in below, once the cut-off reply has been verified.
+          messages: [],
+        };
   const {
     conversationId: requestedConversationId,
     model: requestedModelId,
-    messages: rawMessages,
     enabledTools,
     systemInstruction: clientSystemInstruction,
     locale,
     regenerate,
     projectMode,
+    studioProject,
     connectorContext,
-  } = parsed.data;
+  } = chatRequest;
+  let rawMessages = chatRequest.messages;
 
   // 5. Verify model allowlist & provider API key configuration before mutating DB or burning quota.
   const resolution = resolveModelProvider(requestedModelId);
@@ -218,6 +253,51 @@ export async function POST(request: NextRequest) {
   }
 
   const { model: verifiedModel, provider } = resolution;
+
+  // Studio only: resolve the authoritative project code, or refuse before the
+  // stream lock, quota and DB writes when it cannot be sent in full.
+  let studioState: StudioProjectState | null = null;
+  if (projectMode) {
+    const resolved = await resolveStudioProjectState({
+      supabase,
+      userId: user.id,
+      input: studioProject,
+      messages: rawMessages,
+      model: verifiedModel,
+      locale,
+    });
+    if (!resolved.ok) {
+      return NextResponse.json(
+        { error: resolved.code, message: resolved.message },
+        { status: resolved.status, headers: rateHeaders },
+      );
+    }
+    studioState = resolved.state;
+  }
+
+  // Studio "continue": trust nothing but our own sealed record of the cut-off
+  // reply, again before the stream lock, quota and DB writes.
+  let continuedRecord: StudioCutoffRecord | null = null;
+  if (isContinueSignal && requestedConversationId) {
+    const continuation = await resolveStudioContinuation({
+      supabase,
+      userId: user.id,
+      conversationId: requestedConversationId,
+      baseCode: studioState?.code ?? null,
+      locale,
+    });
+    if (!continuation.ok) {
+      return NextResponse.json(
+        { error: continuation.code, message: continuation.message },
+        { status: continuation.status, headers: rateHeaders },
+      );
+    }
+    continuedRecord = continuation.record;
+    rawMessages = [{ role: "user", content: continuation.prompt }];
+    // The summary is client text, so it is not forwarded on this path.
+    if (studioState) studioState = { ...studioState, summary: "" };
+  }
+
   const latestUserMessage = rawMessages[rawMessages.length - 1];
   if (!latestUserMessage || latestUserMessage.role !== "user") {
     return NextResponse.json(
@@ -286,6 +366,7 @@ export async function POST(request: NextRequest) {
       supabase,
       userId: user.id,
       context: connectorActivation.context,
+      provider: verifiedModel.provider,
     });
     if (!prepared.ok) {
       return NextResponse.json(
@@ -380,7 +461,8 @@ export async function POST(request: NextRequest) {
     isPaidPro,
     isProModel: requiresProAccess,
     modelLabel: verifiedModel.label,
-    lastMessageText: latestUserMessage.content,
+    // The input limit covers what the user typed; a verified continuation has no typed text.
+    lastMessageText: continuedRecord ? "" : latestUserMessage.content,
     imageAttachmentCount: latestImageAttachmentCount,
     locale,
   });
@@ -644,7 +726,7 @@ export async function POST(request: NextRequest) {
     maxEstimatedTokens: guardResult.maxContextTokens,
   };
   const preTrimmedRawMessages = trimConversationContext(
-    rawMessages,
+    studioState ? stripProjectCodeFromHistory(rawMessages) : rawMessages,
     contextTrimPlan,
     contextTrimOpts,
   ).messages;
@@ -733,6 +815,10 @@ export async function POST(request: NextRequest) {
   ).messages;
   if (guardResult.tier === "trial") {
     trimmedForProvider = trimmedForProvider.slice(-1);
+  }
+  // Added after trimming, so plan history limits can never drop the project code.
+  if (studioState) {
+    trimmedForProvider = insertProjectState(trimmedForProvider, studioState);
   }
 
   // Resolve system instruction (prefer explicit request value, fallback to DB user_preferences).
@@ -933,7 +1019,9 @@ export async function POST(request: NextRequest) {
 
           for await (const event of iterateWithIdleTimeout(
             providerStream,
-            UPSTREAM_IDLE_TIMEOUT_MS,
+            connectorSession
+              ? CONNECTOR_UPSTREAM_IDLE_TIMEOUT_MS
+              : UPSTREAM_IDLE_TIMEOUT_MS,
             () => upstreamAbortController.abort(),
           )) {
             if (isAborted()) {
@@ -1042,6 +1130,20 @@ export async function POST(request: NextRequest) {
 
           let persistedAssistantId: string | null = null;
 
+          // Lets the server verify a later "continue" signal. A reply the user
+          // stopped is not a cut-off reply.
+          const studioCutoff =
+            projectMode && !isAborted()
+              ? createCutoffRecord({
+                  userId: user.id,
+                  conversationId,
+                  requestContent: latestUserMessage.content,
+                  replyText: assistantText,
+                  baseCode: studioState?.code ?? null,
+                  previous: continuedRecord,
+                })
+              : null;
+
           const insertAssistantMessage = async (): Promise<string | null> => {
             const metadataJson: StoredMessageMetadataJson = {
               ...(toolTraceMap.size > 0
@@ -1059,6 +1161,7 @@ export async function POST(request: NextRequest) {
               ...(finalSearchQueries.length > 0
                 ? { searchQueries: [...finalSearchQueries] }
                 : {}),
+              ...(studioCutoff ? { studioCutoff } : {}),
             };
 
             const hasMetadata = Object.keys(metadataJson).length > 0;

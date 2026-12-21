@@ -167,7 +167,7 @@ export function restoreProject(
 ): RestoredProject {
   const versions = [...versionDtos]
     .sort((a, b) => a.versionNumber - b.versionNumber)
-    .map(fromVersionDto);
+    .map((dto) => ({ ...fromVersionDto(dto), savedProjectId: project.id }));
   const latest = versions[versions.length - 1];
   const timeline =
     project.timeline.length > 0 ? project.timeline : (latest?.timeline ?? []);

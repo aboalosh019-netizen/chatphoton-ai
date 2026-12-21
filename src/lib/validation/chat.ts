@@ -3,6 +3,11 @@ import { z } from "zod";
 import { isAllowedModelId } from "@/config/models";
 import { isAllowedToolId } from "@/config/tools";
 import { optionalConnectorContextSchema } from "@/lib/connectors/validation";
+import {
+  MAX_CHECKPOINT_SUMMARY_CHARS,
+  MAX_STUDIO_CODE_CHARS,
+  MAX_STUDIO_VERSION_NUMBER,
+} from "@/lib/studio/projects";
 import type { AIToolId } from "@/types/chat";
 
 export const MAX_CHAT_MESSAGE_CHARS = 32_000;
@@ -56,6 +61,31 @@ const aiToolIdSchema = z
     message: "Unsupported AI tool identifier.",
   });
 
+const modelIdSchema = z
+  .string()
+  .trim()
+  .min(1, { message: "Model identifier is required." })
+  .max(120)
+  .refine((id) => isAllowedModelId(id), {
+    message: "Unsupported or unverified AI model identifier.",
+  });
+
+/**
+ * Current Studio project for a follow-up edit (`projectMode` only), sent apart
+ * from chat history so trimming can never drop it. With `projectId`, the saved
+ * version in the database takes precedence over `code`.
+ */
+export const studioProjectInputSchema = z
+  .object({
+    projectId: z.uuid().optional(),
+    versionNumber: z.number().int().min(1).max(MAX_STUDIO_VERSION_NUMBER),
+    code: z.string().min(1).max(MAX_STUDIO_CODE_CHARS),
+    summary: z.string().max(MAX_CHECKPOINT_SUMMARY_CHARS).optional(),
+  })
+  .strict();
+
+export type StudioProjectInput = z.infer<typeof studioProjectInputSchema>;
+
 /**
  * Strict server-side schema for `POST /api/chat`.
  * `.strict()` rejects any unknown keys (such as smuggled `user_id` or `id`).
@@ -63,14 +93,7 @@ const aiToolIdSchema = z
 export const chatRequestSchema = z
   .object({
     conversationId: z.uuid().optional(),
-    model: z
-      .string()
-      .trim()
-      .min(1, { message: "Model identifier is required." })
-      .max(120)
-      .refine((id) => isAllowedModelId(id), {
-        message: "Unsupported or unverified AI model identifier.",
-      }),
+    model: modelIdSchema,
     messages: z
       .array(chatMessageInputSchema)
       .min(1, { message: "At least one message is required." })
@@ -110,8 +133,25 @@ export const chatRequestSchema = z
     locale: z.enum(["en", "ar"]).optional().default("en"),
     regenerate: z.boolean().optional().default(false),
     projectMode: z.boolean().optional().default(false),
+    /** Ignored unless `projectMode` is true. */
+    studioProject: studioProjectInputSchema.optional(),
     /** Optional attached repository (`{ provider: 'github', owner, repo, branch }`). */
     connectorContext: optionalConnectorContextSchema,
+  })
+  .strict();
+
+/**
+ * Signal to continue a cut-off Studio build. It carries no message text: the
+ * server verifies the cut-off reply and writes the prompt itself.
+ */
+export const studioContinueRequestSchema = z
+  .object({
+    continueBuild: z.literal(true),
+    projectMode: z.literal(true),
+    conversationId: z.uuid(),
+    model: modelIdSchema,
+    locale: z.enum(["en", "ar"]).optional().default("en"),
+    studioProject: studioProjectInputSchema.optional(),
   })
   .strict();
 

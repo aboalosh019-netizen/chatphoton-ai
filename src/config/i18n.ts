@@ -464,6 +464,7 @@ export interface Dictionary {
     readonly previewFrameTitle: string;
     readonly errorGeneric: string;
     readonly errorSignIn: string;
+    readonly errorIncompleteEdit: string;
     readonly errorQuota: string;
     readonly line: string;
     readonly completingBuild: string;
@@ -1212,6 +1213,8 @@ export const dictionaries: Record<Locale, Dictionary> = {
       previewFrameTitle: "Live project preview",
       errorGeneric: "The build could not be completed. Please try again.",
       errorSignIn: "Please sign in to use Project Studio.",
+      errorIncompleteEdit:
+        "The reply did not contain the complete project, so it was not applied. Your project is unchanged. Please try again.",
       errorQuota: "You have reached your usage limit for now.",
       line: "line",
       completingBuild: "Completing build…",
@@ -1969,6 +1972,8 @@ export const dictionaries: Record<Locale, Dictionary> = {
       previewFrameTitle: "معاينة المشروع المباشرة",
       errorGeneric: "تعذّر إكمال البناء. يرجى المحاولة مرة أخرى.",
       errorSignIn: "يرجى تسجيل الدخول لاستخدام استوديو المشاريع.",
+      errorIncompleteEdit:
+        "لم يتضمن الرد المشروع كاملاً، لذلك لم يُطبَّق. مشروعك لم يتغير. يرجى المحاولة مرة أخرى.",
       errorQuota: "لقد وصلت إلى حد الاستخدام المتاح حالياً.",
       line: "سطر",
       completingBuild: "جاري إكمال البناء…",
