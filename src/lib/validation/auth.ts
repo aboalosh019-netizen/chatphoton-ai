@@ -26,14 +26,14 @@ export function isAllowedGmailAddress(email: string): boolean {
 }
 
 /**
- * Lowercases and trims any email address, and canonicalizes valid `@gmail.com`
- * dot-variants (`a.b@gmail.com` -> `ab@gmail.com`) so users signing up with dots
- * can sign in or request password resets with or without dots while preventing
- * duplicate dot-variant Supabase Auth accounts.
+ * Addresses an existing account may be stored under, in lookup order: exactly as
+ * typed, then without Gmail dots. Sign-up stores `ab@gmail.com`, but accounts
+ * created before that rule keep their dots (`a.b@gmail.com`).
  */
-export function canonicalizeAuthEmail(rawEmail: string): string {
-  const cleaned = rawEmail.trim().toLowerCase();
-  return canonicalizeGmailAddress(cleaned) ?? cleaned;
+export function accountEmailCandidates(typedEmail: string): readonly string[] {
+  const typed = typedEmail.trim().toLowerCase();
+  const withoutDots = canonicalizeGmailAddress(typed);
+  return withoutDots && withoutDots !== typed ? [typed, withoutDots] : [typed];
 }
 
 const trimmedEmailBase = z
@@ -42,7 +42,7 @@ const trimmedEmailBase = z
   .max(254)
   .pipe(z.email({ error: "Enter a valid email address." }));
 
-const emailField = trimmedEmailBase.transform(canonicalizeAuthEmail);
+const emailField = trimmedEmailBase.transform((email) => email.toLowerCase());
 
 const signUpEmailField = trimmedEmailBase
   .refine(isAllowedGmailAddress, {

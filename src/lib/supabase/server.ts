@@ -33,7 +33,10 @@ import type {
  * Returns `null` gracefully when Supabase environment variables are absent so
  * `npm run build` and unconfigured local previews succeed cleanly.
  */
-export async function createSupabaseServerClient(): Promise<SupabaseClient<Database> | null> {
+export async function createSupabaseServerClient(options?: {
+  /** Tags emailed links with their PKCE flow, so several can be pending at once. */
+  readonly tagEmailLinks?: boolean;
+}): Promise<SupabaseClient<Database> | null> {
   if (!isConfigured.supabase()) {
     return null;
   }
@@ -49,6 +52,9 @@ export async function createSupabaseServerClient(): Promise<SupabaseClient<Datab
     env.NEXT_PUBLIC_SUPABASE_URL,
     env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
     {
+      ...(options?.tagEmailLinks
+        ? { auth: { experimental: { appendPkceFlowIdToRedirects: true } } }
+        : {}),
       cookies: {
         getAll() {
           return cookieStore.getAll();

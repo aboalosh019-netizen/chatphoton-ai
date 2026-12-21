@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { getMissingEnvKeys, getServerEnv, isConfigured } from "@/lib/security/env";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import {
+  accountEmailCandidates,
   forgotPasswordSchema,
   loginSchema,
   resetPasswordSchema,
@@ -56,10 +57,13 @@ export async function loginAction(
   const supabase = await createSupabaseServerClient();
   if (!supabase) return unconfiguredState();
 
-  const { error } = await supabase.auth.signInWithPassword({
-    email: parsed.data.email,
-    password: parsed.data.password,
-  });
+  const [typedEmail, dotlessEmail] = accountEmailCandidates(parsed.data.email);
+  const { password } = parsed.data;
+  let { error } = await supabase.auth.signInWithPassword({ email: typedEmail!, password });
+  // Only "wrong email or password" can mean the account is stored without dots.
+  if (dotlessEmail && error?.code === "invalid_credentials") {
+    ({ error } = await supabase.auth.signInWithPassword({ email: dotlessEmail, password }));
+  }
 
   if (error) {
     return {
@@ -155,12 +159,21 @@ export async function forgotPasswordAction(
   const callbackUrl = new URL("/auth/callback", appUrl);
   callbackUrl.searchParams.set("next", "/reset-password");
 
-  const { error } = await supabase.auth.resetPasswordForEmail(
-    parsed.data.email,
-    {
-      redirectTo: callbackUrl.toString(),
-    },
-  );
+  const redirectTo = callbackUrl.toString();
+  const [typedEmail, dotlessEmail] = accountEmailCandidates(parsed.data.email);
+
+  // Supabase never says whether an address has an account, so ask for both; only
+  // an existing account gets an email. The typed address goes last because an
+  // untagged link always uses the most recent PKCE verifier.
+  if (dotlessEmail) {
+    const tagged = await createSupabaseServerClient({ tagEmailLinks: true });
+    const dotless = await tagged?.auth.resetPasswordForEmail(dotlessEmail, { redirectTo });
+    if (dotless?.error) {
+      return { status: "error", message: dotless.error.message };
+    }
+  }
+
+  const { error } = await supabase.auth.resetPasswordForEmail(typedEmail!, { redirectTo });
 
   if (error) {
     return {

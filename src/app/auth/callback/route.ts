@@ -20,6 +20,9 @@ const ALLOWED_OTP_TYPES = new Set<EmailOtpType>([
   "email",
 ]);
 
+/** Added by Supabase to tagged links (see `tagEmailLinks`). */
+const PKCE_FLOW_ID_PARAM = "sb_flow_id";
+
 const CALLBACK_FORBIDDEN_CHAR_REGEX = /[\u0000-\u001F\u007F\uFFFD]/;
 
 function isEmailOtpType(value: string | null): value is EmailOtpType {
@@ -157,7 +160,11 @@ export async function GET(request: NextRequest) {
   }
 
   if (code) {
-    const { error } = await supabase.auth.exchangeCodeForSession(code);
+    const flowId = searchParams.get(PKCE_FLOW_ID_PARAM);
+    const { error } = await supabase.auth.exchangeCodeForSession(
+      code,
+      flowId ? { flowId } : undefined,
+    );
     if (!error) {
       return NextResponse.redirect(
         buildSafeCallbackRedirectUrl(nextPath, trustedOrigin),
