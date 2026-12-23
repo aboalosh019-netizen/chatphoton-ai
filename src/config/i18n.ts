@@ -30,6 +30,19 @@ export interface Dictionary {
   readonly switchLanguageLabel: string;
   readonly skipToContentLabel: string;
   readonly screenshotsBlockedLabel: string;
+  readonly termsConsent: {
+    readonly title: string;
+    readonly intro: string;
+    readonly liabilityBefore: string;
+    readonly liabilityEmphasis: string;
+    readonly liabilityAfter: string;
+    readonly responsibility: string;
+    readonly prohibitedUse: string;
+    readonly termsLink: string;
+    readonly privacyLink: string;
+    readonly checkbox: string;
+    readonly accept: string;
+  };
   readonly nav: {
     readonly newChat: string;
     readonly searchPlaceholder: string;
@@ -671,6 +684,19 @@ export const dictionaries: Record<Locale, Dictionary> = {
     switchLanguageLabel: "العربية",
     skipToContentLabel: "Skip to main content",
     screenshotsBlockedLabel: "Screenshots are not allowed on ChatPhoton AI.",
+    termsConsent: {
+      title: "Terms of Use and Disclaimer",
+      intro: "ChatPhoton AI provides an interface to a variety of AI models, including open-source models with reduced restrictions.",
+      liabilityBefore: "The site's management is",
+      liabilityEmphasis: "not liable in any way",
+      liabilityAfter: "for any misuse of the models or for any content generated from user prompts.",
+      responsibility: "The user alone bears full legal and ethical responsibility for all prompts, results and how they are used.",
+      prohibitedUse: "Using the platform for any activity that is illegal or harms others is prohibited.",
+      termsLink: "Terms of Service",
+      privacyLink: "Privacy Policy",
+      checkbox: "I have read the terms and take full responsibility for my use of the site.",
+      accept: "I agree, continue to chat",
+    },
     nav: {
       newChat: "New chat",
       searchPlaceholder: "Search conversations…",
@@ -1431,6 +1457,19 @@ export const dictionaries: Record<Locale, Dictionary> = {
     switchLanguageLabel: "English",
     skipToContentLabel: "انتقل إلى المحتوى الرئيسي",
     screenshotsBlockedLabel: "لقطات الشاشة غير مسموح بها في ChatPhoton AI.",
+    termsConsent: {
+      title: "شروط الاستخدام وإخلاء المسؤولية",
+      intro: "يوفر ChatPhoton AI واجهة للوصول إلى نماذج ذكاء اصطناعي متنوعة، بما في ذلك نماذج مفتوحة المصدر ذات قيود مخففة.",
+      liabilityBefore: "إدارة الموقع",
+      liabilityEmphasis: "غير مسؤولة نهائياً",
+      liabilityAfter: "عن أي سوء استخدام للنماذج أو عن أي محتوى يتم توليده بناءً على أوامر المستخدم.",
+      responsibility: "يتحمل المستخدم وحده كامل المسؤولية القانونية والأخلاقية عن جميع الأوامر والنتائج وطريقة استخدامها.",
+      prohibitedUse: "يُمنع استخدام المنصة في أي نشاط غير قانوني أو يلحق ضرراً بالآخرين.",
+      termsLink: "شروط الخدمة",
+      privacyLink: "سياسة الخصوصية",
+      checkbox: "قرأت الشروط وأتحمل كامل المسؤولية عن استخدامي للموقع.",
+      accept: "أوافق وأدخل إلى المحادثة",
+    },
     nav: {
       newChat: "محادثة جديدة",
       searchPlaceholder: "ابحث في المحادثات…",
