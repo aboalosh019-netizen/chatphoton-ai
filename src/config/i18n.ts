@@ -250,6 +250,7 @@ export interface Dictionary {
     readonly description: string;
     readonly tabGeneral: string;
     readonly tabAppearance: string;
+    readonly tabTelegram: string;
     readonly tabData: string;
     readonly defaultModelLabel: string;
     readonly defaultModelHint: string;
@@ -662,6 +663,58 @@ export interface Dictionary {
     readonly oauthErrorUnavailable: string;
     readonly oauthErrorGeneric: string;
   };
+  readonly telegram: {
+    readonly title: string;
+    readonly description: string;
+    readonly loading: string;
+    readonly unavailable: string;
+    readonly loadError: string;
+    readonly retry: string;
+    readonly proRequired: string;
+    readonly upgrade: string;
+    readonly linkHint: string;
+    readonly linkButton: string;
+    readonly openTelegram: string;
+    readonly linkOpened: string;
+    readonly refresh: string;
+    readonly linkedAs: string;
+    readonly connectTitle: string;
+    readonly connectStep1: string;
+    readonly connectStep2: string;
+    readonly connectStep3: string;
+    readonly connectWaiting: string;
+    readonly cannotReply: string;
+    readonly connected: string;
+    readonly enabledLabel: string;
+    readonly enabledHint: string;
+    readonly toneLabel: string;
+    readonly toneFriendly: string;
+    readonly toneProfessional: string;
+    readonly toneBrief: string;
+    readonly instructionsLabel: string;
+    readonly instructionsHint: string;
+    readonly instructionsPlaceholder: string;
+    readonly noticeLabel: string;
+    readonly noticeHint: string;
+    readonly save: string;
+    readonly saving: string;
+    readonly saved: string;
+    readonly actionError: string;
+    readonly rulesHint: string;
+    readonly disconnect: string;
+    readonly disconnectHint: string;
+    readonly disconnected: string;
+    /** Messages the bot sends inside Telegram. */
+    readonly bot: {
+      readonly startHint: string;
+      readonly confirmPrompt: string;
+      readonly confirmButton: string;
+      readonly linked: string;
+      readonly linkExpired: string;
+      readonly alreadyLinked: string;
+      readonly notice: string;
+    };
+  };
 }
 
 export const dictionaries: Record<Locale, Dictionary> = {
@@ -947,6 +1000,7 @@ export const dictionaries: Record<Locale, Dictionary> = {
         "Customize your ChatPhoton AI interface, language direction, plan usage, and model defaults.",
       tabGeneral: "General",
       tabAppearance: "Appearance & Language",
+      tabTelegram: "Telegram",
       tabData: "Workspace",
       defaultModelLabel: "Default AI model",
       defaultModelHint: "Used automatically when starting a new conversation.",
@@ -1423,6 +1477,57 @@ export const dictionaries: Record<Locale, Dictionary> = {
       oauthErrorUnavailable: "Quick connect is not available right now. You can connect with a token instead.",
       oauthErrorGeneric: "Could not connect GitHub. Please try again.",
     },
+    telegram: {
+      title: "Telegram auto-reply",
+      description: "When you are away, the assistant answers private Telegram messages from your account.",
+      loading: "Loading Telegram settings…",
+      unavailable: "Telegram auto-reply is not available on this server yet.",
+      loadError: "Could not load Telegram settings.",
+      retry: "Retry",
+      proRequired: "Telegram auto-reply is a ChatPhoton Pro feature.",
+      upgrade: "View Pro plan",
+      linkHint: "First, link your Telegram account. The link works once and expires after 10 minutes.",
+      linkButton: "Create link",
+      openTelegram: "Open Telegram",
+      linkOpened: "In Telegram, press Start, then Confirm. Then come back here.",
+      refresh: "Check status",
+      linkedAs: "Linked to {name}",
+      connectTitle: "Connect the bot in Telegram",
+      connectStep1: "Open Telegram → Settings → Telegram Business → Chatbots.",
+      connectStep2: "Add @{bot} and choose which private chats it can access.",
+      connectStep3: "Allow it to reply to messages.",
+      connectWaiting: "Waiting for the bot to be connected.",
+      cannotReply: "The bot is connected but not allowed to reply. Allow replies in Telegram → Settings → Telegram Business → Chatbots.",
+      connected: "Bot connected",
+      enabledLabel: "Reply automatically",
+      enabledHint: "Replies are sent without asking you first.",
+      toneLabel: "Tone",
+      toneFriendly: "Friendly",
+      toneProfessional: "Professional",
+      toneBrief: "Brief",
+      instructionsLabel: "What should the assistant know?",
+      instructionsHint: "Anything written here may be shared with people who message you.",
+      instructionsPlaceholder: "For example: I sell handmade bags. Delivery takes 3 days. I am available from 5 PM.",
+      noticeLabel: "Show an “Automated reply” notice",
+      noticeHint: "Adds a short line under each automatic reply.",
+      save: "Save",
+      saving: "Saving…",
+      saved: "Telegram settings saved.",
+      actionError: "Something went wrong. Please try again.",
+      rulesHint: "Each reply uses one Fast message from your quota: up to {perChat} per chat and {perAccount} in total every 24 hours. The assistant pauses in a chat for {pause} minutes after you type there. Messages it reads are kept for {days} days.",
+      disconnect: "Disconnect Telegram",
+      disconnectHint: "Stops automatic replies and deletes the stored messages.",
+      disconnected: "Telegram disconnected.",
+      bot: {
+        startHint: "Hi! To link this Telegram account, open ChatPhoton AI → Settings → Telegram and create a link.",
+        confirmPrompt: "Link this Telegram account to the ChatPhoton account {account}?\n\nThat account will control automatic replies sent from your Telegram. If you did not request this, ignore this message.",
+        confirmButton: "Confirm",
+        linked: "Linked. Return to ChatPhoton AI → Settings → Telegram to finish the setup.",
+        linkExpired: "This link has expired or was already used. Create a new one in ChatPhoton AI → Settings → Telegram.",
+        alreadyLinked: "This Telegram account is already linked to another ChatPhoton account. Disconnect it there first.",
+        notice: "— Automated reply",
+      },
+    },
   },
   ar: {
     localeLabel: "العربية",
@@ -1705,6 +1810,7 @@ export const dictionaries: Record<Locale, Dictionary> = {
         "خصّص واجهة ChatPhoton AI واتجاه اللغة وحصة الاستخدام والنموذج الافتراضي.",
       tabGeneral: "عام",
       tabAppearance: "المظهر واللغة",
+      tabTelegram: "تيليغرام",
       tabData: "البيانات",
       defaultModelLabel: "النموذج الافتراضي",
       defaultModelHint: "يُستخدم تلقائياً عند بدء محادثة جديدة.",
@@ -2179,6 +2285,57 @@ export const dictionaries: Record<Locale, Dictionary> = {
       oauthErrorScope: "لم يمنح GitHub صلاحية الوصول إلى المستودعات. وافق على الأذونات المطلوبة ثم حاول مرة أخرى.",
       oauthErrorUnavailable: "الربط السريع غير متاح حالياً. يمكنك الربط باستخدام Token بدلاً من ذلك.",
       oauthErrorGeneric: "تعذّر ربط GitHub. يُرجى المحاولة مرة أخرى.",
+    },
+    telegram: {
+      title: "الرد التلقائي في تيليغرام",
+      description: "عندما تكون غير متاح، يرد المساعد من حسابك على رسائل تيليغرام الخاصة.",
+      loading: "جارٍ تحميل إعدادات تيليغرام…",
+      unavailable: "الرد التلقائي في تيليغرام غير متاح على هذا الخادم بعد.",
+      loadError: "تعذّر تحميل إعدادات تيليغرام.",
+      retry: "إعادة المحاولة",
+      proRequired: "الرد التلقائي في تيليغرام متاح لمشتركي ChatPhoton Pro.",
+      upgrade: "عرض باقة Pro",
+      linkHint: "اربط حسابك في تيليغرام أولًا. يعمل الرابط مرة واحدة وتنتهي صلاحيته بعد 10 دقائق.",
+      linkButton: "إنشاء رابط",
+      openTelegram: "فتح تيليغرام",
+      linkOpened: "في تيليغرام، اضغط «بدء» ثم «تأكيد»، ثم عُد إلى هنا.",
+      refresh: "التحقق من الحالة",
+      linkedAs: "مرتبط بحساب {name}",
+      connectTitle: "ربط البوت داخل تيليغرام",
+      connectStep1: "افتح تيليغرام ← الإعدادات ← تيليغرام للأعمال ← روبوتات الدردشة.",
+      connectStep2: "أضف @{bot} واختر المحادثات الخاصة التي يمكنه الوصول إليها.",
+      connectStep3: "اسمح له بالرد على الرسائل.",
+      connectWaiting: "بانتظار ربط البوت.",
+      cannotReply: "البوت مرتبط لكنه غير مسموح له بالرد. فعّل إذن الرد من تيليغرام ← الإعدادات ← تيليغرام للأعمال ← روبوتات الدردشة.",
+      connected: "البوت مرتبط",
+      enabledLabel: "الرد تلقائيًا",
+      enabledHint: "تُرسل الردود دون طلب موافقتك أولًا.",
+      toneLabel: "أسلوب الرد",
+      toneFriendly: "ودود",
+      toneProfessional: "رسمي",
+      toneBrief: "مختصر",
+      instructionsLabel: "ما الذي يجب أن يعرفه المساعد؟",
+      instructionsHint: "قد يشارك المساعد ما تكتبه هنا مع من يراسلك.",
+      instructionsPlaceholder: "مثال: أبيع حقائب يدوية الصنع. يستغرق التوصيل 3 أيام. أكون متاحًا بعد الساعة 5 مساءً.",
+      noticeLabel: "إظهار ملاحظة «رد تلقائي»",
+      noticeHint: "تضيف سطرًا قصيرًا أسفل كل رد تلقائي.",
+      save: "حفظ",
+      saving: "جارٍ الحفظ…",
+      saved: "تم حفظ إعدادات تيليغرام.",
+      actionError: "حدث خطأ ما. يرجى المحاولة مرة أخرى.",
+      rulesHint: "يستهلك كل رد رسالة سريعة واحدة من حصتك، بحد أقصى {perChat} لكل محادثة و{perAccount} إجمالًا كل 24 ساعة. يتوقف المساعد في المحادثة {pause} دقيقة بعد أن تكتب فيها. تُحفظ الرسائل التي يقرؤها {days} أيام.",
+      disconnect: "فصل تيليغرام",
+      disconnectHint: "يوقف الردود التلقائية ويحذف الرسائل المحفوظة.",
+      disconnected: "تم فصل تيليغرام.",
+      bot: {
+        startHint: "مرحبًا! لربط حساب تيليغرام هذا، افتح ChatPhoton AI ← الإعدادات ← تيليغرام وأنشئ رابطًا.",
+        confirmPrompt: "هل تريد ربط حساب تيليغرام هذا بحساب ChatPhoton ‏{account}؟\n\nسيتحكم ذلك الحساب في الردود التلقائية المرسلة من حسابك في تيليغرام. إذا لم تطلب ذلك، فتجاهل هذه الرسالة.",
+        confirmButton: "تأكيد",
+        linked: "تم الربط. عُد إلى ChatPhoton AI ← الإعدادات ← تيليغرام لإكمال الإعداد.",
+        linkExpired: "انتهت صلاحية هذا الرابط أو سبق استخدامه. أنشئ رابطًا جديدًا من ChatPhoton AI ← الإعدادات ← تيليغرام.",
+        alreadyLinked: "حساب تيليغرام هذا مرتبط بحساب ChatPhoton آخر. افصله من هناك أولًا.",
+        notice: "— رد تلقائي",
+      },
     },
   },
 };

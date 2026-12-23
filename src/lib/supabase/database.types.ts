@@ -564,6 +564,68 @@ export type Database = {
         };
         Relationships: [];
       };
+      telegram_connections: {
+        Row: {
+          user_id: string;
+          telegram_user_id: number;
+          telegram_name: string;
+          business_connection_id: string | null;
+          can_reply: boolean;
+          enabled: boolean;
+          tone: "friendly" | "professional" | "brief";
+          instructions: string;
+          show_notice: boolean;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          user_id: string;
+          telegram_user_id: number;
+          telegram_name: string;
+          business_connection_id?: string | null;
+          can_reply?: boolean;
+          enabled?: boolean;
+          tone?: "friendly" | "professional" | "brief";
+          instructions?: string;
+          show_notice?: boolean;
+        };
+        Update: {
+          telegram_name?: string;
+          business_connection_id?: string | null;
+          can_reply?: boolean;
+          enabled?: boolean;
+          tone?: "friendly" | "professional" | "brief";
+          instructions?: string;
+          show_notice?: boolean;
+        };
+        Relationships: [];
+      };
+      telegram_link_codes: {
+        Row: { user_id: string; code_hash: string; expires_at: string };
+        Insert: { user_id: string; code_hash: string; expires_at: string };
+        Update: { code_hash?: string; expires_at?: string };
+        Relationships: [];
+      };
+      telegram_messages: {
+        Row: {
+          user_id: string;
+          chat_id: number;
+          message_id: number;
+          sender: "contact" | "owner" | "assistant";
+          content: string;
+          created_at: string;
+        };
+        Insert: {
+          user_id: string;
+          chat_id: number;
+          message_id: number;
+          sender: "contact" | "owner" | "assistant";
+          content: string;
+          created_at?: string;
+        };
+        Update: Record<string, never>;
+        Relationships: [];
+      };
       connector_edit_proposals: {
         Row: {
           id: string;
@@ -741,3 +803,5 @@ export type UserConnectorRow =
   Database["public"]["Tables"]["user_connectors"]["Row"];
 export type ConnectorEditProposalRow =
   Database["public"]["Tables"]["connector_edit_proposals"]["Row"];
+export type TelegramConnectionRow =
+  Database["public"]["Tables"]["telegram_connections"]["Row"];

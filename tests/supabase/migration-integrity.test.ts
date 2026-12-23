@@ -270,3 +270,22 @@ describe("supabase/migrations/006_quota_reservations.sql", () => {
     expect(sql006).toContain("notify pgrst, 'reload schema';");
   });
 });
+
+describe("supabase/migrations/010_telegram_autoreply.sql", () => {
+  const sql010 = readFileSync(
+    resolve(process.cwd(), "supabase/migrations/010_telegram_autoreply.sql"),
+    "utf8",
+  );
+
+  it("keeps every Telegram table service_role-only with RLS and no client policies", () => {
+    for (const table of ["telegram_connections", "telegram_link_codes", "telegram_messages"]) {
+      expect(sql010).toContain(`create table if not exists public.${table}`);
+      expect(sql010).toContain(`alter table public.${table} enable row level security;`);
+      expect(sql010).toContain(
+        `revoke all on table public.${table} from public, anon, authenticated;`,
+      );
+    }
+    expect(sql010).not.toMatch(/create policy/i);
+    expect(sql010).not.toMatch(/grant [^;]* to [^;]*\b(?:anon|authenticated)\b/i);
+  });
+});
