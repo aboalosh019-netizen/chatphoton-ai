@@ -29,6 +29,7 @@ export interface Dictionary {
   readonly localeLabel: string;
   readonly switchLanguageLabel: string;
   readonly skipToContentLabel: string;
+  readonly screenshotsBlockedLabel: string;
   readonly nav: {
     readonly newChat: string;
     readonly searchPlaceholder: string;
@@ -669,6 +670,7 @@ export const dictionaries: Record<Locale, Dictionary> = {
     localeLabel: "English",
     switchLanguageLabel: "العربية",
     skipToContentLabel: "Skip to main content",
+    screenshotsBlockedLabel: "Screenshots are not allowed on ChatPhoton AI.",
     nav: {
       newChat: "New chat",
       searchPlaceholder: "Search conversations…",
@@ -1428,6 +1430,7 @@ export const dictionaries: Record<Locale, Dictionary> = {
     localeLabel: "العربية",
     switchLanguageLabel: "English",
     skipToContentLabel: "انتقل إلى المحتوى الرئيسي",
+    screenshotsBlockedLabel: "لقطات الشاشة غير مسموح بها في ChatPhoton AI.",
     nav: {
       newChat: "محادثة جديدة",
       searchPlaceholder: "ابحث في المحادثات…",

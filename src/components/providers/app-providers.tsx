@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 
 import { SkipLink } from "@/components/a11y/skip-link";
 import { LocaleProvider } from "@/components/providers/locale-provider";
+import { ScreenshotGuard } from "@/components/providers/screenshot-guard";
 import { ThemeProvider } from "@/components/providers/theme-provider";
 import { TooltipProvider } from "@/components/ui/tooltip";
 
@@ -21,6 +22,7 @@ export function AppProviders({ children }: { readonly children: ReactNode }) {
         <TooltipProvider delayDuration={300}>
           <SkipLink />
           {children}
+          <ScreenshotGuard />
         </TooltipProvider>
       </LocaleProvider>
     </ThemeProvider>
