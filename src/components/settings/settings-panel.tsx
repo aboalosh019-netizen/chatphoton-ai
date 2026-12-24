@@ -6,7 +6,6 @@ import { useState } from "react";
 
 import { useLocale } from "@/components/providers/locale-provider";
 import { LegalFooterLinks } from "@/components/settings/legal-document-view";
-import { TelegramAutoReplySettings } from "@/components/settings/telegram-auto-reply-settings";
 import { SettingsUsageSummaryCard } from "@/components/settings/usage-meter-card";
 import { Button } from "@/components/ui/button";
 import {
@@ -44,7 +43,6 @@ export function SettingsPanel() {
       <TabsList className="w-full justify-start overflow-x-auto">
         <TabsTrigger value="general">{t.settings.tabGeneral}</TabsTrigger>
         <TabsTrigger value="appearance">{t.settings.tabAppearance}</TabsTrigger>
-        <TabsTrigger value="telegram">{t.settings.tabTelegram}</TabsTrigger>
         <TabsTrigger value="data">{t.settings.tabData}</TabsTrigger>
       </TabsList>
 
@@ -259,11 +257,6 @@ export function SettingsPanel() {
             })}
           </div>
         </div>
-      </TabsContent>
-
-      {/* Telegram auto-reply tab (loads its data only when opened) */}
-      <TabsContent value="telegram" className="mt-4">
-        <TelegramAutoReplySettings onNavigate={() => setSettingsOpen(false)} />
       </TabsContent>
 
       {/* Workspace Data tab */}
