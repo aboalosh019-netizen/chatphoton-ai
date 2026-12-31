@@ -258,6 +258,26 @@ export function buildUnifiedDiff(params: {
   return { diff: `${kept.join("\n")}\n`, additions, deletions, truncated };
 }
 
+/**
+ * True when a generated diff gives the user something real to approve: the
+ * right file headers, at least one hunk and one changed line, and (unless the
+ * preview was truncated) counts that match its body. Deleting an empty file is
+ * the only change without a hunk.
+ */
+export function isReviewableDiff(
+  result: UnifiedDiffResult,
+  action: ConnectorProposalFileAction,
+  oldContent: string | null,
+): boolean {
+  const lines = result.diff.split("\n");
+  if (!lines[0]?.startsWith("--- ") || !lines[1]?.startsWith("+++ ")) return false;
+  if (result.additions + result.deletions === 0) return action === "delete" && oldContent === "";
+  if (result.truncated) return true;
+  if (!lines[2]?.startsWith("@@ ")) return false;
+  const counted = countUnifiedDiffChanges(result.diff);
+  return counted.additions === result.additions && counted.deletions === result.deletions;
+}
+
 /** Fields sealed by the proposal integrity MAC (everything shown to and approved by the user). */
 export interface SealedProposalFields {
   readonly userId: string;

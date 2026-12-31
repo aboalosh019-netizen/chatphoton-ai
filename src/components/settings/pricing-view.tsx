@@ -3,7 +3,6 @@
 import {
   ArrowLeft,
   Check,
-  Clock,
   Crown,
   ExternalLink,
   Flame,
@@ -105,14 +104,6 @@ export function PricingView() {
                 </div>
 
                 <ul className="border-border space-y-2.5 border-t pt-4">
-                  <li className="flex items-start gap-2.5 text-xs font-medium text-primary">
-                    <Clock className="mt-0.5 size-3.5 shrink-0" />
-                    <span>
-                      {locale === "ar"
-                        ? "تشمل تجربة مجانية لمرة واحدة لمدة 7 ساعات (15 رسالة على النماذج السريعة فقط · حتى 2,000 حرف)"
-                        : "Includes a one-time 7-hour Free Trial (15 Fast-model messages only · up to 2,000 chars)"}
-                    </span>
-                  </li>
                   {t.billing.freeFeatures.map((feat) => (
                     <li
                       key={feat}

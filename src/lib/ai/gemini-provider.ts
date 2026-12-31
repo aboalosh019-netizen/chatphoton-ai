@@ -42,6 +42,17 @@ const BLOCKED_FINISH_REASONS = new Set([
 
 const MAX_TOOL_ROUNDS = 4;
 
+/** Finish reasons meaning a tool call was generated but could not be used. */
+const BROKEN_TOOL_CALL_REASONS = new Set([
+  "MALFORMED_FUNCTION_CALL",
+  "UNEXPECTED_TOOL_CALL",
+]);
+
+const EDIT_INCOMPLETE_MESSAGE = {
+  en: "The edit could not be completed because the generated response was incomplete. No incomplete change was saved and your repository was not modified. Try a smaller change or fewer files.",
+  ar: "تعذّر إكمال التعديل لأن الرد المُولَّد كان غير مكتمل. لم يُحفظ أي تعديل ناقص ولم يتغير المستودع. جرّب تعديلاً أصغر أو ملفات أقل.",
+} as const;
+
 class BeforeUpstreamRequestError extends Error {
   readonly originalError: unknown;
 
@@ -310,6 +321,11 @@ export class GeminiProvider implements AIProvider {
         if (options.signal?.aborted) return;
 
         const activeTools = buildToolsArray(allowMixedTools);
+        const maxOutputTokens =
+          options.maxOutputTokens !== undefined
+            ? (options.scopedTools?.resolveMaxOutputTokens?.(options.maxOutputTokens) ??
+              options.maxOutputTokens)
+            : undefined;
         const requestConfig = {
           systemInstruction: buildNexaSystemInstruction(
             options.systemInstruction,
@@ -320,9 +336,7 @@ export class GeminiProvider implements AIProvider {
           ...(options.temperature !== undefined
             ? { temperature: options.temperature }
             : {}),
-          ...(options.maxOutputTokens !== undefined
-            ? { maxOutputTokens: options.maxOutputTokens }
-            : {}),
+          ...(maxOutputTokens !== undefined ? { maxOutputTokens } : {}),
           ...(activeTools ? { tools: activeTools } : {}),
         };
 
@@ -370,6 +384,10 @@ export class GeminiProvider implements AIProvider {
 
         const roundModelParts: Part[] = [];
         const roundFunctionCalls: FunctionCall[] = [];
+        // Tracked per round: an earlier round's STOP must not vouch for this one.
+        let roundFinishReason: string | undefined;
+        let roundTextChars = 0;
+        if (options.scopedTools) finishReason = undefined;
 
         for await (const chunk of responseStream) {
           if (options.signal?.aborted) {
@@ -390,6 +408,7 @@ export class GeminiProvider implements AIProvider {
           const candidateReason = firstCandidate?.finishReason;
           if (candidateReason) {
             finishReason = String(candidateReason);
+            roundFinishReason = finishReason;
           }
 
           if (chunk.usageMetadata) {
@@ -455,6 +474,7 @@ export class GeminiProvider implements AIProvider {
 
           const deltaText = extractChunkText(chunk);
           if (deltaText.length > 0) {
+            roundTextChars += deltaText.length;
             yield { type: "delta", text: deltaText };
           }
 
@@ -464,6 +484,34 @@ export class GeminiProvider implements AIProvider {
               code: "SAFETY_BLOCKED",
               message:
                 "Generation stopped due to safety policies. Please try rephrasing your prompt.",
+            };
+            return;
+          }
+        }
+
+        // Edit proposals carry whole files, so cut-off output must never reach the tool.
+        const editTools = Array.from(scopedToolsByName.values()).filter(
+          (tool) => tool.requiresCompleteGeneration,
+        );
+        if (editTools.length > 0) {
+          const hasEditCall = roundFunctionCalls.some((call) =>
+            editTools.some((tool) => tool.functionName === call.name),
+          );
+          // MAX_TOKENS with far less text than the budget: the rest was an unfinished call.
+          const lostCall =
+            roundFunctionCalls.length === 0 &&
+            roundFinishReason === "MAX_TOKENS" &&
+            roundTextChars < (maxOutputTokens ?? 0);
+          const editIncomplete =
+            BROKEN_TOOL_CALL_REASONS.has(roundFinishReason ?? "") ||
+            lostCall ||
+            (hasEditCall &&
+              (roundFinishReason !== "STOP" || round >= maxToolRounds - 1));
+          if (editIncomplete) {
+            yield {
+              type: "error",
+              code: "EDIT_INCOMPLETE",
+              message: EDIT_INCOMPLETE_MESSAGE[options.locale ?? "en"],
             };
             return;
           }

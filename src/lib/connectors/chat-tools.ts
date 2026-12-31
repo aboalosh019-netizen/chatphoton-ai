@@ -4,6 +4,7 @@ import { Type } from "@google/genai";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 
+import type { AIProviderId } from "@/config/models";
 import type {
   ConnectorProposalUiFile,
   ScopedFunctionTool,
@@ -11,6 +12,15 @@ import type {
   ToolExecutionResult,
 } from "@/lib/ai/tools/types";
 import { isConnectorConfigError } from "@/lib/connectors/crypto";
+import {
+  computeEditOutputBudget,
+  findElidedLine,
+  isFullyRead,
+  mergeFileRead,
+  requiredEditTokens,
+  resolveConnectorEditTokenCap,
+  type FileReadCoverage,
+} from "@/lib/connectors/edit-output";
 import {
   buildDeterministicProposalBranch,
   createGitHubConnectorClient,
@@ -21,6 +31,7 @@ import {
 import {
   PROPOSAL_MAX_AGE_MS,
   buildUnifiedDiff,
+  isReviewableDiff,
   mintSealedProposalKey,
 } from "@/lib/connectors/proposals";
 import {
@@ -61,6 +72,8 @@ import type { Database, Json } from "@/lib/supabase/database.types";
 
 export const CONNECTOR_MAX_TOOL_STEPS = 6;
 export const CONNECTOR_MAX_PROPOSALS_PER_TURN = 2;
+/** Whole-file edits are buffered upstream, so connector turns tolerate a longer silence. */
+export const CONNECTOR_UPSTREAM_IDLE_TIMEOUT_MS = 120_000;
 export const CONNECTOR_TREE_MAX_ENTRIES = 300;
 export const CONNECTOR_SEARCH_MAX_RESULTS = 10;
 export const CONNECTOR_PROPOSAL_TITLE_MAX_CHARS = 120;
@@ -143,6 +156,10 @@ interface ConnectorToolRuntime {
   readonly accessToken: string;
   readonly env: NodeJS.ProcessEnv;
   readonly now: () => number;
+  /** Ceiling for one edit round (see `edit-output.ts`). */
+  readonly editTokenCap: number;
+  /** Files read this turn, keyed by path. */
+  readonly reads: Map<string, FileReadCoverage>;
   steps: number;
   proposals: number;
   outputBytes: number;
@@ -192,6 +209,7 @@ function createBoundedTool(
     readonly functionName: (typeof CONNECTOR_TOOL_NAMES)[number];
     readonly declaration: ScopedFunctionTool["declaration"];
     readonly displayArgs: ScopedFunctionTool["displayArgs"];
+    readonly requiresCompleteGeneration?: boolean;
     readonly run: (
       rawArgs: Record<string, unknown>,
       ctx: ConnectorExecutionContext,
@@ -202,6 +220,7 @@ function createBoundedTool(
     functionName: definition.functionName,
     declaration: definition.declaration,
     displayArgs: definition.displayArgs,
+    ...(definition.requiresCompleteGeneration ? { requiresCompleteGeneration: true } : {}),
     async execute(rawArgs, toolContext) {
       runtime.steps += 1;
       if (runtime.steps > CONNECTOR_MAX_TOOL_STEPS) {
@@ -369,10 +388,16 @@ function createReadFileTool(runtime: ConnectorToolRuntime): ScopedFunctionTool {
         startLine: args.data.startLine,
         endLine: args.data.endLine,
       });
+      const coverage = mergeFileRead(runtime.reads.get(file.path), file);
+      runtime.reads.set(file.path, coverage);
+      const tooLargeToEdit = requiredEditTokens(coverage.estimatedTokens) > runtime.editTokenCap;
       return {
         ok: true,
         output: {
           notice: UNTRUSTED_NOTICE,
+          ...(tooLargeToEdit
+            ? { editNotice: "This file is too large to edit here. Tell the user instead of proposing an edit." }
+            : {}),
           repository: `${owner}/${repo}`,
           ref: branch,
           path: file.path,
@@ -433,6 +458,7 @@ function createProposeEditTool(runtime: ConnectorToolRuntime): ScopedFunctionToo
   const { owner, repo, branch } = runtime.context;
   return createBoundedTool(runtime, {
     functionName: CONNECTOR_PROPOSAL_TOOL_NAME,
+    requiresCompleteGeneration: true,
     declaration: {
       name: CONNECTOR_PROPOSAL_TOOL_NAME,
       description: `Drafts a code change for ${owner}/${repo} based on ${branch} as a PENDING proposal for user review. Does not write to GitHub. Provide full final file contents (max ${MAX_PROPOSAL_FILES} files).`,
@@ -506,6 +532,18 @@ function createProposeEditTool(runtime: ConnectorToolRuntime): ScopedFunctionToo
           return toolError(`Duplicate file path '${file.path}'.`, "CONNECTOR_VALIDATION_ERROR");
         }
         seen.add(key);
+        if (file.action === "delete") continue;
+        // One incomplete file rejects the whole proposal, before any GitHub call.
+        if (!file.content?.trim()) {
+          return toolError(`Generated content for '${file.path}' is empty.`, "CONNECTOR_EDIT_INCOMPLETE");
+        }
+        const coverage = runtime.reads.get(file.path);
+        if (file.action === "update" && coverage && !isFullyRead(coverage)) {
+          return toolError(
+            `Only part of '${file.path}' was read. Read the whole file before proposing its full content.`,
+            "CONNECTOR_EDIT_INCOMPLETE",
+          );
+        }
       }
 
       // 1. Pin the proposal to the current head of the attached branch.
@@ -533,12 +571,21 @@ function createProposeEditTool(runtime: ConnectorToolRuntime): ScopedFunctionToo
         if (file.action === "update" && original?.content === file.content) {
           return toolError(`'${file.path}' is unchanged.`, "CONNECTOR_VALIDATION_ERROR");
         }
+        if (file.content !== undefined && findElidedLine(file.content, original?.content ?? null)) {
+          return toolError(
+            `Content for '${file.path}' has a placeholder instead of the full code. Provide the complete file.`,
+            "CONNECTOR_EDIT_INCOMPLETE",
+          );
+        }
         const diff = buildUnifiedDiff({
           path: file.path,
           action: file.action,
           oldContent: original?.content ?? null,
           newContent: file.content ?? null,
         });
+        if (!isReviewableDiff(diff, file.action, original?.content ?? null)) {
+          return toolError(`The diff for '${file.path}' is invalid.`, "CONNECTOR_EDIT_INCOMPLETE");
+        }
         uiFiles.push({
           path: file.path,
           action: file.action,
@@ -681,23 +728,39 @@ export function createConnectorToolSet(params: {
   readonly supabase: SupabaseClient<Database>;
   readonly client: GitHubConnectorClient;
   readonly accessToken: string;
+  readonly provider?: AIProviderId;
   readonly env?: NodeJS.ProcessEnv;
   readonly now?: () => number;
 }): ScopedToolSet {
+  const env = params.env ?? process.env;
   const runtime: ConnectorToolRuntime = {
     context: params.context,
     userId: params.userId,
     supabase: params.supabase,
     client: params.client,
     accessToken: params.accessToken,
-    env: params.env ?? process.env,
+    env,
     now: params.now ?? Date.now,
+    editTokenCap: resolveConnectorEditTokenCap(params.provider ?? "gemini", env),
+    reads: new Map(),
     steps: 0,
     proposals: 0,
     outputBytes: 0,
   };
   return {
     maxToolSteps: CONNECTOR_MAX_TOOL_STEPS,
+    resolveMaxOutputTokens(planMaxTokens) {
+      // No further edit is possible this turn: back to the plan's normal limit.
+      if (
+        runtime.proposals >= CONNECTOR_MAX_PROPOSALS_PER_TURN ||
+        runtime.steps >= CONNECTOR_MAX_TOOL_STEPS
+      ) {
+        return planMaxTokens;
+      }
+      let readFileTokens = 0;
+      for (const read of runtime.reads.values()) readFileTokens += read.estimatedTokens;
+      return computeEditOutputBudget({ planMaxTokens, readFileTokens, cap: runtime.editTokenCap });
+    },
     tools: [
       createListTreeTool(runtime),
       createReadFileTool(runtime),
@@ -715,6 +778,7 @@ export async function prepareConnectorChatSession(params: {
   readonly supabase: SupabaseClient<Database>;
   readonly userId: string;
   readonly context: ValidatedConnectorContext;
+  readonly provider?: AIProviderId;
   readonly deps?: PrepareConnectorChatDependencies;
 }): Promise<PrepareConnectorChatResult> {
   const env = params.deps?.env ?? process.env;
@@ -732,6 +796,7 @@ export async function prepareConnectorChatSession(params: {
         supabase: params.supabase,
         client,
         accessToken: credential.accessToken,
+        provider: params.provider,
         env,
       }),
     },

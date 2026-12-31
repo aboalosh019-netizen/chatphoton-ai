@@ -424,7 +424,7 @@ describe("GeminiProvider scoped tools", () => {
             round += 1;
             async function* gen(): AsyncGenerator<GenerateContentResponse> {
               yield (call
-                ? { candidates: [{ content: { parts: [{ functionCall: { name: call.name, args: call.args } }] } }] }
+                ? { candidates: [{ finishReason: "STOP", content: { parts: [{ functionCall: { name: call.name, args: call.args } }] } }] }
                 : { candidates: [{ finishReason: "STOP", content: { parts: [{ text: "done" }] } }] }) as unknown as GenerateContentResponse;
             }
             return gen();

@@ -38,6 +38,8 @@ export type StoredMessageMetadataJson = {
   toolInvocations?: StoredToolInvocationJson[];
   citations?: StoredCitationJson[];
   searchQueries?: string[];
+  /** Sealed record of a cut-off Studio reply (see `lib/studio/continuation.ts`). */
+  studioCutoff?: { [key: string]: Json | undefined };
 };
 
 export type StoredConnectorProposalFileJson = {

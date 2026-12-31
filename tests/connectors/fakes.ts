@@ -54,6 +54,7 @@ class FakeQuery {
   private readonly filters: ((row: Row) => boolean)[] = [];
   private payload: Row | null = null;
   private maxRows: number | null = null;
+  private sort: { readonly column: string; readonly ascending: boolean } | null = null;
 
   constructor(
     private readonly db: FakeDb,
@@ -77,6 +78,10 @@ class FakeQuery {
   }
   gte(column: string, value: string) {
     this.filters.push((row) => Date.parse(String(row[column])) >= Date.parse(value));
+    return this;
+  }
+  order(column: string, options?: { readonly ascending?: boolean }) {
+    this.sort = { column, ascending: options?.ascending ?? true };
     return this;
   }
   limit(count: number) {
@@ -116,6 +121,13 @@ class FakeQuery {
 
     switch (this.op) {
       case "select": {
+        const { sort } = this;
+        if (sort) {
+          const direction = sort.ascending ? 1 : -1;
+          matches.sort(
+            (a, b) => String(a[sort.column]).localeCompare(String(b[sort.column])) * direction,
+          );
+        }
         const limited = this.maxRows === null ? matches : matches.slice(0, this.maxRows);
         return { data: limited.map((r) => structuredClone(r)), error: null };
       }

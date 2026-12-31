@@ -113,11 +113,14 @@ import { cn } from "@/lib/utils";
 import {
   MESSAGE_CHAR_BUDGET,
   buildApiHistory,
-  buildContinuationPrompt,
+  buildProjectPayload,
   clampText,
   createVersion,
+  findDocumentStart,
+  isCompleteProjectReply,
   resolveViewedVersion,
   type ApiMessage,
+  type StudioProjectPayload,
   type StudioVersion,
 } from "@/components/studio/studio-versions";
 
@@ -153,11 +156,19 @@ const chatTurns = (list: readonly StudioMessage[]): ChatTurn[] =>
 type StreamOutcome =
   | { readonly kind: "ok" }
   | { readonly kind: "aborted" }
-  | { readonly kind: "error"; readonly message: string; readonly contextLimit: boolean };
+  | {
+      readonly kind: "error";
+      readonly message: string;
+      readonly contextLimit: boolean;
+      /** The server will not continue this build; retrying cannot help. */
+      readonly continueRefused?: boolean;
+    };
 
 interface PendingContinue {
   readonly assistantId: string;
   readonly prompt: string;
+  /** Project the unfinished reply was editing; `null` for a first build. */
+  readonly project: StudioProjectPayload | null;
 }
 
 type SaveState = StudioSaveState;
@@ -622,11 +633,13 @@ export function StudioWorkspace() {
             const { project, version } = result.data;
             if (!pid) attachProject(project.id);
             const saved: StudioProjectVersionDto | null = version;
-            if (saved && saved.versionNumber !== job.version.versionNumber) {
+            if (saved) {
               // The server allocates version numbers; adopt its value.
               setVersions((prev) =>
                 prev.map((v) =>
-                  v.id === job.version.id ? { ...v, versionNumber: saved.versionNumber } : v,
+                  v.id === job.version.id
+                    ? { ...v, versionNumber: saved.versionNumber, savedProjectId: project.id }
+                    : v,
                 ),
               );
             }
@@ -699,9 +712,13 @@ export function StudioWorkspace() {
     activeAssistantIdRef.current = null;
   };
 
-  /** One `/api/chat` round-trip (with the transient-quota retry), streaming text via `onDelta`. */
+  /**
+   * One `/api/chat` round-trip (with the transient-quota retry), streaming text via `onDelta`.
+   * `"continue"` sends only a signal: the server verifies the cut-off reply and writes the prompt.
+   */
   const streamReply = async (
-    apiMessages: readonly ApiMessage[],
+    apiMessages: readonly ApiMessage[] | "continue",
+    project: StudioProjectPayload | null,
     controller: AbortController,
     onDelta: (text: string) => void,
   ): Promise<StreamOutcome> => {
@@ -713,9 +730,10 @@ export function StudioWorkspace() {
         body: JSON.stringify({
           ...(conversationIdRef.current ? { conversationId: conversationIdRef.current } : {}),
           model: modelId,
-          messages: apiMessages,
+          ...(apiMessages === "continue" ? { continueBuild: true } : { messages: apiMessages }),
           locale,
           projectMode: true,
+          ...(project ? { studioProject: project } : {}),
         }),
       });
 
@@ -748,11 +766,15 @@ export function StudioWorkspace() {
         if (controller.signal.aborted) return { kind: "aborted" };
         return {
           kind: "error",
-          contextLimit: isContextLimitError({
-            status: res.status,
-            code: payload.error,
-            message: payload.message,
-          }),
+          continueRefused: payload.error?.startsWith("STUDIO_CONTINUE_") ?? false,
+          // A project over the edit limit would not fit in a fresh session either.
+          contextLimit:
+            payload.error !== "STUDIO_PROJECT_TOO_LARGE" &&
+            isContextLimitError({
+              status: res.status,
+              code: payload.error,
+              message: payload.message,
+            }),
           message:
             res.status === 401 || payload.error === "UNAUTHORIZED"
               ? labels.errorSignIn
@@ -796,24 +818,26 @@ export function StudioWorkspace() {
 
   /**
    * Silently continues a truncated build (up to `MAX_AUTO_CONTINUES` requests),
-   * stitching each continuation into the message. Returns `false` if aborted.
+   * stitching each continuation into the message. `refusal` is the server's
+   * explanation when this build can no longer be continued.
    */
   const autoContinue = async (
     assistantId: string,
-    prompt: string,
+    baseProject: StudioProjectPayload | null,
     controller: AbortController,
-  ): Promise<boolean> => {
+  ): Promise<{ readonly aborted: boolean; readonly refusal?: string }> => {
     for (let attempt = 0; attempt < MAX_AUTO_CONTINUES; attempt += 1) {
       const raw = bufferRef.current;
       const project = extractStudioProject(raw);
-      if (!project || !isCodeTruncated(raw, project.html)) return true;
+      if (!project || !isCodeTruncated(raw, project.html)) return { aborted: false };
 
       setCompleting(true);
       const prose = stripStudioCode(raw);
       const previousCode = project.html;
       let continuation = "";
       const outcome = await streamReply(
-        [{ role: "user", content: buildContinuationPrompt(prompt, previousCode) }],
+        "continue",
+        baseProject,
         controller,
         (text) => {
           continuation += text;
@@ -825,7 +849,10 @@ export function StudioWorkspace() {
           scheduleFlush(assistantId);
         },
       );
-      if (outcome.kind === "aborted") return false;
+      if (outcome.kind === "aborted") return { aborted: true };
+      if (outcome.kind === "error" && outcome.continueRefused) {
+        return { aborted: false, refusal: outcome.message };
+      }
 
       const stitched = stitchContinuedCode(previousCode, continuation);
       const closed = !isCodeTruncated(composeStudioReply("", stitched, false), stitched);
@@ -840,25 +867,43 @@ export function StudioWorkspace() {
       // Transport error or no progress: stop retrying; the user gets the button.
       if (outcome.kind === "error" || stitched === previousCode) break;
     }
-    return true;
+    return { aborted: false };
   };
 
   /** Finishes a build: completes it if truncated, then snapshots the final version. */
   const settleBuild = async (
     assistantId: string,
     prompt: string,
+    baseProject: StudioProjectPayload | null,
     controller: AbortController,
   ) => {
-    try {
-      const alive = await autoContinue(assistantId, prompt, controller);
-      if (!alive) return;
-    } finally {
-      setCompleting(false);
+    // A snippet can never replace a project, so it is not worth continuing either.
+    const isSnippet = baseProject !== null && findDocumentStart(bufferRef.current) < 0;
+    let refusal: string | undefined;
+    if (!isSnippet) {
+      try {
+        const result = await autoContinue(assistantId, baseProject, controller);
+        if (result.aborted) return;
+        refusal = result.refusal;
+      } finally {
+        setCompleting(false);
+      }
     }
 
     const raw = bufferRef.current;
     const project = extractStudioProject(raw);
     const truncated = Boolean(project && isCodeTruncated(raw, project.html));
+    if (project && truncated && refusal) {
+      setPendingContinue(null);
+      finish(assistantId, { status: "error", errorMessage: refusal });
+      return;
+    }
+    if (project && baseProject && (isSnippet || (!truncated && !isCompleteProjectReply(raw)))) {
+      // Never let a snippet or cut-off reply replace a valid project.
+      setPendingContinue(null);
+      finish(assistantId, { status: "error", errorMessage: labels.errorIncompleteEdit });
+      return;
+    }
     if (project && !truncated) {
       const code = project.html;
       const finalMessages = messagesRef.current.map((m) =>
@@ -880,7 +925,7 @@ export function StudioWorkspace() {
       setPendingContinue(null);
       queueVersionSave(version);
     } else {
-      setPendingContinue(truncated ? { assistantId, prompt } : null);
+      setPendingContinue(truncated ? { assistantId, prompt, project: baseProject } : null);
     }
 
     finish(assistantId, { status: "done" });
@@ -932,8 +977,20 @@ export function StudioWorkspace() {
         baseVersion !== null &&
         (segment.some((m) => m.id === baseVersion.id) || snapshot?.id === baseVersion.id),
       segmentTurnCount: segment.filter((m) => m.role === "user").length,
-      estimatedHistoryChars: estimateHistoryChars(sessionHistory),
+      // Project code has its own budget, so only prose counts toward a handoff.
+      estimatedHistoryChars: estimateHistoryChars(
+        sessionHistory.map((m) =>
+          m.role === "assistant" ? { ...m, content: stripStudioCode(m.content) } : m,
+        ),
+      ),
     });
+    const project = baseVersion
+      ? buildProjectPayload(
+          baseVersion,
+          activeCheckpoint?.summary ||
+            buildAutoSummary(chatTurns(messages).filter((m) => m.status !== "error")),
+        )
+      : null;
     const latestVersion = versions[versions.length - 1];
     const branchContext =
       baseVersion && latestVersion && baseVersion.id !== latestVersion.id
@@ -991,7 +1048,7 @@ export function StudioWorkspace() {
       bufferRef.current += text;
       scheduleFlush(assistantId);
     };
-    let outcome = await streamReply(history, controller, onDelta);
+    let outcome = await streamReply(history, project, controller, onDelta);
     // Reactive fallback: a context/payload limit on a normal follow-up hands off once.
     if (
       outcome.kind === "error" &&
@@ -1002,14 +1059,14 @@ export function StudioWorkspace() {
       cancelFlush();
       bufferRef.current = "";
       patchMessage(assistantId, { content: "" });
-      outcome = await streamReply(handOff(session, baseVersion), controller, onDelta);
+      outcome = await streamReply(handOff(session, baseVersion), project, controller, onDelta);
     }
     if (outcome.kind === "aborted") return;
     if (outcome.kind === "error") {
       finish(assistantId, { status: "error", errorMessage: outcome.message });
       return;
     }
-    await settleBuild(assistantId, prompt, controller);
+    await settleBuild(assistantId, prompt, project, controller);
   };
 
   /** 1-click "Continue Building" for a build still truncated after auto-continues. */
@@ -1027,7 +1084,7 @@ export function StudioWorkspace() {
     const controller = new AbortController();
     abortRef.current = controller;
     activeAssistantIdRef.current = pending.assistantId;
-    await settleBuild(pending.assistantId, pending.prompt, controller);
+    await settleBuild(pending.assistantId, pending.prompt, pending.project, controller);
   };
 
   const stop = () => {
@@ -1234,9 +1291,9 @@ export function StudioWorkspace() {
     viewedVersion !== null && latestVersion !== null && viewedVersion.id !== latestVersion.id;
   const activeSessionNumber =
     (viewingOlder && viewedVersion?.sessionNumber) || session.sessionNumber;
-  // Live (streaming / unfinished) code wins; otherwise show the viewed snapshot.
-  const showLive =
-    isStreaming || !viewedVersion || (pendingContinue !== null && activeVersionId === null);
+  // Streaming code wins; otherwise the viewed snapshot, so an unfinished or failed
+  // edit never replaces the last valid preview.
+  const showLive = isStreaming || !viewedVersion;
   const stageHtml = showLive ? latestProject?.html ?? null : viewedVersion.code;
 
   const filename = useMemo(() => {

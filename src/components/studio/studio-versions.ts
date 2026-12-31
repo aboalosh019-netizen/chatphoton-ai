@@ -3,6 +3,7 @@
  */
 import {
   extractStudioProject,
+  parseStudioCodeBlocks,
   stripStudioCode,
   tailLines,
 } from "@/components/studio/studio-code-extractor";
@@ -24,6 +25,8 @@ export interface StudioVersion {
   readonly code: string;
   readonly lineCount: number;
   readonly createdAt: number;
+  /** Cloud project holding a saved copy of this exact version, once saved. */
+  readonly savedProjectId?: string;
   /** Session the version was built in (restored from cloud history). */
   readonly sessionNumber?: number;
   /** Lightweight per-version timeline snapshot (cloud history; never code). */
@@ -40,6 +43,41 @@ export interface HistorySourceMessage {
 export interface ApiMessage {
   readonly role: "user" | "assistant";
   readonly content: string;
+}
+
+/** `studioProject` field of a Studio `/api/chat` request (see `chatRequestSchema`). */
+export interface StudioProjectPayload {
+  readonly projectId?: string;
+  readonly versionNumber: number;
+  readonly code: string;
+  readonly summary?: string;
+}
+
+/** Current project state sent apart from chat history with every follow-up. */
+export function buildProjectPayload(version: StudioVersion, summary: string): StudioProjectPayload {
+  return {
+    ...(version.savedProjectId ? { projectId: version.savedProjectId } : {}),
+    versionNumber: version.versionNumber,
+    code: version.code,
+    ...(summary ? { summary } : {}),
+  };
+}
+
+/** Index where a whole HTML document starts in a reply, or -1 (snippet, CSS/JS, prose). */
+export function findDocumentStart(raw: string): number {
+  return raw.search(/<!doctype html|<html[\s>]/i);
+}
+
+/**
+ * Whether a finished follow-up reply may replace an existing project: it must
+ * hold a whole HTML document (never a snippet or CSS/JS-only answer) and no
+ * companion CSS/JS block may be cut off.
+ */
+export function isCompleteProjectReply(raw: string): boolean {
+  const start = findDocumentStart(raw);
+  if (start < 0 || !/<\/html\s*>/i.test(raw.slice(start))) return false;
+  const last = parseStudioCodeBlocks(raw).at(-1);
+  return !last || last.complete || last.language === "html";
 }
 
 export function clampText(text: string, max: number): string {
@@ -131,7 +169,11 @@ export function buildApiHistory(
 export const CONTINUATION_TAIL_LINES = 60;
 
 /** Compact, self-contained prompt that asks the model to resume a cut-off build. */
-export function buildContinuationPrompt(originalPrompt: string, code: string): string {
+export function buildContinuationPrompt(
+  originalPrompt: string,
+  code: string,
+  editsExistingProject = false,
+): string {
   const tail = tailLines(code, CONTINUATION_TAIL_LINES);
   return [
     `Original request: ${clampText(originalPrompt.replace(/\s+/g, " ").trim(), 600)}`,
@@ -141,6 +183,12 @@ export function buildContinuationPrompt(originalPrompt: string, code: string): s
     tail,
     "```",
     "",
+    ...(editsExistingProject
+      ? [
+          "The project code above is the version before this edit: keep every remaining part the request does not change.",
+          "",
+        ]
+      : []),
     "Continue strictly from the next line after the last line above. Do NOT repeat any previous code. Output only the remaining code in one ```html block, finishing through the closing </html> tag. No explanations.",
   ].join("\n");
 }
