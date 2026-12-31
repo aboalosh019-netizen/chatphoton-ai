@@ -758,3 +758,26 @@ html[dir="rtl"] .cp-prose {
     min-width: 2.75rem;
   }
 }
+
+/* Screenshot deterrent: toggled by `ScreenshotGuard` on the root element. */
+.cp-capture-shield {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483647;
+  display: none;
+  place-items: center;
+  padding: 1.5rem;
+  text-align: center;
+  pointer-events: auto;
+  background: var(--background);
+  color: var(--muted-foreground);
+}
+
+html[data-capture-shield] .cp-capture-shield {
+  display: grid;
+}
+
+/* Native fullscreen sits in the top layer, above any z-index. */
+html[data-capture-shield] :fullscreen {
+  visibility: hidden;
+}

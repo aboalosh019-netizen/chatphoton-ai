@@ -1,10 +1,19 @@
 "use client";
 
+import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
+
+import { useLocale } from "@/components/providers/locale-provider";
 
 const TERMS_STORAGE_KEY = "chatphoton_terms_accepted_v1";
 
+/** Pages a visitor must be able to read before agreeing to them. */
+const LEGAL_PATHS = new Set(["/terms", "/privacy"]);
+
 export function TermsModal() {
+  const pathname = usePathname();
+  const { t, toggleLocale } = useLocale();
   const [accepted, setAccepted] = useState(true);
   const [checked, setChecked] = useState(false);
 
@@ -31,7 +40,11 @@ export function TermsModal() {
     setAccepted(true);
   };
 
-  if (accepted) return null;
+  if (accepted || LEGAL_PATHS.has(pathname)) return null;
+
+  const copy = t.termsConsent;
+  const linkClassName =
+    "rounded-sm text-emerald-400 underline underline-offset-4 hover:text-emerald-300";
 
   return (
     <div
@@ -40,39 +53,37 @@ export function TermsModal() {
       aria-labelledby="terms-modal-title"
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
     >
-      <div
-        dir="rtl"
-        className="w-full max-w-md rounded-2xl border border-zinc-800 bg-zinc-950 p-6 text-zinc-100 shadow-2xl"
-      >
-        <h2
-          id="terms-modal-title"
-          className="mb-3 text-xl font-bold text-white"
-        >
-          شروط الاستخدام وإخلاء المسؤولية
-        </h2>
+      <div className="max-h-full w-full max-w-md overflow-y-auto rounded-2xl border border-zinc-800 bg-zinc-950 p-6 text-zinc-100 shadow-2xl">
+        <div className="mb-3 flex items-start justify-between gap-4">
+          <h2 id="terms-modal-title" className="text-xl font-bold text-white">
+            {copy.title}
+          </h2>
+          <button
+            type="button"
+            onClick={toggleLocale}
+            className="shrink-0 rounded-lg border border-zinc-700 px-2.5 py-1 text-sm text-zinc-300 transition hover:bg-zinc-800 hover:text-white"
+          >
+            {t.switchLanguageLabel}
+          </button>
+        </div>
 
         <div className="mb-5 space-y-2.5 text-sm leading-relaxed text-zinc-300">
-          <p>
-            يوفر <strong>ChatPhoton AI</strong> واجهة للوصول إلى نماذج ذكاء
-            اصطناعي متنوعة، بما في ذلك نماذج مفتوحة المصدر ذات قيود مخففة.
-          </p>
-          <ul className="list-disc space-y-1.5 pr-5 text-zinc-400">
+          <p>{copy.intro}</p>
+          <ul className="list-disc space-y-1.5 ps-5 text-zinc-400">
             <li>
-              إدارة الموقع <strong>غير مسؤولة نهائياً</strong> عن أي سوء استخدام
-              للنماذج أو عن أي محتوى يتم توليده بناءً على أوامر المستخدم.
+              {copy.liabilityBefore} <strong>{copy.liabilityEmphasis}</strong>{" "}
+              {copy.liabilityAfter}
             </li>
-            <li>
-              يتحمل المستخدم وحده كامل المسؤولية القانونية والأخلاقية عن جميع
-              الأوامر والنتائج وطريقة استخدامها.
-            </li>
-            <li>
-              يُمنع استخدام المنصة في أي نشاط غير قانوني أو يلحق ضرراً
-              بالآخرين.
-            </li>
+            <li>{copy.responsibility}</li>
+            <li>{copy.prohibitedUse}</li>
           </ul>
-          <p dir="ltr" className="pt-1 text-xs text-zinc-500">
-            By continuing, you acknowledge that ChatPhoton AI is not liable for
-            any misuse or AI-generated outputs; you bear full responsibility.
+          <p className="flex flex-wrap gap-x-4 gap-y-1 pt-1">
+            <Link href="/terms" className={linkClassName}>
+              {copy.termsLink}
+            </Link>
+            <Link href="/privacy" className={linkClassName}>
+              {copy.privacyLink}
+            </Link>
           </p>
         </div>
 
@@ -81,9 +92,9 @@ export function TermsModal() {
             type="checkbox"
             checked={checked}
             onChange={(e) => setChecked(e.target.checked)}
-            className="mt-0.5 h-4 w-4 accent-emerald-500"
+            className="mt-0.5 h-4 w-4 shrink-0 accent-emerald-500"
           />
-          <span>قرأت الشروط وأتحمل كامل المسؤولية عن استخدامي للموقع.</span>
+          <span>{copy.checkbox}</span>
         </label>
 
         <button
@@ -92,7 +103,7 @@ export function TermsModal() {
           disabled={!checked}
           className="w-full rounded-xl bg-emerald-600 py-2.5 text-sm font-semibold text-white transition hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-40"
         >
-          أوافق وأدخل إلى المحادثة
+          {copy.accept}
         </button>
       </div>
     </div>
