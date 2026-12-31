@@ -221,6 +221,16 @@ describe("GitHub connect dialog", () => {
     expect(screen.getByRole("button", { name: ar.connectButton })).toBeDisabled();
   });
 
+  it("Arabic: the reveal button is laid out in the token field's own LTR direction", async () => {
+    mockFetchRoutes({ [STATUS]: () => ({ body: DISCONNECTED }) });
+    await open("ar");
+    const input = await screen.findByLabelText(ar.tokenLabel);
+    const reveal = screen.getByRole("button", { name: ar.showToken });
+    // `pe-*` on the field and `end-*` on the button must resolve to the same side.
+    expect(input.closest("[dir]")).toHaveAttribute("dir", "ltr");
+    expect(reveal.closest("[dir]")).toHaveAttribute("dir", "ltr");
+  });
+
   it("mobile: dialog content is height-bounded and scrollable", async () => {
     mockFetchRoutes({ [STATUS]: () => ({ body: DISCONNECTED }) });
     await open();

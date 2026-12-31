@@ -144,7 +144,8 @@ function ConnectDialogBody() {
       <label htmlFor={tokenId} className="text-xs font-medium">
         {c.tokenLabel}
       </label>
-      <div className="relative">
+      {/* `dir` sits on the wrapper so the field's end padding and the reveal button share a side in RTL. */}
+      <div dir="ltr" className="relative">
         <Input
           id={tokenId}
           dir="ltr"
