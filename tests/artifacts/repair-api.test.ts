@@ -116,6 +116,7 @@ function makeMockProvider(
 
 function makeBaseDeps(overrides?: Partial<ArtifactRepairDependencies>) {
   const { supabase, touchedTables } = makeTrackingSupabase();
+  const quotaClient = makeTrackingSupabase().supabase;
   const lockReleased = vi.fn(async () => undefined);
   const reserveQuota = vi.fn(
     async (params: {
@@ -233,6 +234,7 @@ function makeBaseDeps(overrides?: Partial<ArtifactRepairDependencies>) {
         release: lockReleased,
       },
     }),
+    createQuotaClient: () => quotaClient,
     reserveDailyQuota: reserveQuota,
     commitQuotaReservation: commitQuota,
     releaseQuotaReservation: releaseQuota,
@@ -242,6 +244,7 @@ function makeBaseDeps(overrides?: Partial<ArtifactRepairDependencies>) {
   return {
     deps,
     supabase,
+    quotaClient,
     touchedTables,
     lockReleased,
     reserveQuota,
@@ -1656,5 +1659,173 @@ describe("POST /api/artifacts/repair — Security, Auth, Quota & Patch Enforceme
     // The closing tag is escaped inside the JSON string and cannot terminate a separate outer tag
     expect(prompt.indexOf(jsonSegment)).toBeGreaterThan(0);
     expect(segments.slice(0, -1).join("\n\n")).not.toContain("HACKED");
+  });
+});
+
+describe("Reservation RPC client role (Migration 006 grants)", () => {
+  // Mirrors production grants: reservation RPCs are executable by `service_role` only.
+  const RESERVATION_RPCS = [
+    "reserve_daily_quota",
+    "commit_quota_reservation",
+    "release_quota_reservation",
+  ];
+
+  function makeRoleClients() {
+    const userRpc = vi.fn(async (name: string) => ({
+      data: null,
+      error: { code: "42501", message: `permission denied for function ${name}` },
+    }));
+    const adminRpc = vi.fn(
+      async (name: string, args: { readonly p_idempotency_key: string }) => {
+        const base = {
+          error: null,
+          reservation_id: "res-1",
+          idempotency_key: args.p_idempotency_key,
+          usage_date: "2026-12-14",
+        };
+        if (name === "reserve_daily_quota") {
+          return {
+            data: {
+              ...base,
+              allowed: true,
+              status: "reserved",
+              replayed: false,
+              expires_at: "2026-12-14T00:02:00.000Z",
+            },
+            error: null,
+          };
+        }
+        if (name === "commit_quota_reservation") {
+          return {
+            data: {
+              ...base,
+              ok: true,
+              status: "committed",
+              already_committed: false,
+              used: 1,
+              committed_at: "2026-12-14T00:00:01.000Z",
+            },
+            error: null,
+          };
+        }
+        return {
+          data: {
+            ...base,
+            ok: true,
+            status: "released",
+            already_closed: false,
+            resolved_at: "2026-12-14T00:00:01.000Z",
+          },
+          error: null,
+        };
+      },
+    );
+    const userClient = { rpc: userRpc } as unknown as SupabaseClient<Database>;
+    const adminClient = { rpc: adminRpc } as unknown as SupabaseClient<Database>;
+    return { userRpc, adminRpc, userClient, adminClient };
+  }
+
+  function realReservationDeps(
+    clients: ReturnType<typeof makeRoleClients>,
+    overrides?: Partial<ArtifactRepairDependencies>,
+  ) {
+    return makeBaseDeps({
+      requireAuth: async () => ({
+        ok: true,
+        user: makeMockUser(),
+        supabase: clients.userClient,
+      }),
+      createQuotaClient: () => clients.adminClient,
+      reserveDailyQuota: undefined,
+      commitQuotaReservation: undefined,
+      releaseQuotaReservation: undefined,
+      ...overrides,
+    });
+  }
+
+  it("reserves and commits through the server-role client for the signed-in user", async () => {
+    const clients = makeRoleClients();
+    const { deps } = realReservationDeps(clients);
+
+    const res = await handleArtifactRepairRequest(makeRequest(VALID_BODY), deps);
+
+    expect(res.status).toBe(200);
+    expect(clients.adminRpc.mock.calls.map(([name]) => name)).toEqual([
+      "reserve_daily_quota",
+      "commit_quota_reservation",
+    ]);
+    for (const [, args] of clients.adminRpc.mock.calls) {
+      expect(args).toMatchObject({ p_user_id: "user-123" });
+    }
+    expect(clients.userRpc).not.toHaveBeenCalled();
+  });
+
+  it("releases an uncommitted reservation through the server-role client", async () => {
+    const clients = makeRoleClients();
+    const { deps, fastModel } = realReservationDeps(clients);
+    const failsBeforeUpstream: AIProvider = {
+      ...makeMockProvider([]),
+      async *generateStream() {
+        throw new Error("failed before the upstream request");
+      },
+    };
+
+    const res = await handleArtifactRepairRequest(makeRequest(VALID_BODY), {
+      ...deps,
+      resolveModel: () => ({
+        ok: true,
+        model: fastModel,
+        provider: failsBeforeUpstream,
+      }),
+    });
+
+    expect(res.status).toBeGreaterThanOrEqual(500);
+    expect(clients.adminRpc.mock.calls.map(([name]) => name)).toEqual([
+      "reserve_daily_quota",
+      "release_quota_reservation",
+    ]);
+    expect(clients.userRpc).not.toHaveBeenCalled();
+  });
+
+  it("keeps the plan lookup and stream lock on the user's own client", async () => {
+    const clients = makeRoleClients();
+    const loadEffectivePlan = vi.fn(async () => ({
+      plan: "free" as const,
+      proExpiresAt: null,
+      isExpiredPro: false,
+    }));
+    const { deps } = realReservationDeps(clients, { loadEffectivePlan });
+    const acquireStreamLock = vi.fn(deps.acquireStreamLock!);
+
+    await handleArtifactRepairRequest(makeRequest(VALID_BODY), {
+      ...deps,
+      acquireStreamLock,
+    });
+
+    expect(loadEffectivePlan).toHaveBeenCalledWith(clients.userClient, "user-123");
+    expect(acquireStreamLock).toHaveBeenCalledWith(
+      expect.objectContaining({ supabase: clients.userClient }),
+    );
+    for (const [name] of clients.adminRpc.mock.calls) {
+      expect(RESERVATION_RPCS).toContain(name);
+    }
+  });
+
+  it("fails closed before the lock and the provider when the server-role client is not configured", async () => {
+    const { deps, reserveQuota, capturedStreamOptions } = makeBaseDeps({
+      createQuotaClient: () => null,
+    });
+    const acquireStreamLock = vi.fn(deps.acquireStreamLock!);
+
+    const res = await handleArtifactRepairRequest(makeRequest(VALID_BODY), {
+      ...deps,
+      acquireStreamLock,
+    });
+
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject({ error: "QUOTA_UNAVAILABLE" });
+    expect(acquireStreamLock).not.toHaveBeenCalled();
+    expect(reserveQuota).not.toHaveBeenCalled();
+    expect(capturedStreamOptions).toHaveLength(0);
   });
 });

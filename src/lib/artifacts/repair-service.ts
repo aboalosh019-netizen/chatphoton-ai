@@ -25,6 +25,7 @@ import {
   checkDistributedRateLimit,
 } from "@/lib/security/rate-limit";
 import { acquireChatStreamLock } from "@/lib/security/stream-lock";
+import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { requireApiAuth } from "@/lib/supabase/auth-guard";
 import type {
   CommitQuotaReservationRpcResult,
@@ -161,6 +162,7 @@ export interface ArtifactRepairDependencies {
   readonly resolveModel?: typeof resolveModelProvider;
   readonly loadEffectivePlan?: typeof loadUserEffectivePlan;
   readonly acquireStreamLock?: typeof acquireChatStreamLock;
+  readonly createQuotaClient?: typeof createSupabaseAdminClient;
   readonly reserveDailyQuota?: typeof reserveUserDailyQuota;
   readonly commitQuotaReservation?: typeof commitUserQuotaReservation;
   readonly releaseQuotaReservation?: typeof releaseUserQuotaReservation;
@@ -179,6 +181,8 @@ export async function handleArtifactRepairRequest(
   const resolveModelFn = deps?.resolveModel ?? resolveModelProvider;
   const loadPlanFn = deps?.loadEffectivePlan ?? loadUserEffectivePlan;
   const acquireLockFn = deps?.acquireStreamLock ?? acquireChatStreamLock;
+  const createQuotaClientFn =
+    deps?.createQuotaClient ?? createSupabaseAdminClient;
   const reserveQuotaFn = deps?.reserveDailyQuota ?? reserveUserDailyQuota;
   const commitQuotaFn =
     deps?.commitQuotaReservation ?? commitUserQuotaReservation;
@@ -385,6 +389,23 @@ export async function handleArtifactRepairRequest(
     );
   }
 
+  // 8b. Migration 006 reservation RPCs are executable by `service_role` only, so they need the
+  //     server-role client. It is used for nothing else here, always with the verified `user.id`.
+  const quotaClient = createQuotaClientFn();
+  if (!quotaClient) {
+    return NextResponse.json(
+      {
+        error: "QUOTA_UNAVAILABLE",
+        message: localizedMessage(
+          locale,
+          "Quota verification is temporarily unavailable. Please try again in a moment.",
+          "التحقق من الحصة غير متاح مؤقتاً. يرجى المحاولة مرة أخرى بعد لحظة.",
+        ),
+      },
+      { status: 503, headers: rateHeaders },
+    );
+  }
+
   // 9. Enforce fail-closed distributed per-user stream concurrency lock BEFORE quota & upstream AI.
   const lockDecision = await acquireLockFn({
     userId: user.id,
@@ -555,7 +576,7 @@ export async function handleArtifactRepairRequest(
       reservationState = "closed";
       try {
         await releaseQuotaFn({
-          supabase,
+          supabase: quotaClient,
           userId: user.id,
           idempotencyKey,
           attemptToken,
@@ -599,7 +620,7 @@ export async function handleArtifactRepairRequest(
       let commitDecision: CommitQuotaReservationRpcResult;
       try {
         commitDecision = await commitQuotaFn({
-          supabase,
+          supabase: quotaClient,
           userId: user.id,
           idempotencyKey,
           attemptToken,
@@ -666,7 +687,7 @@ export async function handleArtifactRepairRequest(
         let reserveDecision: ReserveDailyQuotaRpcResult | null = null;
         try {
           reserveDecision = await reserveQuotaFn({
-            supabase,
+            supabase: quotaClient,
             userId: user.id,
             plan: effectivePlan,
             isProModel: proModelBucket,
